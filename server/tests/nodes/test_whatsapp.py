@@ -456,3 +456,45 @@ class TestPrepareDeployment:
     async def test_a_failed_start_is_logged_not_raised(self):
         await self._drain(AsyncMock(return_value={"success": False, "error": "bridge not installed"}))
         await self._drain(AsyncMock(side_effect=RuntimeError("bridge crashed")))
+
+
+# ============================================================================
+# markdown_formatter table alignment with combining marks (Tashkeel)
+# ============================================================================
+
+
+class TestMarkdownFormatterTableAlignment:
+    TABLE_WITH_TASHKEEL = (
+        "| الاسم | الحالة |\n"
+        "| --- | --- |\n"
+        "| مُحَمَّد | نَشِط |\n"
+        "| سارة | جاهز |\n"
+    )
+
+    EXPECTED_LINES = [
+        "الاسم | الحالة",
+        "------+-------",
+        "مُحَمَّد  | نَشِط   ",
+        "سارة  | جاهز  ",
+    ]
+
+    def test_telegram_pre_table_aligns_cells_with_tashkeel(self):
+        from services.markdown_formatter import _visual_width, to_telegram_html
+
+        rendered = to_telegram_html(self.TABLE_WITH_TASHKEEL)
+        assert rendered == "<pre>" + "\n".join(self.EXPECTED_LINES) + "</pre>"
+        body_lines = rendered.removeprefix("<pre>").removesuffix("</pre>").splitlines()
+        for row_line in (body_lines[0], body_lines[2], body_lines[3]):
+            cols = row_line.split(" | ")
+            assert [_visual_width(c) for c in cols] == [5, 6]
+
+    def test_whatsapp_monospace_table_aligns_cells_with_tashkeel(self):
+        from services.markdown_formatter import _visual_width, to_whatsapp
+
+        rendered = to_whatsapp(self.TABLE_WITH_TASHKEEL)
+        assert rendered == "```" + "\n".join(self.EXPECTED_LINES) + "```"
+        body_lines = rendered.removeprefix("```").removesuffix("```").splitlines()
+        for row_line in (body_lines[0], body_lines[2], body_lines[3]):
+            cols = row_line.split(" | ")
+            assert [_visual_width(c) for c in cols] == [5, 6]
+
