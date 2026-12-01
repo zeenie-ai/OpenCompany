@@ -1001,6 +1001,18 @@
       "after": "4e8ee301bb17bbf03a23f97bb65c44cdf910c245ecc05dc95d17afc299c6d303",
       "patch": "browser-agent-only-tools-v1",
       "reason": "Browser tools belong to Browser AI Agents only (services/agent_bindings.agent_can_bind_tool). AgentWorkflow drops a Browser tool from a non-browser agent's prepared, refreshed or carried tool list (_admitted_tools), and on a Continue-As-New resume a non-browser agent releases the browser leases it inherited for the carried task (browser_tasks.release, the command the release already issues, now in _release_browser_task), each only behind browser-agent-only-tools-v1. The marker is evaluated only when a tool would be dropped or such a lease exists, and a history without it keeps the tools and leases as recorded. This digest differs from 312201cd by exactly the two workflow.patched calls. It ships active, not dormant (it is not in DORMANT_PATCHES), since the owner ruled out rollbacks on 2026-11-23."
+    },
+    {
+      "before": "e992b0e5db18fbd4c0a63a8e8ae82b9806ae91839e348096dcfe6d2a1781cf6a",
+      "after": "5988594295123f16c90cdd7f85acaab76a454679eefe5f13093d3ab04f66f82a",
+      "patch": "managed-agent-event-driven-delegation-v1",
+      "reason": "Event-driven managed delegation. AgentWorkflow.run evaluates managed-agent-event-driven-delegation-v1 only for a turn whose team plan carries delegation_runtime_version 1 (written by the team recipe for newly admitted recipe-v3 teams) and whose context has not turned managed delegation off. Behind it a manager's turn checkpoints and returns the internal 'parked' disposition after its committed assignments instead of waiting; a history without the marker keeps the explicit wait path, and its task binding keeps the wait tools. AgentInstanceSessionWorkflow, a type new since the release, runs agent.instance.park in place of agent.instance.complete only for such a parked result, on a session whose input carries delegation_runtime_version 1 (wake_instance copies it from the plan the instance was admitted with), so a session started before the change, or an agent that cannot checkpoint, never parks. It ships active, not dormant (it is not in DORMANT_PATCHES), since the owner ruled out rollbacks on 2026-11-23."
+    },
+    {
+      "before": "e992b0e5db18fbd4c0a63a8e8ae82b9806ae91839e348096dcfe6d2a1781cf6a",
+      "after": "5988594295123f16c90cdd7f85acaab76a454679eefe5f13093d3ab04f66f82a",
+      "patch": "managed-agent-progress-stream-v1",
+      "reason": "Managed progress stream. AgentWorkflow.run evaluates managed-agent-progress-stream-v1 only after managed-agent-event-driven-delegation-v1 was taken. Behind it an agent-instance turn starts the agent.progress.stream_forward activity (one attempt, cancelled when the turn ends) and publishes bounded lifecycle milestones on its Workflow Stream; a history without the marker starts no forwarder and publishes nothing. This digest differs from 4e8ee301 by exactly four items: the two workflow.patched calls, agent.progress.stream_forward in agent_workflow.py and agent.instance.park in agent_instance_workflow.py. It ships active, not dormant (it is not in DORMANT_PATCHES), since the owner ruled out rollbacks on 2026-11-23."
     }
   ],
   "handlers": {

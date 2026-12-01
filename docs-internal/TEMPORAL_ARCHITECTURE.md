@@ -656,6 +656,21 @@ hints. Their bounded Workflow Streams milestones are observational, with the
 database progress projection as the parked and reconnect view. See the
 [managed delegation contract](agent_delegation.md#event-driven-managed-delegation-and-progress).
 
+**Managed delegation markers (`managed-agent-event-driven-delegation-v1`,
+`managed-agent-progress-stream-v1`).** `AgentWorkflow.run` evaluates the first
+only for a turn whose team plan carries `delegation_runtime_version=1` and
+whose context has not turned managed delegation off (a session whose input
+lacks the version, or an agent that cannot checkpoint, turns it off). Behind it
+a manager's turn parks after its committed assignments; a history without it
+keeps the explicit wait path and its wait tools. `AgentInstanceSessionWorkflow`
+then runs `agent.instance.park` in place of `agent.instance.complete` for a
+parked result. The second marker is evaluated only after the first was taken:
+behind it an agent-instance turn starts the `agent.progress.stream_forward`
+activity (one attempt, `PROGRESS_FORWARD_RETRY`, cancelled when the turn ends)
+and publishes its milestones. Neither is in `DORMANT_PATCHES`, so both record
+at once. Their identity entries are in
+`tests/temporal/fixtures/workflow_identities.json`.
+
 **Durable recovery.** Embedded and standalone workers run a local recovery
 loop. On startup and after each 30-second local wait, the loop tries to acquire a shared,
 expiring application-database lease. The lease holder checks for completed

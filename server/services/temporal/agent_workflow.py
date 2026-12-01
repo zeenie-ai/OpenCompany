@@ -74,6 +74,7 @@ from ._retry_policies import (
     DELEGATION_CLEANUP_RETRY,
     LLM_STEP_RETRY,
     PERMIT_WAIT_RETRY,
+    PROGRESS_FORWARD_RETRY,
     REVIEWED_DELIVERY_RETRY,
     frozen_retry_policy,
 )
@@ -1135,7 +1136,7 @@ class AgentWorkflow:
                     },
                     start_to_close_timeout=timedelta(days=1),
                     heartbeat_timeout=timedelta(seconds=10),
-                    retry_policy=RetryPolicy(maximum_attempts=1),
+                    retry_policy=PROGRESS_FORWARD_RETRY,
                     cancellation_type=ActivityCancellationType.TRY_CANCEL,
                 )
                 inbox = context.get("agent_input_messages") or []

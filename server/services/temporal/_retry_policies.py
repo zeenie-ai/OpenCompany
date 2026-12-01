@@ -194,6 +194,13 @@ BROWSER_TASK_CLAIM_RETRY: RetryPolicy = RetryPolicy(maximum_attempts=1)
 BROWSER_TASK_CLEANUP_RETRY: RetryPolicy = RetryPolicy(maximum_attempts=0)
 
 
+# The employee progress forwarder (``agent.progress.stream_forward``) only
+# relays an active managed turn's milestones to the status socket; it never
+# decides the work's outcome, and the database progress projection stays the
+# durable view. A failed attempt is therefore not repeated.
+PROGRESS_FORWARD_RETRY: RetryPolicy = RetryPolicy(maximum_attempts=1)
+
+
 def frozen_retry_policy(retry: Mapping[str, Any]) -> RetryPolicy:
     """Rebuild a tool plugin's retry policy from the values frozen into history.
 
@@ -225,5 +232,6 @@ __all__ = [
     "BREAKER_COUNT_RETRY",
     "BROWSER_TASK_CLAIM_RETRY",
     "BROWSER_TASK_CLEANUP_RETRY",
+    "PROGRESS_FORWARD_RETRY",
     "frozen_retry_policy",
 ]
