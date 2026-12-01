@@ -22,39 +22,53 @@ Use Temporal Workflow Streams only for compact, live progress during active turn
 
 ## Visible workflow
 
+![Chat Employee to Orchestrator and nested workers, with durable inbox wake and one-level review](../../../docs/diagrams/managed-delegation-flow.svg)
+
+[Open the editable Mermaid sequence source](../../../docs/diagrams/managed-delegation-flow.mmd).
+
 ```mermaid
 sequenceDiagram
     actor User
     participant Chat as Chat Employee
-    participant Manager as Orchestrator / manager
-    participant Worker as Subagent
+    participant Orch as Orchestrator
+    participant Manager as Subagent manager
+    participant Worker as Specialist
     participant Inbox as Durable inbox
-    participant Stream as Active-turn progress stream
-    participant UI as Existing progress UI
+    participant Stream as Workflow Stream
+    participant UI as Progress UI
 
     User->>Chat: Request work
-    Chat->>Manager: Commit Task Manager assignment
+    Chat->>Orch: Commit outer Task Manager assignment
     Chat-->>User: Acknowledge the request
-    Manager->>Worker: Commit subtask assignment
-    Manager->>Stream: Publish waiting milestone
-    Stream-->>UI: Forward live progress
-    Note over Manager: Checkpoint, release permit, return to idle
+    Orch->>Manager: Commit child Task Manager assignment
+    Manager->>Worker: Commit nested Task Manager assignment
+    Manager->>Stream: Publish waiting milestone during active turn
+    Note over Orch,Manager: Checkpoint transcript and receipts, release permits, and return idle after commit.
+    Note over Orch,Manager: No model calls, Task Manager polls, or permit reacquisitions while children run.
     Worker->>Inbox: Commit submission or failure
-    Inbox->>Manager: Wake exact assigning instance
-    Manager->>Manager: Resume same task attempt and review
+    Inbox-->>Manager: Signal-With-Start wake hint for the exact assigner
+    Manager->>Inbox: Claim and validate the same task attempt
+    Manager->>Manager: Review result, then accept or request changes
     Manager->>Stream: Publish resumed / review milestone
     Stream-->>UI: Forward live progress
-    Manager-->>Chat: Submit reviewed result
+    Manager-->>Orch: Submit accepted result one level up
+    Orch->>Orch: Review the manager's result
+    Orch-->>Chat: Submit the outer task after acceptance
+    Chat->>Chat: Review the Orchestrator's submission
     Chat-->>User: Write final reply
+    Note over Stream,UI: The database progress projection remains the durable fallback while parked or disconnected.
+    Note over Chat,Orch: Task Completed filters match the employee connected to Task. Standalone matching observers continue working.
 
     opt Worker needs a blocking decision
         Worker->>Inbox: Commit decision request
-        Inbox->>Manager: Wake immediate manager
-        Manager->>Chat: Escalate owner decision
-        Chat-->>User: Ask in original conversation
-        User-->>Chat: Answer pending decision
-        Chat->>Inbox: Commit answer for same task attempt
-        Inbox->>Worker: Wake checkpoint-capable worker
+        Inbox-->>Manager: Wake the immediate assigner
+        Manager-->>Orch: Escalate if the manager cannot decide
+        Orch-->>Chat: Escalate to owner when needed
+        Chat-->>User: Ask on original conversation or Home
+        User-->>Chat: Provide the decision
+        Chat->>Inbox: Route the answer to the same task attempt
+        Inbox-->>Worker: Resume checkpoint when supported
+        Note over Chat,Worker: Mid-turn decision handling requires a checkpoint-capable native or Pi worker.
     end
 ```
 
