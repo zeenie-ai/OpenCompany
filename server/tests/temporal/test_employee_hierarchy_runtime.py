@@ -122,11 +122,17 @@ async def finish(turn, text):
 
 async def review(turn, prepared, task_id, *, feedback=None):
     # Each review turn, including Chat's, must show the model how to record its
-    # decision on this assignment when an owner action blocks further work.
+    # decision on this assignment when an owner action blocks further work. A
+    # team admitted with delegation_runtime_version 1 gets that from the review
+    # notice in its inbox and the bound Task Manager operations; nothing is
+    # appended to the system prompt its nodes were given.
     operations = {tool.get("agent_operation") for tool in prepared["tools"]}
-    for call in ("accept_task(task_ref)", "request_changes(task_ref, feedback)", "cancel_task(task_ref, reason)"):
-        assert call in prepared["system_message"]
-        assert call.split("(")[0] in operations
+    notice = "\n".join(str(message.get("content") or "") for message in turn["messages"]
+                       if "[task_review]" in str(message.get("content") or ""))
+    for operation in ("accept_task", "request_changes", "cancel_task"):
+        assert operation in notice
+        assert operation in operations
+    assert "cancel_task(task_ref, reason)" not in prepared["system_message"]
     current = await call_tool(turn["context"], prepared, "get_task", {"task_ref": task_id}, "read")
     task = current["task"]
     assert task["status"] == "submitted"

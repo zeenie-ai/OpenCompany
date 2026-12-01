@@ -17,6 +17,7 @@ from uuid import uuid4
 from temporalio import activity, workflow
 from temporalio.api.enums.v1 import EventType
 from temporalio.client import WorkflowHistory
+from temporalio.contrib.workflow_streams import WorkflowStreamState
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Replayer, Worker
@@ -54,9 +55,10 @@ async def _hold_parked_child(payload, result):
 
 @workflow.defn(sandboxed=False, name="PiCodingAgentWorkflow")
 class ObservedPiCodingAgentWorkflow(PiCodingAgentWorkflow):
+    # The same parameters as the production @workflow.init, which the SDK requires.
     @workflow.run
-    async def run(self, context: dict | None = None) -> dict:
-        return await super().run(context)
+    async def run(self, context: dict | None = None, stream_state: WorkflowStreamState | None = None) -> dict:
+        return await super().run(context, stream_state)
 
     @workflow.query
     def receipt_checkpoint_status(self):

@@ -547,6 +547,7 @@ class TestAgentActivities:
             "agent.finish_delegation",
             "agent.persist_turn",
             "agent.prepare_payload",
+            "agent.progress.stream_forward",
             "agent.queue_delegation",
             "agent.refresh_tools",
             "agent.register_task_execution",
