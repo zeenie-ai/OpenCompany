@@ -3,7 +3,23 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 
-const actions = { sendRequest: vi.fn(), isReady: true };
+const listeners = new Map<string, Set<(data: unknown) => void>>();
+const actions = {
+  sendRequest: vi.fn(),
+  isReady: true,
+  addEventListener: (type: string, listener: (data: unknown) => void) => {
+    const set = listeners.get(type) ?? new Set();
+    set.add(listener);
+    listeners.set(type, set);
+    return () => { set.delete(listener); };
+  },
+};
+/** A broadcast from the server, as WebSocketContext hands it to listeners. */
+function emit(type: string, data: unknown) {
+  act(() => {
+    for (const listener of listeners.get(type) ?? []) listener(data);
+  });
+}
 vi.mock('@/contexts/WebSocketContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/contexts/WebSocketContext')>()),
   useWebSocketActions: () => actions,
@@ -37,6 +53,7 @@ function show(extra: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  listeners.clear();
   actions.isReady = true;
   actions.sendRequest.mockReset();
   resetChatRunStore();
@@ -180,6 +197,23 @@ describe('employee live work', () => {
     expect(screen.queryByText('The work is finished.')).not.toBeInTheDocument();
     expect(screen.queryByText('Preparing your reply.')).not.toBeInTheDocument();
     expect(screen.queryByText('Searching for today’s news')).not.toBeInTheDocument();
+  });
+
+  it('shows a live milestone of the job on screen, and the saved progress again once that run submits', () => {
+    show({ job_progress: { request_id: 'job-1', state: 'running', message: 'Working on your request.' } });
+    const live = { workflow_id: 'w1', job_id: 'job-1', agent_run_id: 'run-1', timestamp: now };
+    // Another job's milestone, and another employee's, change nothing.
+    emit('employee_work_progress', { ...live, job_id: 'job-2', milestone: 'waiting', message: 'Scout' });
+    emit('employee_work_progress', { ...live, workflow_id: 'w2', milestone: 'waiting', message: 'Scout' });
+    expect(pill()).toHaveTextContent('Research is gathering information');
+    emit('employee_work_progress', { ...live, milestone: 'waiting', message: 'Scout' });
+    expect(pill()).toHaveTextContent('Waiting for Scout.');
+    expect(pill()).not.toHaveTextContent('Research is gathering information');
+    // An older milestone that arrives late does not replace a newer one.
+    emit('employee_work_progress', { ...live, milestone: 'running', timestamp: '2026-10-06T08:00:00.000Z' });
+    expect(pill()).toHaveTextContent('Waiting for Scout.');
+    emit('employee_work_progress', { ...live, milestone: 'submitted' });
+    expect(pill()).toHaveTextContent('Research is gathering information');
   });
 
   it('offers refresh for an unavailable snapshot without leaking backend errors', () => {
