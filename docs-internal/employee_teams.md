@@ -31,6 +31,12 @@ task records the assigning node and agent run, which identify the immediate
 manager and its upstream attempt even when jobs use the same canvas nodes.
 A manager waiting for child work saves its turn and releases its execution
 slot. Child submission or failure wakes that manager through its durable inbox.
+The runtime does not bind `wait_for_agents` for these new recipe-v3 teams, so
+the manager makes no model calls or Task Manager polls while its child is
+working. A matching child decision request wakes the immediate manager; if the
+manager escalates it, the owner's reply resumes Chat on the original task and
+Chat routes its answer to the requester. Ordinary progress and peer messages do
+not resume a parked turn.
 
 A review reads the current task and records a decision with its `task_ref`.
 If a reviewer reads the result and replies in prose without deciding, its inbox
@@ -136,8 +142,12 @@ nodes. Saved recipe v1 graphs keep their existing nodes and execution paths.
 The employee page always reads current detail. Its bounded twenty-row work view
 shows native Task Manager assignments/reviews and public tool phases, with
 five-second active snapshot polling and coalesced status refresh; idle polling
-runs every fifteen seconds. Pauses, approvals, disconnects and slow work show
-plain-text status and last activity. Raw internal reasoning is never displayed.
+runs every fifteen seconds. Active managed turns also forward bounded Temporal
+Workflow Streams milestones through the existing progress socket. The database
+snapshot remains the reconnect and parked-turn source of truth. Neither path
+shows prompts, task results or token deltas. Pauses, approvals, disconnects and
+slow work show plain-text status and last activity. Raw internal reasoning is
+never displayed.
 
 For newly started Temporal generations, Stop closes admission across the
 controller, enrolled job/graph/detached roots and their attached agent children.

@@ -1,6 +1,18 @@
 # Event-Driven Delegation with Active-Turn Progress Streams
 
-Implementation plan for managed employee teams, aligned to the Dynamic Workflow repository study and the existing Temporal execution architecture.
+Accepted design and implementation record for managed employee teams, aligned
+to the Dynamic Workflow repository study and the existing Temporal execution
+architecture.
+
+Status: implemented in `3d6d07ff` on main. The admission marker, parked-turn
+inbox matching, decision routing, and active-turn progress stream are in the
+current runtime. The acceptance scenarios below describe required behavior;
+they are not a claim that every scenario was rerun during this documentation
+update. Core implementation references: `server/services/employees/team_recipe.py`,
+`server/services/agent_instances/service.py`,
+`server/services/temporal/agent_workflow.py`,
+`server/services/temporal/agent_activities.py`, and
+`server/services/status_broadcaster.py`.
 
 ## Goal
 

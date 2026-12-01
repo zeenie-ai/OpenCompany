@@ -4532,6 +4532,18 @@ async def _step_or_park(self, llm_payload: dict, iteration: int) -> dict:
 
 **Recommendation:** none now. If a durable, coarse progress log is ever wanted (turn started, tool step done, reply ready), a Workflow Stream on the conversation entity could carry it, never tokens. Reconsider when Workflow Streams leaves experimental status. Later.
 
+**Implementation update (managed delegation, 2026-12-01):** New managed
+recipe-v3 teams now use Workflow Streams for bounded active-turn milestones
+only. This is an explicit, scoped deviation from the original recommendation
+above while the Python API remains Public Preview. Assignment, review, wake
+eligibility and completion remain owned by the existing database inbox and
+receipts. Stream events contain lifecycle IDs and a small milestone, never
+prompts, task results or token deltas. The database-backed progress view remains
+the durable reconnect and parked-turn view. See the
+[managed delegation implementation plan](docs-internal/research/dynamic-workflow/MANAGED-DELEGATION-PLAN.md),
+the [employee team runtime](docs-internal/employee_teams.md), and the current
+[Temporal Workflow Streams guide](https://docs.temporal.io/develop/python/workflows/workflow-streams).
+
 **Remarks:** A token stream in the agent's own history would cost about 5 Signals per second of output (est., at a 200 ms batch) plus one Update per subscriber poll, against the per-run caps of 10,000 Signals and 2,000 Updates and RFC-0005 EG7 (fewer than 1,000 Signals per entity run). The hub loses its live snapshot on a backend restart; the client then takes a fresh snapshot from the saved reply, and the step's next attempt streams a new segment, the outcome the sample's `RetryEvent` produces.
 
 ## 17. Best practices

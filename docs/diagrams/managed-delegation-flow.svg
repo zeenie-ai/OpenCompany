@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1160" role="img" aria-labelledby="title desc">
+  <title id="title">Event-driven delegation for managed AI employee teams</title>
+  <desc id="desc">Chat assigns an outer task to an Orchestrator, which delegates to nested managers and specialists. Managers checkpoint and park after committing child work. A durable inbox wakes only the immediate assigner when a child submits, fails, or requests a blocking decision. Results are reviewed one level at a time, and Chat writes the final reply. Workflow Streams show active-turn milestones while database progress remains the durable fallback.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 z" fill="#9aa1ac" />
+    </marker>
+    <marker id="arrowPurple" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L10,5 L0,10 z" fill="#bd93f9" />
+    </marker>
+    <style>
+      text { font-family: Arial, sans-serif; fill: #e8eaed; }
+      .title { font-size: 34px; font-weight: 700; }
+      .subtitle { font-size: 17px; fill: #b7bec9; }
+      .eyebrow { font-size: 13px; font-weight: 700; letter-spacing: 1.5px; fill: #8be9fd; }
+      .section { font-size: 14px; font-weight: 700; letter-spacing: 1.3px; fill: #bd93f9; }
+      .card { fill: #1b1e25; stroke-width: 2px; rx: 16px; }
+      .role { stroke: #bd93f9; }
+      .user { stroke: #8be9fd; }
+      .durable { stroke: #ff79c6; }
+      .progress { stroke: #50fa7b; }
+      .decision { stroke: #ffb86c; }
+      .cardTitle { font-size: 20px; font-weight: 700; }
+      .cardBody { font-size: 15px; fill: #d5d9e0; }
+      .label { font-size: 13px; fill: #b7bec9; }
+      .line { fill: none; stroke: #9aa1ac; stroke-width: 2.5px; marker-end: url(#arrow); }
+      .returnLine { fill: none; stroke: #bd93f9; stroke-width: 2.5px; marker-end: url(#arrowPurple); }
+      .note { font-size: 14px; fill: #e8eaed; }
+    </style>
+  </defs>
+  <rect width="1600" height="1160" fill="#101216" />
+
+  <text class="eyebrow" x="64" y="47">OPENCOMPANY · MANAGED TEAMS</text>
+  <text class="title" x="64" y="91">Event-driven delegation</text>
+  <text class="subtitle" x="64" y="121">Each manager parks after assignment and resumes only when its own child produces an actionable result.</text>
+
+  <text class="section" x="64" y="161">ASSIGNMENT PATH · EXISTING TASK MANAGER BOARDS</text>
+  <rect class="card user" x="64" y="181" width="220" height="108" />
+  <text class="cardTitle" x="86" y="219">User</text>
+  <text class="cardBody" x="86" y="247">Sends a work request</text>
+  <text class="cardBody" x="86" y="269">in the original chat</text>
+
+  <rect class="card role" x="344" y="181" width="250" height="108" />
+  <text class="cardTitle" x="366" y="219">Chat Employee</text>
+  <text class="cardBody" x="366" y="247">Owns the conversation</text>
+  <text class="cardBody" x="366" y="269">and reviews the outer task</text>
+
+  <rect class="card role" x="654" y="181" width="250" height="108" />
+  <text class="cardTitle" x="676" y="219">Orchestrator</text>
+  <text class="cardBody" x="676" y="247">Owns the outer task</text>
+  <text class="cardBody" x="676" y="269">and delegates to its team</text>
+
+  <rect class="card role" x="964" y="181" width="250" height="108" />
+  <text class="cardTitle" x="986" y="219">Subagent manager</text>
+  <text class="cardBody" x="986" y="247">Owns its child task</text>
+  <text class="cardBody" x="986" y="269">and may delegate further</text>
+
+  <rect class="card role" x="1274" y="181" width="262" height="108" />
+  <text class="cardTitle" x="1296" y="219">Specialist</text>
+  <text class="cardBody" x="1296" y="247">Performs the assigned work</text>
+  <text class="cardBody" x="1296" y="269">and submits its result</text>
+
+  <path class="line" d="M284 235 H337" />
+  <text class="label" x="294" y="219">request</text>
+  <path class="line" d="M594 235 H647" />
+  <text class="label" x="600" y="219">outer</text>
+  <path class="line" d="M904 235 H957" />
+  <text class="label" x="911" y="219">child</text>
+  <path class="line" d="M1214 235 H1267" />
+  <text class="label" x="1220" y="219">child</text>
+
+  <text class="section" x="64" y="340">AFTER A MANAGER COMMITS CHILD WORK</text>
+  <rect class="card role" x="64" y="360" width="460" height="170" />
+  <text class="cardTitle" x="88" y="399">Checkpoint and park</text>
+  <text class="cardBody" x="88" y="430">Save transcript and operation receipts.</text>
+  <text class="cardBody" x="88" y="456">Release the execution permit and return idle.</text>
+  <text class="cardBody" x="88" y="482">No model calls or Task Manager polls.</text>
+  <text class="cardBody" x="88" y="506">No permit reacquisition while children run.</text>
+
+  <rect class="card durable" x="570" y="360" width="460" height="170" />
+  <text class="cardTitle" x="594" y="399">Commit the child outcome</text>
+  <text class="cardBody" x="594" y="430">Submission, failure, or blocking decision</text>
+  <text class="cardBody" x="594" y="456">is written to the durable inbox.</text>
+  <text class="cardBody" x="594" y="482">Signal-With-Start is a wake hint, not completion.</text>
+
+  <rect class="card role" x="1076" y="360" width="460" height="170" />
+  <text class="cardTitle" x="1100" y="399">Wake the immediate assigner</text>
+  <text class="cardBody" x="1100" y="430">Claim and validate the exact employee, task,</text>
+  <text class="cardBody" x="1100" y="456">and attempt. Review the same task; accept or</text>
+  <text class="cardBody" x="1100" y="482">request changes before returning a result.</text>
+
+  <path class="line" d="M524 439 H562" />
+  <path class="line" d="M1030 439 H1068" />
+
+  <text class="section" x="64" y="574">REVIEWED RESULTS RETURN ONE LEVEL AT A TIME</text>
+  <rect class="card role" x="64" y="596" width="390" height="124" />
+  <text class="cardTitle" x="88" y="635">Chat Employee</text>
+  <text class="cardBody" x="88" y="665">Reviews the Orchestrator's submission</text>
+  <text class="cardBody" x="88" y="691">and replies in the original conversation</text>
+
+  <rect class="card role" x="605" y="596" width="390" height="124" />
+  <text class="cardTitle" x="629" y="635">Orchestrator</text>
+  <text class="cardBody" x="629" y="665">Reviews its manager's accepted result</text>
+  <text class="cardBody" x="629" y="691">then submits the outer task</text>
+
+  <rect class="card role" x="1146" y="596" width="390" height="124" />
+  <text class="cardTitle" x="1170" y="635">Subagent manager</text>
+  <text class="cardBody" x="1170" y="665">Reviews the specialist's result</text>
+  <text class="cardBody" x="1170" y="691">then submits its child task</text>
+
+  <path class="returnLine" d="M1146 658 H1003" />
+  <text class="label" x="1042" y="642">accepted result</text>
+  <path class="returnLine" d="M605 658 H462" />
+  <text class="label" x="500" y="642">accepted result</text>
+
+  <rect class="card progress" x="64" y="770" width="710" height="198" />
+  <text class="cardTitle" x="88" y="809">Progress stays observational</text>
+  <text class="cardBody" x="88" y="841">Workflow Streams forward bounded milestones during active turns.</text>
+  <text class="cardBody" x="88" y="869">The existing database progress projection remains authoritative</text>
+  <text class="cardBody" x="88" y="897">while a manager is parked or a viewer reconnects.</text>
+  <text class="cardBody" x="88" y="937">Progress never owns a task or fires Task Completed.</text>
+
+  <rect class="card decision" x="826" y="770" width="710" height="198" />
+  <text class="cardTitle" x="850" y="809">Blocking decisions wake the manager</text>
+  <text class="cardBody" x="850" y="841">Escalate to Chat when owner input is needed. Ask in the original</text>
+  <text class="cardBody" x="850" y="869">conversation or Home; route the answer to the same task attempt.</text>
+  <text class="cardBody" x="850" y="897">Mid-turn resume needs a checkpoint-capable native or Pi worker.</text>
+
+  <path d="M64 1011 H1536" stroke="#343a46" stroke-width="1.5" />
+  <text class="note" x="64" y="1047">Task Completed stays independent: only matching employee-connected triggers fire. Standalone matching observers continue to receive their events.</text>
+  <text class="label" x="64" y="1093">Durable ownership: task records + inbox  ·  Live observation: Workflow Streams + existing progress UI</text>
+</svg>

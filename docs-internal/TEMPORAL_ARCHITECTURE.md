@@ -644,6 +644,18 @@ native child carries additional lease cleanup across rollover and releases
 those leases on exit; the session owns the initial lease. Opaque adapters that
 cannot yield their execution lease return `pending` immediately.
 
+This explicit wait path remains for older or non-managed bindings. Separately
+from `agent_lifecycle_version` and `execution_control_version`, newly admitted
+recipe-v3 teams with `delegation_runtime_version=1` omit
+`wait_for_agents`: a committed child assignment checkpoints the turn, releases
+the manager's permit, and parks its session. A matching child submission,
+failure or decision request wakes the manager. If it escalates a blocking
+decision, only that decision's matching answer resumes the waiting turn. The
+durable inbox and reconciler own wake eligibility; Temporal Signals are wake
+hints. Their bounded Workflow Streams milestones are observational, with the
+database progress projection as the parked and reconnect view. See the
+[managed delegation contract](agent_delegation.md#event-driven-managed-delegation-and-progress).
+
 **Durable recovery.** Embedded and standalone workers run a local recovery
 loop. On startup and after each 30-second local wait, the loop tries to acquire a shared,
 expiring application-database lease. The lease holder checks for completed

@@ -77,6 +77,11 @@ published tool name; there is no model-supplied template argument.
 | `close_agent` | `agent` | — | Lead: require no active execution, unresolved tasks or pending inbox |
 | `finish_team` | — | — | The Chat reviewer or legacy lead applies the reviewed completion gates. Managed delivery also checks the destination and approval. |
 
+The `wait_for_agents` row applies only when that tool is present in the
+admitted binding. Recipe-v3 managed teams with
+`delegation_runtime_version=1` omit it: after committing child work, the
+runtime parks the manager and resumes it from a matching durable inbox event.
+
 `instructions` and `feedback` must contain nonblank text and are bounded to
 10,000 characters. Their whitespace is preserved in storage. `agent` and
 `task_ref` are nonblank references of at most 2,000 characters. `after` and

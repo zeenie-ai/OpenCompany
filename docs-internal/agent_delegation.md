@@ -8,6 +8,12 @@ receipts and recovery, and the [Task Manager contract](node-logic-flows/ai_tools
 for model-facing arguments. Generations without the recorded marker retain the
 version 0 path documented later in this file.
 
+The lifecycle marker `agent_lifecycle_version=1` is separate from the managed
+team recipe's `delegation_runtime_version=1`. The latter enables the
+event-driven wait and progress behavior below for newly admitted recipe-v3
+teams. It does not rewrite an existing generation's protocol or any agent,
+specialized-agent, or connected-skill prompt.
+
 ## Version 1 execution path
 
 ```mermaid
@@ -117,14 +123,63 @@ and [agent context flow](agent_context_flow.md).
 
 The root-wide active-descendant limit is captured at admission (default three,
 excluding the lead). One instance never has two execution owners. Native/Pi
-`wait_for_agents` releases the active permit while parked; continuation obtains
-a fresh physical lease. Lease records are attached to the durable run, so a
-confirmed terminated owner can be cleaned up without freeing a live sibling's
-capacity. Transport failure alone cannot authorize release.
+managed recipe-v3 turns with `delegation_runtime_version=1` park automatically
+after the committed Task Manager assignment batch. They checkpoint the turn,
+release the active permit and Pi driver resources, and return to idle; only a
+matching inbox submission, failure or blocking-decision answer resumes them.
+No model call or Task Manager poll runs while they are parked. Their resumed
+turn obtains a fresh physical lease. Older and non-managed workflows retain
+the explicit `wait_for_agents` behavior. Lease records are attached to the
+durable run, so a confirmed terminated owner can be cleaned up without freeing
+a live sibling's capacity. Transport failure alone cannot authorize release.
 
-The wait schema permits `timeout_seconds` from zero to 30, default 30. Opaque
-adapters that cannot yield their execution lease return a current `pending`
-snapshot immediately. A wait or idle state says nothing about task acceptance.
+The legacy wait schema permits `timeout_seconds` from zero to 30, default 30.
+Opaque adapters that cannot yield their execution lease return a current
+`pending` snapshot immediately. A wait or idle state says nothing about task
+acceptance.
+
+### Event-driven managed delegation and progress
+
+[Workflow overview](../docs/diagrams/managed-delegation-flow.svg) · [editable sequence source](../docs/diagrams/managed-delegation-flow.mmd)
+
+For a newly admitted recipe-v3 team with `delegation_runtime_version=1`, the
+Task Manager binding omits `wait_for_agents`. Successful assignments and
+retries are committed with their receipts before the runtime returns an
+internal parked disposition. The parent task and attempt stay open while the
+manager's AgentRun settles and releases its permit. The instance inbox admits
+only a child review or a blocking decision request from one of its stored child
+tasks; a manager parked for its own decision is woken by the matching answer.
+Each delivery must match the parked task, assigning run and attempt.
+Signal-With-Start is a wake hint; the committed inbox state
+and mutation receipt remain authoritative, and the reconciler recovers missed
+wake signals. This follows Temporal's asynchronous [Workflow message-passing
+contract](https://docs.temporal.io/develop/python/workflows/message-passing): a
+Signal is only a wake hint; inbox admission is the processing boundary.
+Progress and ordinary peer messages do not resume a parked manager.
+
+Blocking decision requests follow the same task and attempt identity. The
+Workers call `request_decision`; the immediate manager uses `answer_decision`
+or `escalate_decision`. An escalation reaches Chat on the original conversation
+or Home when there is no chat. An owner reply resumes Chat on the original task;
+Chat then delivers its answer to the requesting instance through the inbox.
+The same task attempt resumes from that durable answer. Mid-turn decision
+requests are exposed only to checkpoint-capable native and Pi workers; opaque
+CLI/RLM adapters keep their existing execution boundary. The runtime uses
+typed Task Manager operations and inbox records for these rules; it does not
+append orchestration text to the employee's system prompt or connected skill.
+
+`AgentWorkflow` uses separate `workflow.patched` markers for the delegation
+and progress command changes, keeping older histories on their admitted path.
+Managed active turns publish bounded lifecycle milestones over Temporal
+Workflow Streams, which the forwarding Activity sends through the existing
+progress WebSocket. The stream is observational: it carries no prompts, task
+results or token deltas. The database progress projection remains authoritative
+while a worker is parked, disconnected or reconnecting. Stream state is
+captured when AgentWorkflow continues as new, and the stream helper drains
+handlers before rollover. Temporal currently marks Workflow Streams Public
+Preview, so a stream or subscriber failure does not change task ownership or
+completion ([Temporal Workflow Streams](https://docs.temporal.io/develop/python/workflows/workflow-streams),
+[Continue-As-New](https://docs.temporal.io/develop/python/workflows/continue-as-new)).
 
 Generation Stop preserves queued inputs, tasks and continuations behind the
 generation control gate. It is distinct from `stop_agent`, which halts and

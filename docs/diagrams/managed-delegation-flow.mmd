@@ -1,0 +1,48 @@
+%% Current managed delegation path. SVG is rendered from this editable source.
+%% Keep task ownership and completion in the database/inbox, not the progress stream.
+%%{init: {"theme":"base","themeVariables":{"background":"#101216","primaryColor":"#1b1e25","primaryTextColor":"#e8eaed","primaryBorderColor":"#bd93f9","lineColor":"#9aa1ac","fontFamily":"Arial, sans-serif","fontSize":"16px","actorBkg":"#1b1e25","actorBorder":"#8be9fd","actorTextColor":"#e8eaed","signalColor":"#e8eaed","signalTextColor":"#e8eaed","labelBoxBkgColor":"#1b1e25","labelBoxBorderColor":"#bd93f9","labelTextColor":"#e8eaed","noteBkgColor":"#232833","noteBorderColor":"#ffb86c","noteTextColor":"#e8eaed"}}}%%
+sequenceDiagram
+    actor User
+    participant Chat as Chat Employee
+    participant Orch as Orchestrator
+    participant Manager as Subagent manager
+    participant Worker as Specialist
+    participant Inbox as Durable inbox
+    participant Stream as Workflow Stream
+    participant UI as Progress UI
+
+    User->>Chat: Send a substantive request
+    Chat->>Orch: Create outer Task Manager assignment
+    Chat-->>User: Acknowledge the request
+    Orch->>Manager: Create child assignment
+    Manager->>Worker: Create nested assignment
+    Manager->>Stream: Publish waiting milestone
+    Note over Orch,Manager: After commit, checkpoint transcript and receipts, release the execution permit, and return idle.
+    Note over Orch,Manager: While children run, managers make no model calls, Task Manager polls, or permit reacquisitions.
+
+    Worker->>Inbox: Commit submission, failure, or blocking decision
+    Inbox-->>Manager: Signal-With-Start wake hint
+    Manager->>Inbox: Claim and validate the matching task attempt
+    Manager->>Manager: Review result, then accept or request changes
+    Manager-->>Orch: Submit reviewed result one level up
+    Orch->>Orch: Review the accepted child result
+    Orch-->>Chat: Submit the outer task after acceptance
+    Chat->>Chat: Review the Orchestrator submission
+    Chat-->>User: Reply in the original conversation
+
+    Manager->>Stream: Emit bounded active-turn milestone
+    Stream-->>UI: Forward live progress
+    Note over Stream,UI: While parked or disconnected, the database-backed progress view remains the durable fallback.
+    Note over Chat,Orch: Task Completed triggers match the employee connected to Task and its filters. Standalone matching observers keep working.
+
+    opt A worker needs an owner decision
+        Worker->>Inbox: Commit a blocking decision request
+        Inbox-->>Manager: Wake the immediate assigner
+        Manager-->>Orch: Escalate if the manager cannot decide
+        Orch-->>Chat: Escalate to the owner when needed
+        Chat-->>User: Ask on the original conversation or Home
+        User-->>Chat: Provide the decision
+        Chat->>Inbox: Route the answer to the same task attempt
+        Inbox-->>Worker: Resume checkpoint when supported by the worker
+        Note over Chat,Worker: Mid-turn decisions require a checkpoint-capable native or Pi worker.
+    end

@@ -363,6 +363,13 @@ Commit e599ebe0 (2026-11-20) added reusable agent instances. Every Start since t
 | Review | None | `accept_task`, `request_changes`, `retry_task` and others. A manager's own task cannot be submitted until its children are accepted or blocked |
 | Cost | The child's model steps carry the chat run, so they count under the reply and toward its spend limit | Instance runs drop the chat run. Their cost shows under the reply through the job and is never limited, because the limit leaves employee jobs out ([limit.py](../../../server/services/usage/limit.py)) |
 
+**Later runtime update:** This table records the behavior checked for the
+2026-11-23 study snapshot. New recipe-v3 managed teams with
+`delegation_runtime_version=1` omit `wait_for_agents` and park automatically
+after a committed child assignment. The database inbox wakes the assigning
+manager for a matching child result, failure or blocking-decision answer. See
+the [current managed delegation contract](../../agent_delegation.md#event-driven-managed-delegation-and-progress).
+
 ### 11.2 What still holds
 
 - **Section 4.2.** Every workflow class, now 17, is `sandboxed=False`. The installed SDK still fails a workflow task after 2 seconds, and all workflow tasks still share 10 slots ([worker.py:296](../../../server/services/temporal/worker.py#L296)). Option C stays the recommendation.

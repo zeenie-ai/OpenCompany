@@ -36,29 +36,27 @@ assigner's **Task Manager** on the canvas to see the corresponding work.
 | Orchestrator | Research manager verifies the claims | Orchestrator |
 | Research manager | Research specialist gathers evidence | Research manager |
 
-```mermaid
-sequenceDiagram
-    actor User
-    participant Chat as Chat Employee
-    participant Orch as Orchestrator
-    participant Manager as Research manager
-    participant Worker as Research specialist
-    User->>Chat: Verify the claims in this report
-    Chat->>Orch: Assign the report
-    Chat-->>User: Acknowledge the request
-    Orch->>Manager: Assign fact-checking
-    Manager->>Worker: Request evidence
-    Worker-->>Manager: Submit evidence for review
-    Manager-->>Orch: Submit findings after accepting the evidence
-    Orch-->>Chat: Submit the report after accepting the findings
-    Chat-->>User: Reply in the original chat after accepting the report
-```
+![Managed delegation from Chat through the Orchestrator and nested workers](diagrams/managed-delegation-flow.svg)
+
+[Open the editable Mermaid source](diagrams/managed-delegation-flow.mmd).
 
 When the specialist submits the evidence, the research manager reviews it and
 can request changes on that same task. After accepting the evidence, the
 manager submits its findings to the Orchestrator. The Orchestrator then submits
 its reviewed report to Chat. Chat accepts it or requests a revision and writes
 the final answer after acceptance.
+
+After committing child work, a manager checkpoints its turn and releases its
+execution slot. It does not keep polling Task Manager while the worker runs.
+The durable inbox wakes the immediate manager for a matching submission,
+failure or decision request on a child task. If the manager escalates a
+blocker, the owner's reply resumes Chat on the original task and Chat routes
+its answer to the requester. Small progress milestones
+stream while a turn is active; the database-backed work status remains the
+durable view while the manager is waiting or a viewer reconnects. Mid-turn
+decision handling is available to checkpoint-capable native and Pi workers.
+Other adapters keep their existing turn boundary and are reviewed after their
+current execution completes.
 
 If a specialist needs an approval it cannot obtain, it can submit what it
 found and explain which step it could not take. Its manager can close the

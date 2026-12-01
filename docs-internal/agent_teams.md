@@ -65,6 +65,11 @@ the transcript.
 | Job lead in earlier recipes | Manager tools, `stop_agent`, `resume_agent`, `close_agent`, `finish_team` |
 | All job roles | `send_message`, `list_agents`, `get_agent`, `wait_for_agents`, `list_tasks`, `get_task`, `inspect_task` |
 
+Recipe-v3 managed teams with `delegation_runtime_version=1` omit
+`wait_for_agents`. Their runtime parks the assigning turn after a committed
+Task Manager assignment and resumes it from a matching durable inbox event;
+the row above describes the other admitted workflows.
+
 `<teammate>` is the exposed binding suffix, derived from node type and a stable
 node-ID hash. Use the published name. Labels do not retarget a binding.
 Spawning requires only `instructions`; the runtime derives the display title
@@ -151,9 +156,13 @@ messages, review notices and follow-ups enter its inbox. One active run owns
 the transcript; revision and run-fence checks prevent concurrent or late writes.
 The outcome and its assigner's inbox notification commit together. In recipe
 v3 the task's assigning run identifies the parent instance and upstream attempt.
-A manager with pending children checkpoints its turn and releases its slot.
-A child submission or failure wakes that manager. After accepting its children,
-the manager submits its own result for review one level up. A scoped
+A manager with pending children checkpoints its turn, releases its slot and
+waits without model calls or Task Manager polling. A matching child submission,
+failure or decision request wakes that manager; a manager parked for its own
+decision resumes only on its matching answer. If an owner decision is needed,
+Chat resumes on the original task and routes its answer to the requester.
+Progress and ordinary peer messages do not. After accepting its children, the manager submits its own
+result for review one level up. A scoped
 `taskTrigger` validates the persisted task, job, generation and assigner before
 waking the owner. Reset fences stale attempts and review notifications.
 
@@ -183,10 +192,12 @@ Run records retain physical execution permits so confirmed terminated owners
 can release them. Transport errors do not prove that an executor stopped.
 
 Queueing does not acquire root concurrency. Active descendants acquire capacity
-once; idle instances hold none. Native/Pi waits park, release capacity and Pi
-driver resources, then acquire fresh physical leases on continuation. Opaque
-adapters that cannot yield their execution lease return `pending` immediately.
-`wait_for_agents` accepts at most 30 seconds and never implies task acceptance.
+once; idle instances hold none. In older or non-managed workflows, native/Pi
+`wait_for_agents` waits park, release capacity and Pi driver resources, then
+acquire fresh physical leases on continuation. Recipe-v3 managed runtime v1
+parks after a committed child assignment instead; it does not expose the wait
+tool. Opaque adapters that cannot yield their execution lease return `pending`
+immediately. A wait or parked state never implies task acceptance.
 
 ### Coordination limits
 
@@ -270,6 +281,8 @@ Source baseline: `56f0b397`. [Complete diagram suite](../docs/diagrams/architect
 
 **Teams and context — Historical version 0 baseline.** This image predates
 reusable instances and is not the lifecycle version 1 ownership diagram.
+
+[Current event-driven managed delegation flow](../docs/diagrams/managed-delegation-flow.svg) · [editable Mermaid source](../docs/diagrams/managed-delegation-flow.mmd)
 
 [![Teams and context (historical baseline)](../docs/diagrams/architecture/09-teams-context-v1.png)](../docs/diagrams/architecture/09-teams-context-v1.png)
 
@@ -385,7 +398,7 @@ blocked, and one sibling failure does not cancel successful siblings. Multiple
 `assign_task` calls in one Temporal turn are preflighted together. Each returns
 `queued` after starting a detached `DelegatedTaskWorkflow`; the lead reports
 the assignment and returns without polling. The runner owns admission, claim,
-child execution, terminal persistence, event emission, and permit release.
+child execution, terminal persistence, event emission and permit release.
 
 Physical concurrency leases belong to one Temporal workflow run and Activity
 attempt. A Task Manager retry keeps the durable task ID but starts a new

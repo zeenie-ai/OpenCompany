@@ -6,6 +6,11 @@ Canonical technical diagrams live here. Product artwork lives under `assets/illu
 
 [Architecture index](architecture/README.md) · [Node capability index](architecture/NODES.md) · [Provenance](architecture/catalog.json)
 
+The current [managed delegation workflow](managed-delegation-flow.svg) is a
+code-native SVG overview with an [editable Mermaid sequence](managed-delegation-flow.mmd).
+It shows the durable inbox wake path, parked manager turns, result review, and
+the active-turn progress fallback.
+
 The new suite is pinned to `56f0b397d0b313ec550791c1e2772525a9f7cf12`: twelve current-implementation views and four separately
 labeled proposal views. Each includes an ImageGen PNG, editable Mermaid, source brief and saved prompts.
 Current technical guide embeds use this suite; existing SVG URLs are retained for compatibility.

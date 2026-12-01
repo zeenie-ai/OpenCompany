@@ -20,6 +20,14 @@ Read it with [TEMPORAL_ARCHITECTURE.md](TEMPORAL_ARCHITECTURE.md), [temporal-wor
 
 ## Implemented reusable-agent lifecycle
 
+**Managed delegation update (2026-12-01):** Recipe-v3 managed teams use
+Temporal Workflow Streams only for bounded active-turn progress milestones.
+This is a scoped implementation after the review below, not token streaming or
+a replacement for the database inbox or progress projection. The original
+decision table is preserved as the 2026-11-11 recommendation record. See the
+[managed delegation contract](agent_delegation.md#event-driven-managed-delegation-and-progress)
+and [Temporal's current Python Workflow Streams guide](https://docs.temporal.io/develop/python/workflows/workflow-streams).
+
 The instance protocol uses the existing native/Pi loops and opaque provider
 adapters under `AgentInstanceSessionWorkflow`. Connected graph nodes are
 templates; instances, runs, tasks and attempts have separate identities.
