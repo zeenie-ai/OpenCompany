@@ -1195,7 +1195,13 @@ async def forward_employee_progress_stream(payload: Dict[str, Any]) -> Dict[str,
             raise asyncio.CancelledError()
         await stream_task
     except asyncio.CancelledError:
-        raise
+        # NotFound on a heartbeat: the run this observer served has closed or
+        # continued as new, so nothing is left to forward. A local timeout
+        # also reports NotFound and stays a failure.
+        details = activity.cancellation_details()
+        if details is None or not details.not_found or details.timed_out:
+            raise
+        logger.debug("Employee progress stream forwarding ended: its run has closed")
     except Exception as exc:  # noqa: BLE001 - observer failures are not task failures
         logger.debug("Employee progress stream forwarding ended", extra={"error": str(exc)[:200]})
     finally:
