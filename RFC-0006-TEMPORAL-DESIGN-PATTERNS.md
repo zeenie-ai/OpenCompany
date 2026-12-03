@@ -312,6 +312,7 @@ These rules distil the patterns in §6 to §19 into checks a reviewer can apply 
    - No sub-second timers: the docs say timers are accurate only from one second up (https://docs.temporal.io/workflow-execution/timers-delays). (§8.4)
 9. **Close cleanly.**
    - Continue-as-new and completion happen only in the main method, after `await workflow.wait_condition(workflow.all_handlers_finished)`, with no `await` between the final buffer check and the close.
+   - A workflow that hosts a Workflow Stream calls the stream's `detach_pollers()` before that wait. A subscriber always holds one poll Update open, and it ends only on a publish or a detach. A detach cannot be undone, so every check that can still keep or fail the run comes before it. (§16.20)
    - A long-lived type rolls over when the server suggests it, or at 1,800 Updates (90% of the 2,000-per-run limit), whichever comes first. (§7.4, §8.3, §12.1)
 10. **Activity ids are idempotency keys.** Wherever an id feeds an idempotency or spend key, it is explicit and unique across the continue-as-new chain. The SDK's default activity id is a per-run counter that restarts after continue-as-new. (§17.11)
 11. **No UI-only activities in new types.** Progress broadcasts become best-effort local activities or ride an adjacent activity. Today they are 35-52% of an AgentWorkflow history. (§14.2, §17.4)
@@ -4543,6 +4544,14 @@ the durable reconnect and parked-turn view. See the
 [managed delegation implementation plan](docs-internal/research/dynamic-workflow/MANAGED-DELEGATION-PLAN.md),
 the [employee team runtime](docs-internal/employee_teams.md), and the current
 [Temporal Workflow Streams guide](https://docs.temporal.io/develop/python/workflows/workflow-streams).
+
+**Implementation update (2026-12-03):** `AgentWorkflow` waited for
+`all_handlers_finished` at the rollover and on exit while the forwarder's
+stream poll, itself an Update, was still open, so every managed run stopped at
+its first continue-as-new. It now detaches the stream's pollers before each of
+those waits, behind `managed-agent-progress-stream-detach-v1`
+([errors.md](docs-internal/errors.md) entry 39). Rule 9 in §5.2 states the
+order.
 
 **Remarks:** A token stream in the agent's own history would cost about 5 Signals per second of output (est., at a 200 ms batch) plus one Update per subscriber poll, against the per-run caps of 10,000 Signals and 2,000 Updates and RFC-0005 EG7 (fewer than 1,000 Signals per entity run). The hub loses its live snapshot on a backend restart; the client then takes a fresh snapshot from the saved reply, and the step's next attempt streams a new segment, the outcome the sample's `RetryEvent` produces.
 

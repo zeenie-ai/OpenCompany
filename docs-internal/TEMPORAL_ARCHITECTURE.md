@@ -657,7 +657,8 @@ database progress projection as the parked and reconnect view. See the
 [managed delegation contract](agent_delegation.md#event-driven-managed-delegation-and-progress).
 
 **Managed delegation markers (`managed-agent-event-driven-delegation-v1`,
-`managed-agent-progress-stream-v1`).** `AgentWorkflow.run` evaluates the first
+`managed-agent-progress-stream-v1`, `managed-agent-progress-stream-detach-v1`).**
+`AgentWorkflow.run` evaluates the first
 only for a turn whose team plan carries `delegation_runtime_version=1` and
 whose context has not turned managed delegation off (a session whose input
 lacks the version, or an agent that cannot checkpoint, turns it off). Behind it
@@ -667,8 +668,17 @@ then runs `agent.instance.park` in place of `agent.instance.complete` for a
 parked result. The second marker is evaluated only after the first was taken:
 behind it an agent-instance turn starts the `agent.progress.stream_forward`
 activity (one attempt, `PROGRESS_FORWARD_RETRY`, cancelled when the turn ends)
-and publishes its milestones. Neither is in `DORMANT_PATCHES`, so both record
-at once. Their identity entries are in
+and publishes its milestones. The third is evaluated only on a run that took
+the second, and only where it is used: at the history-pressure rollover and
+when the run exits. The forwarder always holds one stream poll open, and that
+poll is an Update that ends only on a publish or a detach. Behind the marker
+the run calls the stream's `detach_pollers()` before it waits for its
+handlers, the order Temporal documents. At the rollover it first decides
+whether to roll over and checks the continuation size, because a detach
+cannot be undone. A history without the marker waited first and replays that
+order, including a run that stopped at that wait ([errors.md](errors.md)
+entry 39). None of the three is in `DORMANT_PATCHES`, so all record at once.
+Their identity entries are in
 `tests/temporal/fixtures/workflow_identities.json`.
 
 **Durable recovery.** Embedded and standalone workers run a local recovery
@@ -974,7 +984,10 @@ References: [Temporal AI Cookbook](https://docs.temporal.io/ai-cookbook), [`temp
 `AgentWorkflow` rolls over at a clean completed-turn boundary, with no live
 delegation handles or Task Manager tasks. Version 1 parks at that boundary
 while stopped and waits for all control handlers to finish before
-continue-as-new. The next input carries pause/revision/hold state, application
+continue-as-new. A managed turn with a progress stream detaches the stream's
+pollers before that wait, and again before the handler wait on exit: the
+forwarder's long poll is an open Update, and the wait would never end behind
+it. The next input carries pause/revision/hold state, application
 execution identity, transcript, accumulated thinking, iteration, usage,
 context usage, prepared payload (without its seed `conversation`,
 `memory_content` and `parameter_snapshot`, which a resumed run does not read
@@ -1004,6 +1017,11 @@ and replay: [agent execution control](../server/tests/temporal/test_agent_execut
 and [execution-control replay](../server/tests/temporal/test_execution_control_replay.py).
 Plugin options and capacity errors are also covered by
 [AgentWorkflow tests](../server/tests/temporal/test_agent_workflow.py).
+The [managed progress stream](../server/tests/temporal/test_agent_progress_stream_integration.py)
+scenarios run a managed turn with the production forwarder on the pinned dev
+server: a rollover, a cancel, a parked exit, a rollover the run keeps, an
+oversized continuation, and the replay of a run recorded without the detach
+marker.
 These checks do not establish external-tool exactly-once effects or eliminate
 the ingress and duplicate-trigger naming limits recorded in the
 [control guide](temporal-workflow-control.md).
@@ -1118,7 +1136,10 @@ keep that release's command identities:
   still replays, because that release has the branch. A fix for sends, money or
   approvals may activate at once instead. `test_workflow_identity_golden.py`
   fails when a dormant id names no `workflow.patched` marker in the code.
-  `controller-spawn-backoff-v1` is the first dormant id.
+  `controller-spawn-backoff-v1` is the first dormant id. Since 2026-11-23 the
+  owner has ruled out rollbacks, so a marker added after that date ships
+  active (it is not listed in `DORMANT_PATCHES`), and its identity entry says
+  so.
 - **Release check.** `test_the_current_version_has_its_replay_histories` in
   `cli/tests/test_release_pipeline_config.py` fails a version that has no
   `fixtures/<version>/`. It also fails a set recorded on another CLI than the

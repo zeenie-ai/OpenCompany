@@ -898,3 +898,15 @@ Uncaught (in promise) TypeError: Failed to fetch dynamically imported module: ht
 **Recovery**: restart OpenCompany after updating. The first start downloads the new CLI (about 40 MB); then reload the UI tab.
 
 **Workaround** (0.3.2 and earlier): the CLI binary under `<DATA_DIR>/packages/temporal/<version>/` still lists and describes workflows, for example `temporal workflow list --address localhost:$TEMPORAL_FRONTEND_GRPC_PORT`.
+
+## 39. A managed employee's turn stops at its first rollover, and a stopped one never ends
+
+**Status**: fixed after 0.3.2 (2026-12-03). The progress stream was added after 0.3.2, so no release is affected; a checkout between 2026-12-01 and the fix is.
+
+**Symptom**: a member of a managed team (`delegation_runtime_version` 1) stops partway through a long turn, typically after 7 to 11 model turns and often right after a compaction or a checkpoint. Nothing fails and nothing is logged. The `AgentWorkflow` or `PiCodingAgentWorkflow` run (`agent-instance-run:<run id>`) stays Running with one pending activity, `agent.progress.stream_forward`. Its history ends with a workflow task that issued no command, and holds one `__temporal_workflow_stream_poll` Update that was accepted and never completed. Stop and Resume are accepted and change nothing. A cancelled turn stays Running instead of Canceled, and a turn that parks for a teammate can stay Running after it released its permit.
+
+**Root cause**: the run hosts a Temporal Workflow Stream for its live progress line, and the forwarder activity always holds one long-poll Update open on it. That poll returns only when an item is published or the stream's pollers are detached. At the history-pressure rollover `AgentWorkflow` waited for all handlers before it called the stream's continue-as-new helper, the only place that detached, so the wait never ended. The exit of `run` waited the same way with no detach. Temporal's documented order is `detach_pollers()`, then the handler wait, then continue-as-new. The rollover comes that early because every turn records the whole transcript, so history reaches the server's 4 MiB suggestion within a few turns.
+
+**Fix**: behind `managed-agent-progress-stream-detach-v1`, `AgentWorkflow` decides whether to roll over and checks the continuation size, then detaches the stream's pollers, then waits for its handlers; on exit it detaches right before the handler wait (`server/services/temporal/agent_workflow.py`). The forwarder also returns, instead of failing with a traceback, when Temporal reports that its run has closed (`server/services/temporal/agent_activities.py`). Locked by `server/tests/temporal/test_agent_progress_stream_integration.py` and `server/tests/temporal/test_progress_stream_forwarder.py`.
+
+**Recovery**: restart the backend to load the fix. A run that has not yet reached a rollover or the end of its turn takes the fixed order by itself. A run that already stopped this way keeps the order it recorded and stays stopped: Reset its deployment, then Start.

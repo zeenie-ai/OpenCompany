@@ -175,8 +175,12 @@ Workflow Streams, which the forwarding Activity sends through the existing
 progress WebSocket. The stream is observational: it carries no prompts, task
 results or token deltas. The database progress projection remains authoritative
 while a worker is parked, disconnected or reconnecting. Stream state is
-captured when AgentWorkflow continues as new, and the stream helper drains
-handlers before rollover. Temporal currently marks Workflow Streams Public
+captured when AgentWorkflow continues as new. The forwarder's open poll is
+itself an Update handler, so before a rollover, and before a run exits,
+AgentWorkflow detaches the stream's pollers and only then waits for its
+handlers (`managed-agent-progress-stream-detach-v1`). After a rollover the
+previous run's forwarder ends by itself once Temporal reports its run closed.
+Temporal currently marks Workflow Streams Public
 Preview, so a stream or subscriber failure does not change task ownership or
 completion ([Temporal Workflow Streams](https://docs.temporal.io/develop/python/workflows/workflow-streams),
 [Continue-As-New](https://docs.temporal.io/develop/python/workflows/continue-as-new)).
