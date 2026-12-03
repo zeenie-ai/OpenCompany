@@ -1013,6 +1013,12 @@
       "after": "5988594295123f16c90cdd7f85acaab76a454679eefe5f13093d3ab04f66f82a",
       "patch": "managed-agent-progress-stream-v1",
       "reason": "Managed progress stream. AgentWorkflow.run evaluates managed-agent-progress-stream-v1 only after managed-agent-event-driven-delegation-v1 was taken. Behind it an agent-instance turn starts the agent.progress.stream_forward activity (one attempt, cancelled when the turn ends) and publishes bounded lifecycle milestones on its Workflow Stream; a history without the marker starts no forwarder and publishes nothing. This digest differs from 4e8ee301 by exactly four items: the two workflow.patched calls, agent.progress.stream_forward in agent_workflow.py and agent.instance.park in agent_instance_workflow.py. It ships active, not dormant (it is not in DORMANT_PATCHES), since the owner ruled out rollbacks on 2026-11-23."
+    },
+    {
+      "before": "e992b0e5db18fbd4c0a63a8e8ae82b9806ae91839e348096dcfe6d2a1781cf6a",
+      "after": "7cfbbd2c8313a04b027e4ec61b8bd3fcabc44dba17efc176500f5b4572d8f061",
+      "patch": "managed-agent-progress-stream-detach-v1",
+      "reason": "Managed progress stream detach. AgentWorkflow evaluates managed-agent-progress-stream-detach-v1 only on a run that took managed-agent-progress-stream-v1 and built its Workflow Stream, and only where it is used: at the history-pressure rollover and in run's exit, before the wait for all handlers. The forwarder's stream poll is an Update that ends only on a publish or a detach, so behind the marker the run calls the stream's detach_pollers() before workflow.wait_condition(workflow.all_handlers_finished), the order Temporal documents. At the rollover it first decides whether to roll over (a Pi run with live Task Manager children keeps the run) and checks the continuation size, because a detach cannot be undone. A history without the marker keeps the wait-first order and replays as recorded, including a run that stopped at that wait. This digest differs from 59885942 by exactly one item: the workflow.patched call in AgentWorkflow._detaches_progress_pollers. It ships active, not dormant (it is not in DORMANT_PATCHES), since the owner ruled out rollbacks on 2026-11-23."
     }
   ],
   "handlers": {

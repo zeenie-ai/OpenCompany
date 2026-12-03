@@ -1181,6 +1181,10 @@ class AgentWorkflow:
                     for binding in reversed(self._browser_claims):
                         await _release_browser_task(binding, context["_browser_task_id"])
                 if self._execution_control.enabled:
+                    if self._detaches_progress_pollers():
+                        # A cancelled or parked turn publishes nothing more,
+                        # so a waiting poll would hold this wait.
+                        self._employee_progress_stream.detach_pollers()
                     await workflow.wait_condition(workflow.all_handlers_finished)
 
     async def _run_impl(self, context: Dict[str, Any]) -> Dict[str, Any]:
@@ -3613,7 +3617,12 @@ class AgentWorkflow:
                         # A stopped workflow remains in this run. No live child
                         # handle or unfinished Update crosses the boundary.
                         await self._wait_until_resumed()
-                        await workflow.wait_condition(workflow.all_handlers_finished)
+                        # A detach cannot be undone. A run that detaches its
+                        # progress pollers first decides and checks the size,
+                        # then detaches, then waits for its handlers.
+                        detach_polls = self._detaches_progress_pollers()
+                        if not detach_polls:
+                            await workflow.wait_condition(workflow.all_handlers_finished)
                         if await self._before_runtime_rollover() is False:
                             continue
                         next_context = {
@@ -3652,6 +3661,12 @@ class AgentWorkflow:
                                 f"Agent continuation requires {input_bytes} bytes; limit is {_CAN_INPUT_MAX_BYTES}. Reduce tool output or enable context compaction.",
                                 type="AgentContinuationTooLarge", non_retryable=True,
                             )
+                        if detach_polls:
+                            self._employee_progress_stream.detach_pollers()
+                            await workflow.wait_condition(workflow.all_handlers_finished)
+                            # A control Update that finished during the wait
+                            # may have changed the state this run carries.
+                            next_context.update(self._execution_control.carry())
                         self._continuing = True
                         if self._employee_progress_enabled and self._employee_progress_stream:
                             await self._employee_progress_stream.continue_as_new(
@@ -3846,6 +3861,13 @@ class AgentWorkflow:
     def _runtime_child_finished(self, identity):
         if hasattr(self._execution_control, "forget_child"):
             self._execution_control.forget_child(identity)
+
+    def _detaches_progress_pollers(self) -> bool:
+        # A stream poll is an Update that ends only on a publish or a detach,
+        # so a wait for all handlers comes after the detach. A history
+        # recorded without this marker waited first and replays that order.
+        return bool(self._employee_progress_enabled and self._employee_progress_stream is not None
+                    and workflow.patched("managed-agent-progress-stream-detach-v1"))
 
     def _publish_employee_progress(self, context: Dict[str, Any], milestone: str, *, message: str | None = None) -> None:
         topic = self._employee_progress_topic

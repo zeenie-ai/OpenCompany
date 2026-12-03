@@ -1367,6 +1367,28 @@ class TestAgentContinueAsNew:
         assert guard in source
         assert source.index(guard) < source.index("workflow.continue_as_new(")
 
+    def test_progress_pollers_detach_last_before_each_handler_wait(self):
+        """A stream poll is an Update that ends only on a publish or a detach.
+
+        A detach cannot be undone, so at the rollover it comes after the
+        decision and the size check (a failure there is still published to
+        the subscriber) and the handler wait follows it. On exit it precedes
+        the last handler wait. Behaviour on a real server is locked in
+        ``test_agent_progress_stream_integration.py``.
+        """
+        import inspect
+
+        from services.temporal.agent_workflow import AgentWorkflow
+
+        detach = "self._employee_progress_stream.detach_pollers()"
+        wait = "await workflow.wait_condition(workflow.all_handlers_finished)"
+        gate = inspect.getsource(AgentWorkflow._run_impl)
+        assert gate.index("self._before_runtime_rollover()") < gate.index("_CAN_INPUT_MAX_BYTES") < gate.index(detach)
+        after_detach = gate[gate.index(detach) :]
+        assert after_detach.index(wait) < after_detach.index("self._continuing = True")
+        exit_path = inspect.getsource(AgentWorkflow.run)
+        assert exit_path.index(detach) < exit_path.rindex(wait)
+
 
 class TestTranscriptPressureReplaySafety:
     """The recorded payload, not a code edit, selects the pressure rules.
