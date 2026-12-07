@@ -364,6 +364,7 @@ async def _run_cli(arguments: argparse.Namespace) -> int:
     from temporalio.client import Client
     from core.config import Settings
     from core.database import Database
+    from services.temporal.payload_store import temporal_data_converter
 
     settings = Settings()
     database = Database(settings)
@@ -372,7 +373,10 @@ async def _run_cli(arguments: argparse.Namespace) -> int:
     database.engine = create_async_engine(settings.database_url, echo=False)
     database.async_session = async_sessionmaker(database.engine, expire_on_commit=False)
     try:
-        client = await Client.connect(settings.temporal_server_address, namespace=settings.temporal_namespace)
+        # The backend's converter: the histories read here can hold references
+        # to stored payloads, which the default converter refuses to decode.
+        client = await Client.connect(settings.temporal_server_address, namespace=settings.temporal_namespace,
+                                      data_converter=temporal_data_converter(settings))
         decisions = await reconcile_jobs(database, client, workflow_id=arguments.workflow_id,
                                          job_id=arguments.job_id, apply=arguments.apply)
         for decision in decisions:

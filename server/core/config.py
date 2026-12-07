@@ -203,6 +203,18 @@ class Settings(BaseSettings):
         default=True,
         env="TEMPORAL_WORKER_POOL_ENABLED",
     )
+    # Temporal External Storage (the Claim Check pattern). A payload of
+    # 256 KiB or more is written to the folder beside the Temporal database
+    # and Event History holds a small reference to it
+    # (services/temporal/payload_store.py). It applies only while this install
+    # owns its local Temporal server; one that points at an external server
+    # keeps every payload inline. False + restart stops new payloads being
+    # stored; the ones already stored stay readable. Opt out via the env var,
+    # never by reverting this default (locked by test_payload_store.py).
+    temporal_external_storage_enabled: bool = Field(
+        default=True,
+        env="TEMPORAL_EXTERNAL_STORAGE_ENABLED",
+    )
     # Wave 17.4: deployment topology hint. Drives worker identity
     # strings (visible in Temporal Web UI -> Workers) and per-mode
     # concurrency defaults (local laptops get half the per-queue slots

@@ -15,8 +15,9 @@ created it and the task-queue partitions it was created with, and
 marker, with one naming another server minor than the pin, or with other
 partition values than the pin's ``dynamic_config`` (partitions can be
 lowered safely only on a new database, RFC-0006 T17), is deleted together
-with its ``-wal`` and ``-shm`` files, and every CLI file that is not the
-pin's goes with it. Nothing is migrated: generations whose controller lived
+with its ``-wal`` and ``-shm`` files and the payloads stored beside it
+(``temporal.db.payloads``), and every CLI file that is not the pin's goes
+with it. Nothing is migrated: generations whose controller lived
 in the old database fail with ``controller_execution_missing``, and owners
 Reset and Start them. A patch release of the same minor keeps the database.
 
@@ -166,6 +167,12 @@ def marker_path(db_path: Path) -> Path:
     return db_path.with_name(db_path.name + ".server.json")
 
 
+def payloads_path(db_path: Path) -> Path:
+    """The folder beside the database that holds the large payloads its
+    histories refer to (:mod:`services.temporal.payload_store`)."""
+    return db_path.with_name(db_path.name + ".payloads")
+
+
 # The dynamic-config values a database keeps from its creation: lowering read
 # partitions on an existing database strands the tasks in the removed ones.
 _CREATION_KEYS = ("matching.numTaskqueueReadPartitions", "matching.numTaskqueueWritePartitions")
@@ -180,10 +187,11 @@ def prepare_database(db_path: Path) -> None:
 
     Runs before every spawn. A database whose marker names the pin's server
     minor and partition values is kept. Otherwise the database, its ``-wal``
-    and ``-shm`` files and every CLI file that is not the pin's are deleted,
-    and the pin's marker is written, so ``start-dev`` creates an empty
-    database for the pinned server. A database that cannot be deleted stops
-    the start: the pinned server must never open another minor's schema.
+    and ``-shm`` files, the payloads stored beside it and every CLI file that
+    is not the pin's are deleted, and the pin's marker is written, so
+    ``start-dev`` creates an empty database for the pinned server. A database
+    that cannot be deleted stops the start: the pinned server must never open
+    another minor's schema.
     """
     pin = cli_pin()
     marker = marker_path(db_path)
@@ -204,6 +212,7 @@ def prepare_database(db_path: Path) -> None:
             pin["server_version"],
             db_path,
         )
+    _remove_payloads(payloads_path(db_path))
     _remove_unpinned_clis(pin["version"])
     db_path.parent.mkdir(parents=True, exist_ok=True)
     record = {
@@ -233,6 +242,21 @@ def _remove_unpinned_clis(version: str) -> None:
             logger.warning("[Temporal install] Could not delete an old Temporal CLI file %s: %s", entry, exc)
 
 
+def _remove_payloads(folder: Path) -> None:
+    """Delete the payloads stored for a database that is being replaced.
+
+    Only that database's histories referred to them. A folder that cannot be
+    deleted is logged and left: its files are deleted later, once they are a
+    day old, by the sweep that finds no history naming them.
+    """
+    if not folder.exists():
+        return
+    try:
+        shutil.rmtree(folder)
+    except OSError as exc:
+        logger.warning("[Temporal install] Could not delete the stored Temporal payloads %s: %s", folder, exc)
+
+
 def _read_marker(marker: Path) -> dict[str, Any] | None:
     """The marker's record, or ``None`` when it is missing or unreadable."""
     try:
@@ -248,7 +272,15 @@ def _server_minor(version: object) -> str | None:
     return ".".join(version.split(".")[:2]) if re.fullmatch(r"\d+\.\d+\.\d+", version) else None
 
 
-__all__ = ["binary_installed", "binary_versions", "cli_pin", "ensure_temporal_binaries", "marker_path", "prepare_database"]
+__all__ = [
+    "binary_installed",
+    "binary_versions",
+    "cli_pin",
+    "ensure_temporal_binaries",
+    "marker_path",
+    "payloads_path",
+    "prepare_database",
+]
 
 
 def _main() -> int:

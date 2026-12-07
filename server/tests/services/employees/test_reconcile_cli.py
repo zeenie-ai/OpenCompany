@@ -12,7 +12,7 @@ from services.employees import reconcile_jobs as reconcile
 
 
 @pytest.fixture
-def command(monkeypatch):
+def command(monkeypatch, tmp_path):
     import core.config
     import core.database
     import sqlalchemy.ext.asyncio
@@ -25,7 +25,9 @@ def command(monkeypatch):
     repair = AsyncMock(return_value=[])
     monkeypatch.setattr(core.config, "Settings", lambda: SimpleNamespace(
         database_url="sqlite+aiosqlite:///:memory:",
-        temporal_server_address="unused", temporal_namespace="default"))
+        temporal_server_address="unused", temporal_namespace="default",
+        temporal_external_storage_enabled=True, temporal_sqlite_path="temporal.db",
+        _resolve_under_data=lambda path: str(tmp_path / path)))
     monkeypatch.setattr(core.database, "Database", lambda _: database)
     monkeypatch.setattr(sqlalchemy.ext.asyncio, "create_async_engine", lambda *args, **kwargs: engine)
     monkeypatch.setattr(sqlalchemy.ext.asyncio, "async_sessionmaker", lambda *args, **kwargs: object())
@@ -51,6 +53,9 @@ async def test_command_emits_parseable_reports_and_remains_dry_run(command, deci
         workflow_id="graph", job_id=None, apply=False)
     command.database.startup.assert_not_awaited()
     command.engine.dispose.assert_awaited_once()
+    # The histories it reads can hold references to stored payloads, which
+    # only the backend's converter (External Storage) can read.
+    assert command.connect.await_args.kwargs["data_converter"].external_storage is not None
 
 
 async def test_command_failure_reports_only_category_and_disposes(command, capsys):

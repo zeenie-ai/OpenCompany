@@ -53,6 +53,12 @@ async def _probe_tcp_port(port: int, host: str = "127.0.0.1") -> bool:
         return False
 
 
+def database_path(settings: Settings) -> Path:
+    """The dev server's SQLite file (``TEMPORAL_SQLITE_PATH``), resolved
+    relative to ``DATA_DIR`` unless absolute."""
+    return Path(settings._resolve_under_data(settings.temporal_sqlite_path))
+
+
 class TemporalServerRuntime(BaseProcessSupervisor):
     """Temporal dev server, supervised via BaseProcessSupervisor.
 
@@ -87,7 +93,7 @@ class TemporalServerRuntime(BaseProcessSupervisor):
     def _sqlite_path(self) -> Path:
         """Env-driven SQLite db path (``TEMPORAL_SQLITE_PATH``),
         resolved relative to ``DATA_DIR`` unless absolute."""
-        return Path(self.settings._resolve_under_data(self.settings.temporal_sqlite_path))
+        return database_path(self.settings)
 
     # ---- BaseProcessSupervisor overrides ---------------------------------
 

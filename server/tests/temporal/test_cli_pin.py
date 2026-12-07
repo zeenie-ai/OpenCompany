@@ -24,6 +24,14 @@ def _db_files(db: Path) -> list[Path]:
     return [db, Path(f"{db}-wal"), Path(f"{db}-shm")]
 
 
+def _stored_payload(db: Path) -> Path:
+    """A payload stored beside the database (services/temporal/payload_store.py)."""
+    stored = _install.payloads_path(db) / "ab" / ("ab" + "0" * 62)
+    stored.parent.mkdir(parents=True)
+    stored.write_bytes(b"a large payload")
+    return stored
+
+
 def _write_db(db: Path) -> None:
     for path in _db_files(db):
         path.write_bytes(b"temporal state")
@@ -212,6 +220,7 @@ def test_an_unmarked_database_starts_from_new_with_the_old_clis_deleted(tmp_path
     old = _old_clis(root)
     db = tmp_path / "temporal.db"
     _write_db(db)
+    _stored_payload(db)
 
     _install.prepare_database(db)
 
@@ -219,6 +228,9 @@ def test_an_unmarked_database_starts_from_new_with_the_old_clis_deleted(tmp_path
     assert not any(path.exists() for path in old)
     assert (root / _install.cli_pin()["version"] / "archive.untar" / "temporal").read_bytes() == b"pinned"
     assert _read_marker(db)["server_version"] == _install.cli_pin()["server_version"]
+    # Only the deleted database's histories referred to the payloads stored beside it.
+    assert _install.payloads_path(db) == tmp_path / "temporal.db.payloads"
+    assert not _install.payloads_path(db).exists()
 
 
 def test_another_server_minor_starts_from_new(tmp_path, monkeypatch):
@@ -274,12 +286,14 @@ def test_a_patch_release_of_the_same_minor_keeps_the_database(tmp_path, monkeypa
     _write_db(db)
     _write_marker(db, _same_minor_other_patch())
     before = _install.marker_path(db).read_bytes()
+    stored = _stored_payload(db)
 
     _install.prepare_database(db)
 
     assert all(path.read_bytes() == b"temporal state" for path in _db_files(db))
     assert _install.marker_path(db).read_bytes() == before
     assert all(path.exists() for path in old)
+    assert stored.read_bytes() == b"a large payload"  # the kept database's histories still name it
 
 
 def test_an_old_cli_that_cannot_be_deleted_does_not_stop_the_start(tmp_path, monkeypatch):
@@ -289,6 +303,7 @@ def test_an_old_cli_that_cannot_be_deleted_does_not_stop_the_start(tmp_path, mon
     _old_clis(root)
     db = tmp_path / "temporal.db"
     _write_db(db)
+    stored = _stored_payload(db)
 
     def refuse(path, *args, **kwargs):
         raise PermissionError(f"in use: {path}")
@@ -299,6 +314,8 @@ def test_an_old_cli_that_cannot_be_deleted_does_not_stop_the_start(tmp_path, mon
 
     assert not any(path.exists() for path in _db_files(db))
     assert _read_marker(db)["server_version"] == _install.cli_pin()["server_version"]
+    # The stored payloads could not be deleted either: left for the sweep, and the start goes on.
+    assert stored.exists()
 
 
 def test_the_dev_server_prepares_its_database_before_it_spawns(tmp_path, monkeypatch):

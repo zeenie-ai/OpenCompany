@@ -54,11 +54,17 @@ def _fake_client(health) -> MagicMock:
     return c
 
 
+# Stands for the converter built from the settings (External Storage). The
+# stubbed Settings cannot name a database path, so the factory is replaced.
+CONVERTER = object()
+
+
 def _patch_connect(monkeypatch, fake_client: MagicMock) -> None:
     monkeypatch.setattr(client_mod, "Runtime", MagicMock())
     fake_Client = MagicMock()
     fake_Client.connect = AsyncMock(return_value=fake_client)
     monkeypatch.setattr(client_mod, "Client", fake_Client)
+    monkeypatch.setattr("services.temporal.payload_store.temporal_data_converter", lambda settings: CONVERTER)
     # Reached only after the gate passes; keep it a no-op.
     monkeypatch.setattr(
         "services.temporal.search_attributes.register_search_attributes",
@@ -78,6 +84,9 @@ async def test_connect_returns_client_when_serving_first(monkeypatch):
     connect_kwargs = client_mod.Client.connect.await_args.kwargs
     assert len(connect_kwargs["interceptors"]) == 1
     assert connect_kwargs["interceptors"][0].__class__.__name__ == "TracingInterceptor"
+    # The workers take their converter from this client, so stored payloads
+    # are written and read by every one of them.
+    assert connect_kwargs["data_converter"] is CONVERTER
 
 
 async def test_connect_polls_until_serving(monkeypatch):

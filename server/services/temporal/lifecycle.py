@@ -18,7 +18,9 @@ Temporal runtime story for the process:
    running/paused deployments survive a backend restart.
 6. A resident dev-server watchdog: a child that dies or wedges while
    the backend stays up is respawned, because deployed workflows must
-   keep executing for months without operator attention.
+   keep executing for months without operator attention. The same
+   watchdog deletes the stored payloads that no history names any more
+   (:mod:`services.temporal.payload_store`).
 
 Remote/production clusters are never spawned at, never restarted, and
 never swept beyond the config-gated sweep — only loopback addresses
@@ -49,6 +51,12 @@ _WATCHDOG_UNHEALTHY_THRESHOLD = 4
 # (config/temporal_cli.json).
 _STUCK_RUNS_CHECK_SECONDS = 300.0
 _STUCK_RUNS_QUERY = 'ExecutionStatus="Running" AND TemporalReportedProblems IS NOT NULL'
+
+# How often the watchdog deletes the stored payloads that no history or
+# Schedule names any more (services/temporal/payload_store.py). The first
+# sweep runs with the first healthy probe, so an install that never stays up
+# this long is swept too.
+_PAYLOAD_SWEEP_SECONDS = 6 * 3600.0
 
 # No-op default so ``startup_log`` is always callable.
 _NULL_LOG: Callable[[str], None] = lambda line: None  # noqa: E731
@@ -278,39 +286,67 @@ async def _watch_dev_server(wrapper: Any, settings: Settings) -> None:
     interval = settings.temporal_health_monitor_interval_seconds
     unhealthy = 0
     last_stuck_check = float("-inf")
-    while True:
-        await asyncio.sleep(interval)
-        try:
-            # Respawn if the child died and freed the port; no-op while
-            # anything is listening on it.
-            await runtime.ensure_started()
-            if await wrapper.check_health():
+    last_payload_sweep = float("-inf")
+    payload_sweep: Optional[asyncio.Task] = None
+    try:
+        while True:
+            await asyncio.sleep(interval)
+            try:
+                # Respawn if the child died and freed the port; no-op while
+                # anything is listening on it.
+                await runtime.ensure_started()
+                if await wrapper.check_health():
+                    unhealthy = 0
+                    if time.monotonic() - last_stuck_check >= _STUCK_RUNS_CHECK_SECONDS:
+                        last_stuck_check = time.monotonic()
+                        await _check_stuck_runs(wrapper)
+                    # Its own task: reading every history can take a while and
+                    # must not hold up the next probe. A sweep still running
+                    # when the next one is due is left to finish.
+                    if time.monotonic() - last_payload_sweep >= _PAYLOAD_SWEEP_SECONDS and (
+                        payload_sweep is None or payload_sweep.done()
+                    ):
+                        last_payload_sweep = time.monotonic()
+                        payload_sweep = asyncio.create_task(_sweep_payloads(wrapper, settings), name="temporal-payload-sweep")
+                    continue
+                unhealthy += 1
+                if unhealthy < _WATCHDOG_UNHEALTHY_THRESHOLD:
+                    continue
+                # Port bound but gRPC not SERVING. Restart a wedged child we
+                # own; an orphan we didn't spawn is only reported.
+                if runtime.is_running():
+                    logger.warning(
+                        f"Temporal dev server unhealthy for {unhealthy} consecutive probes; restarting owned child"
+                    )
+                    await runtime.stop()
+                    await runtime.start()
+                else:
+                    logger.warning(
+                        "Temporal gRPC port is bound but not SERVING and the process "
+                        "is not supervisor-owned; cannot restart it safely"
+                    )
                 unhealthy = 0
-                if time.monotonic() - last_stuck_check >= _STUCK_RUNS_CHECK_SECONDS:
-                    last_stuck_check = time.monotonic()
-                    await _check_stuck_runs(wrapper)
-                continue
-            unhealthy += 1
-            if unhealthy < _WATCHDOG_UNHEALTHY_THRESHOLD:
-                continue
-            # Port bound but gRPC not SERVING. Restart a wedged child we
-            # own; an orphan we didn't spawn is only reported.
-            if runtime.is_running():
-                logger.warning(
-                    f"Temporal dev server unhealthy for {unhealthy} consecutive probes; restarting owned child"
-                )
-                await runtime.stop()
-                await runtime.start()
-            else:
-                logger.warning(
-                    "Temporal gRPC port is bound but not SERVING and the process "
-                    "is not supervisor-owned; cannot restart it safely"
-                )
-            unhealthy = 0
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:  # noqa: BLE001 — keep the watchdog alive
-            logger.warning(f"Temporal health monitor iteration failed: {exc}")
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001 — keep the watchdog alive
+                logger.warning(f"Temporal health monitor iteration failed: {exc}")
+    finally:
+        # Shutdown cancels this watchdog, and the sweep is a task of its own.
+        if payload_sweep is not None:
+            payload_sweep.cancel()
+
+
+async def _sweep_payloads(wrapper: Any, settings: Settings) -> None:
+    """Delete the stored payloads nothing names any more. A sweep that fails
+    has deleted nothing it should keep, and the next one tries again."""
+    from services.temporal._install import payloads_path
+    from services.temporal._runtime import database_path
+    from services.temporal.payload_store import sweep_payload_store
+
+    try:
+        await sweep_payload_store(wrapper.client, payloads_path(database_path(settings)))
+    except Exception as exc:  # noqa: BLE001 — the next sweep tries again
+        logger.warning(f"Temporal payload sweep failed: {exc}")
 
 
 async def _check_stuck_runs(wrapper: Any) -> None:

@@ -112,11 +112,17 @@ class TemporalClientWrapper:
                     server_address=self.server_address,
                     namespace=self.namespace,
                 )
+                # Payloads of 256 KiB or more are kept beside the database
+                # and Event History holds a reference (External Storage).
+                # Workers take this converter from the client.
+                from services.temporal.payload_store import temporal_data_converter
+
                 client = await Client.connect(
                     self.server_address,
                     namespace=self.namespace,
                     runtime=self._runtime,
                     interceptors=[TracingInterceptor()],
+                    data_converter=temporal_data_converter(Settings()),
                 )
                 # Verify namespace is ready (gRPC port may accept connections
                 # before the server finishes registering namespaces)
