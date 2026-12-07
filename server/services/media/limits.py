@@ -8,13 +8,19 @@ returns. One payload is copied at least six ways: ``_serialize_result``
 and, for a ``usable_as_tool`` node, verbatim into an LLM message.
 
 Temporal's blob limits are the binding constraint. They are server
-defaults; nothing in this repo configures a payload codec or the client's
-``payload_limits``, so they apply as-is:
+defaults, and nothing in this repo configures a payload codec or the
+client's ``payload_limits``:
 
     warning   524_288 B   -> logged by the SDK (``PayloadLimitsConfig``,
                              checked in its core since temporalio 1.31)
     error   2_097_152 B   -> the payload is refused, so the attempt that
                              produced it fails
+
+An install that owns its local Temporal server keeps payloads of 256 KiB
+or more outside Event History (``services/temporal/payload_store.py``):
+the server receives a reference, so those payloads do not meet the limits
+there. An install on an external server keeps payloads inline and meets
+them as before, and every other copy listed above is unaffected.
 
 That is why :class:`services.media.AudioRef` carries no bytes at all.
 """

@@ -105,6 +105,7 @@ rm ~/.opencompany/temporal.db          # macOS / Linux
 rm "$env:USERPROFILE/.opencompany/temporal.db"   # Windows PowerShell
 company start
 ```
+The folder beside it, `temporal.db.payloads/`, holds the large payloads that database's histories referred to. It can be deleted with the database. Left in place, its files are deleted by the payload sweep once they are a day old and no history names them.
 
 ---
 
@@ -301,7 +302,7 @@ company build
 
 If pooch keeps failing, check connectivity to the release URL in `server/config/temporal_cli.json` (`https://github.com/temporalio/cli/releases/download/v<version>/...`). Behind a corporate proxy, set `HTTPS_PROXY` in your environment before running.
 
-**Every employee shows Failed after an upgrade** (`controller_execution_missing`). This is expected once, after an upgrade to a release that pins a new Temporal server minor. Before the dev server starts, the backend deletes a `temporal.db` the pinned server did not create (`services/temporal/_install.py::prepare_database`; RFC-0005 E16), so no controller survives. Reset and Start each employee. Reset clears its chat thread and Context, and nothing from the old Temporal database can be recovered.
+**Every employee shows Failed after an upgrade** (`controller_execution_missing`). This is expected once, after an upgrade to a release that pins a new Temporal server minor. Before the dev server starts, the backend deletes a `temporal.db` the pinned server did not create, with the payloads stored beside it (`services/temporal/_install.py::prepare_database`; RFC-0005 E16), so no controller survives. Reset and Start each employee. Reset clears its chat thread and Context, and nothing from the old Temporal database can be recovered.
 
 ---
 
@@ -910,3 +911,25 @@ Uncaught (in promise) TypeError: Failed to fetch dynamically imported module: ht
 **Fix**: behind `managed-agent-progress-stream-detach-v1`, `AgentWorkflow` decides whether to roll over and checks the continuation size, then detaches the stream's pollers, then waits for its handlers; on exit it detaches right before the handler wait (`server/services/temporal/agent_workflow.py`). The forwarder also returns, instead of failing with a traceback, when Temporal reports that its run has closed (`server/services/temporal/agent_activities.py`). Locked by `server/tests/temporal/test_agent_progress_stream_integration.py` and `server/tests/temporal/test_progress_stream_forwarder.py`.
 
 **Recovery**: restart the backend to load the fix. A run that has not yet reached a rollover or the end of its turn takes the fixed order by itself. A run that already stopped this way keeps the order it recorded and stays stopped: Reset its deployment, then Start.
+
+## 40. An agent run's history passes 10 MB while it waits on teammates
+
+**Status**: fixed after 0.3.2 (2026-12-07). 0.3.2 and earlier are affected.
+
+**Symptom**: the Temporal dev server logs `history size exceeds warn limit` for a run with the id `agent-instance-run:<run id>` (type `AgentWorkflow` or `PiCodingAgentWorkflow`), and the run's history reaches 17 to 21 MB. Nothing fails at that size, and the run still rolls over at the end of its turn. The server terminates a run at 50 MiB, which four waits in one model reply would pass. It affects a team lead that has the `wait_for_agents` tool: a team built in the editor, an older or converted hire, and the Coding Agent on Pi. A managed hire parks instead of waiting and is not affected.
+
+**Root cause**: three things added up, all measured from the recorded histories.
+- `wait_for_agents` was a timer loop in workflow code: one `agent.instance.tool` read, then up to 30 more, one second apart, and each of them recorded the whole tool input again. One wait wrote 15.35 MB.
+- That input was 495 KB, because it held the workflow's settings three times (150 KB each, mostly skill text) and the graph twice.
+- A run checks for a rollover only at the end of a turn, so a turn with one wait passed the server's 4 MiB suggestion several times over. The rollover input was 1.25 MB, against the 1.9 MB guard that fails the run, because it carried the tool list twice (291 KB each) and the settings twice.
+
+One job of 59 model steps produced 35 runs and about 601 MB of history in 21 minutes, and 32 of those model steps only issued the wait again.
+
+**Fix**:
+- Behind `agent-instance-wait-signal-v1` the wait reads the teammates' state once, waits on one durable timer that a `wake` Signal ends early, and reads once more (`server/services/temporal/agent_workflow.py`; `wake_instance` in `server/services/agent_instances/runtime.py` sends the Signal). `timeout_seconds` is honoured, from 0 to 300, default 30. A wait now costs one timer and two reads, about 0.37 MB.
+- An agent operation's input carries the settings and the graph once (about 185 KB), and the rollover input carries the tool list and the settings once (`_instance_tool_binding` and `_carried_payload` in the same workflow file).
+- Payloads of 256 KiB or more are kept beside the Temporal database, and the history holds a reference to each (External Storage, `server/services/temporal/payload_store.py`; see [TEMPORAL_ARCHITECTURE.md](./TEMPORAL_ARCHITECTURE.md#server-management)).
+
+Locked by `server/tests/temporal/test_agent_instance_wait_integration.py`, `server/tests/temporal/test_agent_tool_payload.py`, `server/tests/temporal/test_payload_store.py` and `server/tests/temporal/test_payload_store_integration.py`.
+
+**Recovery**: restart the backend to load the fix. A run that was in the middle of a wait keeps its recorded one-second polls until its next rollover, and every later wait takes the new shape. Nothing needs Reset. Histories written before the fix stay large until the server's retention removes them, a day after each run closes.

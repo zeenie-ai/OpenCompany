@@ -21,7 +21,7 @@ in this module exists to make the correct thing the easy thing.
 
 | Limit | Value | Where |
 |---|---|---|
-| Temporal blob **error** (activity result *and input*, workflow result) | **2,097,152 B** | server default; no custom DataConverter anywhere |
+| Temporal blob **error** (activity result *and input*, workflow result) | **2,097,152 B** | server default. Since 2026-12-07 an install that owns its local Temporal server stores payloads of 256 KiB or more outside history ([External Storage](./TEMPORAL_ARCHITECTURE.md#server-management)), so the server receives a reference there; an install on an external server still meets this limit |
 | Temporal blob **warning** | 524,288 B → `PayloadSizeWarning`, unfiltered | |
 | Retries burned before failing | **none** since 1b.26: the SDK core fails an oversized result as `PayloadsTooLarge`, which is in `NON_RETRYABLE_ERROR_TYPES` (before, **3** attempts, each re-billing the producer) | [`_retry_policies.py`](../server/services/temporal/_retry_policies.py) |
 | `node_outputs.data` | no cap, written **3×** per store | [`activities.py`](../server/services/temporal/activities.py) |

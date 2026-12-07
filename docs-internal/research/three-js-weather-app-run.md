@@ -472,7 +472,7 @@ Every source was only read. No request was sent to OpenRouter or Vercel for this
 1. Open `.opencompany/temporal.db` with SQLite in read-only mode (`mode=ro`).
 2. List each agent run in `executions_visibility`.
 3. Read its rows in `history_node`, where `tree_id` is the run id's 16 bytes, and keep the latest `txn_id` per `node_id`.
-4. Decode each row with the temporalio `History` message. Payloads are `json/plain`.
+4. Decode each row with the temporalio `History` message. Payloads are `json/plain`. In a database written since 2026-12-07 a payload of 256 KiB or more is a `json/protobuf` reference instead; its bytes are the file its `sha256` claim names under `.opencompany/temporal.db.payloads/`.
 5. For each `agent.execute_llm_step` event, `input[0]` holds `system_message`, `tools` and `messages`, and `result[0].usage` holds the token counts.
 
 The five investigation reports and their scripts were kept in a temporary folder and were deleted on 2026-11-18. The Temporal history may also be removed later, as happened to the 2026-11-13 run's history.

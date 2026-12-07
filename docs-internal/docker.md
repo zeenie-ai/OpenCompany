@@ -63,6 +63,7 @@ Everything the app keeps is in the `opencompany-selfhost_data` volume, mounted a
 |---|---|
 | `opencompany.env` | The secrets generated on first start, plus any settings you add |
 | `workflow.db`, `credentials.db`, `temporal.db` | App data, encrypted credentials, Temporal history |
+| `temporal.db.payloads/` | Temporal payloads of 256 KiB or more, which the history in `temporal.db` refers to |
 | `packages/` | The Temporal CLI and the tools plugins install on first use |
 | `workspaces/` | Per-workflow files |
 | `claude/`, `whatsapp/` | Claude Code login, WhatsApp session |
@@ -70,9 +71,9 @@ Everything the app keeps is in the `opencompany-selfhost_data` volume, mounted a
 
 `opencompany.env` holds `API_KEY_ENCRYPTION_KEY`, the key that decrypts `credentials.db`. Back the two up together and keep the file private. If the key changes, stored credentials can no longer be decrypted.
 
-An image that pins a new Temporal server minor (`server/config/temporal_cli.json`) deletes `temporal.db` and the old CLI on its first start. Every deployment then shows Failed, and its owner resets and starts it (see [TEMPORAL_ARCHITECTURE.md](./TEMPORAL_ARCHITECTURE.md#server-management)).
+An image that pins a new Temporal server minor (`server/config/temporal_cli.json`) deletes `temporal.db`, the payloads stored beside it and the old CLI on its first start. Every deployment then shows Failed, and its owner resets and starts it (see [TEMPORAL_ARCHITECTURE.md](./TEMPORAL_ARCHITECTURE.md#server-management)).
 
-Back up `/data` while the container is stopped. `workflow.db` and `temporal.db` run in SQLite's WAL mode, so recent commits live in a `-wal` file next to each until SQLite folds them back in: a copy taken while the app runs needs the `-wal` and `-shm` files too, and a `-wal` file must never be deleted. SQLite needs working file locks, so keep `/data` on the named volume or a local disk, never NFS or SMB.
+Back up `/data` while the container is stopped. `workflow.db` and `temporal.db` run in SQLite's WAL mode, so recent commits live in a `-wal` file next to each until SQLite folds them back in: a copy taken while the app runs needs the `-wal` and `-shm` files too, and a `-wal` file must never be deleted. `temporal.db.payloads/` belongs to `temporal.db`: back the two up and restore them together, because a run whose history refers to a missing file cannot continue. SQLite needs working file locks, so keep `/data` on the named volume or a local disk, never NFS or SMB.
 
 ## Configuration
 

@@ -194,7 +194,12 @@ can release them. Transport errors do not prove that an executor stopped.
 Queueing does not acquire root concurrency. Active descendants acquire capacity
 once; idle instances hold none. In older or non-managed workflows, native/Pi
 `wait_for_agents` waits park, release capacity and Pi driver resources, then
-acquire fresh physical leases on continuation. Recipe-v3 managed runtime v1
+acquire fresh physical leases on continuation. Such a wait reads the
+teammates' state, waits on one durable timer for up to `timeout_seconds`
+(0 to 300, default 30) and reads once more; a teammate's task result or a
+message to the waiting agent wakes it early through a `wake` Signal to its
+running turn (see [Temporal Architecture](TEMPORAL_ARCHITECTURE.md)). Stop is
+not held while it waits. Recipe-v3 managed runtime v1
 parks after a committed child assignment instead; it does not expose the wait
 tool. Opaque adapters that cannot yield their execution lease return `pending`
 immediately. A wait or parked state never implies task acceptance.

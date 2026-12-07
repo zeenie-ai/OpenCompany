@@ -29,7 +29,7 @@ big**. That constraint, measured rather than assumed, drives nearly every decisi
 
 | Limit | Value | Source |
 |---|---|---|
-| Temporal blob **error** — activity result, activity **input**, workflow result | **2,097,152 B** | server default; no custom `DataConverter` or `PayloadCodec` anywhere in the repo |
+| Temporal blob **error** — activity result, activity **input**, workflow result | **2,097,152 B** | server default; no custom `DataConverter` or `PayloadCodec` anywhere in the repo when this was measured. Since 2026-12-07 an install that owns its local Temporal server stores payloads of 256 KiB or more outside history ([External Storage](./TEMPORAL_ARCHITECTURE.md#server-management)); an install on an external server still meets this limit, and every other row below is unchanged |
 | Temporal blob **warning** | 524,288 B → `PayloadSizeWarning` | not covered by `pyproject.toml` `filterwarnings`, so it surfaces |
 | Retries burned before the failure is reported | **3** | `_PayloadSizeError` absent from `NON_RETRYABLE_ERROR_TYPES` in [`_retry_policies.py`](../server/services/temporal/_retry_policies.py) |
 | Legacy `execute_node_activity` internal WS | 4 MiB inbound (aiohttp default, `max_msg_size` unset) | the `ws_connect` call in `NodeExecutionActivities.execute_node_activity` ([`activities.py`](../server/services/temporal/activities.py)) |

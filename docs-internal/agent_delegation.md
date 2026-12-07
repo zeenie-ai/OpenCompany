@@ -93,7 +93,14 @@ Temporal preparation captures the shared graph and runtime context once for
 the instance or Talk turn. Each lifecycle tool binding carries a compact
 identity. Dispatch attaches the shared context to the selected tool call.
 This keeps the prepare result from repeating the full graph for every
-connected specialist's spawn and reassignment tools.
+connected specialist's spawn and reassignment tools. The input of the
+`agent.instance.tool` activity carries that context once, inside
+`agent_tool_config`: the workflow sends only the keys the activity reads
+(`INSTANCE_TOOL_INPUT_KEYS` in `services/agent_instances/protocol.py`), and
+the binding's `runtime_context` keeps only what the config level does not
+already hold. Before 2026-12-07 the settings travelled three times and the
+graph twice in every such input (495 KB in the measured run, about 185 KB
+after).
 
 Instance turns strip Talk's live chat run scope. Their output/session IDs are
 `agent-instance:<id>`, while generation control and original delivery provenance
@@ -133,10 +140,19 @@ the explicit `wait_for_agents` behavior. Lease records are attached to the
 durable run, so a confirmed terminated owner can be cleaned up without freeing
 a live sibling's capacity. Transport failure alone cannot authorize release.
 
-The legacy wait schema permits `timeout_seconds` from zero to 30, default 30.
-Opaque adapters that cannot yield their execution lease return a current
-`pending` snapshot immediately. A wait or idle state says nothing about task
-acceptance.
+The legacy wait schema permits `timeout_seconds` from zero to 300, default 30;
+zero only reads the current state. A native or Pi turn reads the teammates'
+state, leaves its admitted action, waits on one durable timer for that long
+and reads once more. A teammate's task result or a message to the waiting
+agent ends the wait at once: `wake_instance` signals the session and then
+sends a `wake` Signal to the instance's running turn. A change that wakes
+nobody ends the wait on the timer: a teammate turn that had no task,
+`stop_agent`, a result whose reviewer is closed, an agent another manager
+assigned, a held delivery. One longer wait is therefore better than repeated
+short ones. A history recorded before the `agent-instance-wait-signal-v1`
+marker keeps its one-second polls. Opaque adapters that cannot yield their
+execution lease return a current `pending` snapshot immediately. A wait or
+idle state says nothing about task acceptance.
 
 ### Event-driven managed delegation and progress
 

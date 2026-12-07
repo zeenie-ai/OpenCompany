@@ -62,7 +62,7 @@ published tool name; there is no model-supplied template argument.
 | `send_message` | `agent`, `message` | — | Same-job coordination; return a delivery receipt |
 | `list_agents` | — | — | Instances, capabilities and execution state |
 | `get_agent` | `agent` | — | Instance and recent runs/results |
-| `wait_for_agents` | — | `agents`, `timeout_seconds` | Wait for other instances; default selection excludes caller |
+| `wait_for_agents` | — | `agents`, `timeout_seconds` | Wait for other instances for up to `timeout_seconds`; returns early when a teammate reports or a message arrives. Default selection excludes caller |
 | `list_tasks` | — | `status` | This job's tasks, current references and allowed actions |
 | `get_task` | `task_ref` | — | Read task and attempts; reads also accept a task ID in this field |
 | `inspect_task` | `task_ref` | `detail`, `query`, `cursor`, `limit` | Bounded stored result and Temporal trace evidence |
@@ -87,7 +87,9 @@ runtime parks the manager and resumes it from a matching durable inbox event.
 `task_ref` are nonblank references of at most 2,000 characters. `after` and
 `agents` accept at most 100 references; dependencies are explicit and must
 belong to the same job/generation. `reason` is at most 2,000 characters.
-`wait_for_agents.timeout_seconds` is an integer from zero to 30, default 30.
+`wait_for_agents.timeout_seconds` is an integer from zero to 300, default 30;
+zero only reads the current state. The result says `pending` when the time
+runs out, and repeats the validated `timeout_seconds`.
 
 `list_tasks.status` is one of `blocked`, `queued`, `running`, `submitted`,
 `accepted`, `failed`, `cancelled`. `inspect_task.detail` is `summary` (default),

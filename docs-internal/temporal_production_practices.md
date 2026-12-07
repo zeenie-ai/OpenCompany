@@ -28,6 +28,23 @@ decision table is preserved as the 2026-11-11 recommendation record. See the
 [managed delegation contract](agent_delegation.md#event-driven-managed-delegation-and-progress)
 and [Temporal's current Python Workflow Streams guide](https://docs.temporal.io/develop/python/workflows/workflow-streams).
 
+**External Storage and the teammate wait (2026-12-07):** an agent run logged
+`history size exceeds warn limit`. One `wait_for_agents` call had recorded the
+same 495 KB input 31 times (15 MB), and runs reached 17 to 21 MB, against the
+50 MiB at which the server terminates a run. Three changes followed:
+- The wait is one durable timer that a `wake` Signal ends early, behind the
+  `agent-instance-wait-signal-v1` marker.
+- An agent operation's input and the continue-as-new input carry the settings,
+  the graph and the tool list once.
+- The owner adopted External Storage, on by default, with a local-disk driver
+  OpenCompany owns and a sweep that deletes a file once no history or Schedule
+  names it. This reverses the "Not adopted" of RFC-0004 §12.3 and Q12 and of
+  RFC-0006 §16.8 and §18.18. The tables below are updated, and open question 3
+  is answered for the single-install shape.
+
+See [Server Management](TEMPORAL_ARCHITECTURE.md#server-management) and entry
+40 of [errors.md](errors.md).
+
 The instance protocol uses the existing native/Pi loops and opaque provider
 adapters under `AgentInstanceSessionWorkflow`. Connected graph nodes are
 templates; instances, runs, tasks and attempts have separate identities.
@@ -137,7 +154,7 @@ A later study, [research/dynamic-workflow](research/dynamic-workflow/README.md) 
 ## Reading the items
 
 Each item gives the problem, who can hit it, the plainest change and its size. Two labels follow:
-- **Marker.** Whether the change alters which commands a workflow emits. Such a change needs a `workflow.patched(...)` marker, which ships dormant for one release through `server/services/temporal/patches.py`, or a generation flag frozen at Start. A change to activity, client or configuration code needs neither.
+- **Marker.** Whether the change alters which commands a workflow emits. Such a change needs a `workflow.patched(...)` marker, or a generation flag frozen at Start. Until 2026-11-23 a new marker shipped dormant for one release through `server/services/temporal/patches.py`; since then it ships active, with its identity entry. A change to activity, client or configuration code needs neither.
 - **Shape.** *Today* is the desktop and single-process install on the built-in dev server with SQLite. *Hosted* is a per-owner instance on the open-source server with its own PostgreSQL. *Both* is both.
 
 Items are grouped by the owner's four problem areas: runs that wedge or hang; retries, rate limits and cost; long-lived agents; live streaming. Anchors marked "(not re-read)" were verified by one reviewer and not re-read for this note.
@@ -147,7 +164,7 @@ Items are grouped by the owner's four problem areas: runs that wedge or hang; re
 | Guide practice | OpenCompany |
 |---|---|
 | Workflow code only coordinates; model calls, tool calls and I/O run in activities | All 15 workflow types. No clock, `uuid4`, randomness or I/O in workflow modules. |
-| Stable, unique type names; a changed command sequence needs a patch | The golden identity test locks workflow types, activity names, queues, message handlers and patch markers on every CI run (`server/tests/temporal/test_workflow_identity_golden.py`). New markers ship dormant for one release. |
+| Stable, unique type names; a changed command sequence needs a patch | The golden identity test locks workflow types, activity names, queues, message handlers and patch markers on every CI run (`server/tests/temporal/test_workflow_identity_golden.py`). New markers ship active since 2026-11-23, each with its identity entry. |
 | Ids derived from the workflow run | Activity and child ids come from workflow ids, iterations and call ids. |
 | Models and credentials resolved on the worker | Provider keys are resolved inside the LLM step (`server/services/temporal/agent_activities.py:565`). No key or client object appears in a step's input or output. |
 | One retry owner | The agent LLM step sends one HTTP request per Temporal attempt: SDK retries 0, one inner attempt, no transport retries (`agent_activities.py:566-596`). |
@@ -155,6 +172,7 @@ Items are grouped by the owner's four problem areas: runs that wedge or hang; re
 | Streaming inside the model activity, idempotent delivery, no deltas in history | Each attempt streams its own segment, a failed attempt's segment is withdrawn, and the client drops duplicates (`server/services/chat/stream.py`). |
 | Continue-as-new at a safe point, carrying usage | The server's suggestion comes first, at a turn boundary with nothing in flight. Usage and the iteration count are carried. The carried input is measured with the workflow's own converter and refused cleanly above 1,900,000 bytes (`server/services/temporal/agent_workflow.py:3212-3219`). |
 | An oversized activity result fails at once | `PayloadsTooLarge` is non-retryable (`server/services/temporal/_retry_policies.py:52-58`). |
+| External Storage on the data converter: the guide's "reliable fix" for oversized inputs | Adopted 2026-12-07, on by default. Until then it was "Not adopted" (RFC-0004 §12.3: public preview, only an S3 driver, nothing deletes stored payloads). Payloads of 256 KiB or more are files beside the Temporal database, written by a local-disk driver OpenCompany owns, and a sweep deletes a file once no history or Schedule names it (`server/services/temporal/payload_store.py`). Only an install that owns its local server stores; the hosted shape keeps payloads inline (open question 3). |
 | Replay-safe tracing | `TracingInterceptor` is registered once on the client, and replay creates no spans. |
 | A client reattaches through an ownership check | `chat_subscribe` compares the session's owner with the socket's principal. |
 
@@ -162,8 +180,7 @@ Items are grouped by the owner's four problem areas: runs that wedge or hang; re
 
 | Guide practice | Decision | Why it still holds | Reopen when |
 |---|---|---|---|
-| External Storage on the data converter: the guide's "reliable fix" for oversized inputs | Not adopted (RFC-0004 §12.3) | Public preview through SDK 1.36. SDK 1.34 ships only an S3 driver, and the local-disk driver in Temporal's docs is a development sample. Temporal never deletes stored payloads, while OpenCompany runs never time out. | It is GA, and a driver OpenCompany owns (local disk, or the instance's PostgreSQL) is deleted together with Reset (open question 3) |
-| A claim-check payload codec | Not adopted (RFC-0006) | A claim must outlive every history that refers to it. | Same as External Storage |
+| A claim-check payload codec | Not adopted (RFC-0006) | External Storage, adopted 2026-12-07 (see the table above), does the same job without a codec. | Not planned |
 | Transcripts passed by reference | T6: transcripts stay in history | They are bounded instead, by the byte budget in `server/services/temporal/agent_context_pressure.py`. Items 3 and 17 close the two paths that are still unbounded. | Not planned |
 | Workflow Streams for live events | Not adopted (RFC-0004 §15) | Experimental since SDK 1.27. Every publish batch and subscriber poll lands in history, and a run takes at most 2,000 Updates. | It leaves experimental status |
 | The Pydantic data converter | Plain dicts (RFC-0006) | Every payload is a JSON-native dict, so the converter adds nothing. | Not planned |
@@ -205,6 +222,7 @@ Items are grouped by the owner's four problem areas: runs that wedge or hang; re
 - **Change.** Before scheduling, measure the input with `workflow.payload_converter()`, as the continuation guard does (`agent_workflow.py:3212-3213`). Over the server's limit, end the step or node with the existing clean failure, naming the largest message.
   - With the threshold at the limit itself, every recorded history stays under it, so replay never takes the new branch.
   - v0.3.2 item 3, which cuts an oversized polled item, must measure the item as the converter writes it (escaped JSON, rule 4) and leave room for the four copies.
+- **2026-12-07.** External Storage removes this failure on an install that owns its local Temporal server: an input of 256 KiB or more is stored beside the database and the workflow task carries a reference, so it no longer meets the server's limit. An install that points at an external server keeps payloads inline and still has it.
 
 **4. A failed controller looks running.**
 *Shape: Both. Marker: none.*
@@ -358,7 +376,7 @@ These matter once a per-owner instance runs the open-source server on PostgreSQL
 
 1. **Replay validation does not prove determinism.** On replay Temporal compares only a command's kind, type and id (RFC-0006 rule 6). Changed arguments, and branches no recorded history takes, pass the replay gate. The guide says the same: replay validation is not a substitute for keeping workflow-side code deterministic.
 2. **Open runs can hold old payload keys.** Never rename or remove an activity input or result key that an open run may hold, and read a new key with `.get()`. An activity retried after an upgrade receives the input recorded before it.
-3. **Measure inputs that external data can make large.** An input over the payload limit fails the workflow task, not the activity, and no retry policy bounds it. Wherever external data can make an input large, measure it in workflow code with the workflow's own payload converter before scheduling, and end the run cleanly over the limit.
+3. **Measure inputs that external data can make large.** An input over the payload limit fails the workflow task, not the activity, and no retry policy bounds it. Wherever external data can make an input large, measure it in workflow code with the workflow's own payload converter before scheduling, and end the run cleanly over the limit. Since 2026-12-07 an install that owns its local server stores payloads of 256 KiB or more outside history, so they no longer meet that limit there; the rule still holds for an install on an external server, and the continue-as-new guards measure before storage on every install.
 4. **Measure sizes as the converter writes them.** That means escaped JSON, where a non-ASCII character costs 6 bytes.
 5. **Code that can block the event loop never runs on it.** On the shared loop one blocked activity stops every activity's heartbeats.
 6. **Cap provider hints in OpenCompany's own code.** The server does not cap `next_retry_delay`.
@@ -368,7 +386,7 @@ These matter once a per-owner instance runs the open-source server on PostgreSQL
 
 1. **Daily caps.** A daily cap answered as a plain 429 (OpenRouter free models, Groq daily tokens) can either keep retrying every 5 minutes after item 11, or fail with "resume after the quota resets", as Gemini's daily quota does. Which?
 2. **Stop during a retry wait.** May a controlled Stop end an LLM step that is only waiting between retry attempts? This is T18's parking, which has no release.
-3. **External Storage on the hosted shape.** Does the reopen condition (GA plus a fitting driver) apply there too? May OpenCompany own a small driver, on local disk or the instance's PostgreSQL, that Reset deletes?
+3. **External Storage on the hosted shape.** Does the reopen condition (GA plus a fitting driver) apply there too? May OpenCompany own a small driver, on local disk or the instance's PostgreSQL, that Reset deletes? *Answered in part on 2026-12-07:* yes for the single-install shape. OpenCompany owns a local-disk driver, and a sweep, not Reset, deletes a file once no history or Schedule names it (a history outlives Reset by a day). The hosted shape keeps payloads inline and is still open.
 4. **The converter.** Keep escaping non-ASCII text, or write raw UTF-8 on the hosted plan, with new byte budgets?
 5. **What AP.7 holds.** After AP.7, should Android, Mobile Agent, Claude Code, Codex and RLM calls in non-chat runs be held as drafts? If so, item 22 lands first.
 6. **The recorder.** Should its fake payload follow production's version keys (item 24)? That changes what "the corpus passes" means for agent code.

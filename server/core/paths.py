@@ -51,6 +51,9 @@ above (Wave 14):
   - ``<DATA_DIR>/credentials.db``     Fernet-encrypted secrets
   - ``<DATA_DIR>/workflow.db``        SQLite app DB
   - ``<DATA_DIR>/temporal.db``        Temporal server SQLite
+  - ``<DATA_DIR>/temporal.db.payloads/``  Temporal payloads of 256 KiB or
+                                        more, which that database's
+                                        histories refer to
 
 Legacy MachinaOS builds split binaries under
 :func:`platformdirs.user_cache_path` (``~/.cache/MachinaOs/`` etc.)

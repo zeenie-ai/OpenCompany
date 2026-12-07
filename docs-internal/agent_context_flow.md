@@ -208,7 +208,10 @@ leaves out its seed keys (`conversation`, `memory_content`, `parameter_snapshot`
 `_carried_payload`): the carried transcript always wins over the stored
 conversation, and the context already carries the snapshot a rebind kept
 current, so a 1 MB seed conversation no longer counts twice against the byte
-guard.
+guard. For the same reason the copy of the snapshot inside the payload's
+shared lifecycle context (`agent_tool_runtime`) is left out while the context
+holds one, and the resolved tools are carried beside the payload only when a
+tool refresh or a filter made them differ from the payload's own list.
 
 Rollover happens at a completed-turn boundary without live child handles or
 Task Manager tasks. A stopped agent waits there for Resume and for control
