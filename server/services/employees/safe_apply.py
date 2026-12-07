@@ -23,6 +23,16 @@ def _send(handle, name: str, argument, update_id: str):
     return bounded_update(handle.execute_update(name, argument, id=update_id), UPDATE_SECONDS)
 
 
+async def _argument_values(client, arguments) -> list:
+    """A Schedule action's arguments as values; ``describe()`` returns them as payloads."""
+    from temporalio.api.common.v1 import Payload
+
+    arguments = list(arguments)
+    if arguments and isinstance(arguments[0], Payload):
+        return await client.data_converter.decode(arguments)
+    return arguments
+
+
 #: Jobs in these states are work in flight: Apply waits for them, and Stop work
 #: and Reset close them.
 OPEN_JOB_STATES = ("running", "working", "delivering", "delivery_queued")
@@ -253,15 +263,18 @@ async def _apply_saved_changes(database: Any, workflow_id: str, *, owner_id: str
                 yield description
         async for description in schedules():
             await verify_claim()
-            old_schedules.append((description.id, (await client.get_schedule_handle(description.id).describe()).schedule))
+            previous = (await client.get_schedule_handle(description.id).describe()).schedule
+            # Kept with its arguments as values, so a rollback writes them as
+            # new payloads. A payload from describe() goes back into a Schedule
+            # as it is: one stored beside the Temporal database would return as
+            # a reference to a file the sweep may have deleted once the update
+            # below took the Schedule's reference to it away.
+            old_schedules.append((description.id, replace(previous, action=replace(
+                previous.action, args=await _argument_values(client, previous.action.args)))))
             async def update_schedule(update):
                 schedule = update.description.schedule
                 action = schedule.action
-                arguments = list(action.args)
-                if arguments and not isinstance(arguments[0], dict):
-                    from temporalio.api.common.v1 import Payload
-                    if isinstance(arguments[0], Payload):
-                        arguments = await client.data_converter.decode(arguments)
+                arguments = await _argument_values(client, action.args)
                 if not arguments or not isinstance(arguments[0], dict):
                     raise RuntimeError("The schedule snapshot needs review")
                 data = {**arguments[0], "nodes": snapshot["nodes"], "edges": snapshot["edges"],

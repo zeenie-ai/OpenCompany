@@ -9,10 +9,11 @@ OpenCompany runs on: files in the folder beside the Temporal database
 (:func:`services.temporal._install.payloads_path`), each named by the SHA-256
 of its bytes.
 
-Only an install that owns its local Temporal server stores. Its backend
-process is then the one writer and the one sweeper of that folder. An install
-that points at an external server keeps every payload inline, because its
-workers share no folder.
+Only a backend whose Temporal server is its own child stores: the server it
+started on this install's database. That process is then the one writer and
+the one sweeper of the folder. An install that points at an external server
+keeps every payload inline, because its workers share no folder, and so does
+a second install that found the port already served by another one's server.
 
 Nothing in Temporal deletes a stored payload, so :func:`sweep_payload_store`
 does: a file is kept while a history or a Schedule the server still has names
@@ -47,8 +48,7 @@ from temporalio.service import RPCError, RPCStatusCode
 
 from core.logging import get_logger
 from services.temporal._install import payloads_path
-from services.temporal._runtime import database_path
-from services.temporal.lifecycle import owns_dev_server
+from services.temporal._runtime import database_path, runs_own_server
 
 logger = get_logger(__name__)
 
@@ -63,6 +63,7 @@ _NAMED = re.compile(rb"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])")
 # A file younger than this is kept whatever names it: a start, a Signal or an
 # Update can carry a reference that no history holds yet.
 _KEEP_SECONDS = 24 * 3600.0
+_RUNNING = 'ExecutionStatus="Running"'
 # Storing a payload again and deleting a file nothing names must not
 # interleave, or a new reference could point at a file deleted a moment later.
 _FILES = threading.Lock()
@@ -73,7 +74,9 @@ class PayloadStoreError(RuntimeError):
 
     Deliberately not an ``ApplicationError``. Raised while a workflow task is
     decoded, a non-retryable one would end the whole run; this fails only the
-    task, which the server retries and reports as a stuck run.
+    task, which the server retries and reports as a stuck run. Raised while an
+    activity's input is decoded, the SDK fails that attempt, which counts
+    against the activity's own retry policy.
     """
 
 
@@ -149,25 +152,22 @@ class LocalPayloadStore(StorageDriver):
         return payload
 
 
-def _inline(context: StorageDriverSelectContext, payload: Payload) -> StorageDriver | None:
-    """The selector of an install that stores nothing: the payload stays in history."""
-    return None
-
-
 def temporal_data_converter(settings: Any) -> DataConverter:
     """The data converter of every Temporal client OpenCompany connects.
 
     The store is always registered, so a payload stored earlier stays readable
-    whatever the settings say now. New payloads are stored only when
-    ``TEMPORAL_EXTERNAL_STORAGE_ENABLED`` is true and this install owns its
-    local Temporal server. The size threshold is the SDK's own (256 KiB).
+    whatever the settings say now. A new payload is stored only when
+    ``TEMPORAL_EXTERNAL_STORAGE_ENABLED`` is true and, at that moment, the
+    Temporal server is this process's own child; otherwise it stays in
+    history. The size threshold is the SDK's own (256 KiB).
     """
     store = LocalPayloadStore(payloads_path(database_path(settings)))
-    storing = settings.temporal_external_storage_enabled and owns_dev_server(settings.temporal_server_address)
-    return dataclasses.replace(
-        DataConverter.default,
-        external_storage=ExternalStorage(drivers=[store], driver_selector=None if storing else _inline),
-    )
+    enabled = bool(settings.temporal_external_storage_enabled)
+
+    def select(context: StorageDriverSelectContext, payload: Payload) -> StorageDriver | None:
+        return store if enabled and runs_own_server() else None
+
+    return dataclasses.replace(DataConverter.default, external_storage=ExternalStorage(drivers=[store], driver_selector=select))
 
 
 async def sweep_payload_store(client: Client, folder: Path) -> int:
@@ -221,9 +221,10 @@ async def _named(client: Client, names: set[str]) -> set[str]:
         except RPCError as exc:
             _unless_gone(exc)
     # Then running executions, then all of them: one that closes while the
-    # listing is paged can move in it, and must not be passed over.
+    # listing is paged can move in it, and must not be passed over. Running
+    # ones once more at the end, for a run a Schedule started meanwhile.
     read_runs: set[tuple[str, str]] = set()
-    for query in ('ExecutionStatus="Running"', None):
+    for query in (_RUNNING, None, _RUNNING):
         async for execution in client.list_workflows(query):
             if (execution.id, execution.run_id) in read_runs:
                 continue

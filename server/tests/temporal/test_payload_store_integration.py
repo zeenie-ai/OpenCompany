@@ -28,6 +28,7 @@ from temporalio.service import RPCError, RPCStatusCode
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Replayer, Worker
 
+from services.temporal import payload_store
 from services.temporal._install import payloads_path
 from services.temporal._runtime import database_path
 from services.temporal.payload_store import sweep_payload_store, temporal_data_converter
@@ -198,9 +199,11 @@ _SCENARIOS = {"histories": _run_histories, "schedule": _run_schedule}
 
 
 async def _main(cli: str, scenario: str) -> None:
-    # The settings of an install that owns its local server, with its database under DATA_DIR.
-    settings = SimpleNamespace(temporal_external_storage_enabled=True, temporal_server_address="127.0.0.1:0",
-        temporal_sqlite_path="temporal.db", _resolve_under_data=lambda path: str(Path(os.environ["DATA_DIR"]) / path))
+    # The settings of an install with its database under DATA_DIR. The SDK's
+    # test server stands for the server that install's backend starts itself.
+    settings = SimpleNamespace(temporal_external_storage_enabled=True, temporal_sqlite_path="temporal.db",
+        _resolve_under_data=lambda path: str(Path(os.environ["DATA_DIR"]) / path))
+    payload_store.runs_own_server = lambda: True
     # The server deletes a closed execution only after its transfer queue's
     # next checkpoint, 30 s apart by default (measured: 32 s; 5 s with this).
     quick_delete = ["--dynamic-config-value", 'history.transferProcessorUpdateAckInterval="1s"']

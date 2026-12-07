@@ -206,9 +206,10 @@ class Settings(BaseSettings):
     # Temporal External Storage (the Claim Check pattern). A payload of
     # 256 KiB or more is written to the folder beside the Temporal database
     # and Event History holds a small reference to it
-    # (services/temporal/payload_store.py). It applies only while this install
-    # owns its local Temporal server; one that points at an external server
-    # keeps every payload inline. False + restart stops new payloads being
+    # (services/temporal/payload_store.py). It applies only while the Temporal
+    # server is this backend's own child; an install on an external server, or
+    # one that found the port served by another install's server, keeps every
+    # payload inline. False + restart stops new payloads being
     # stored; the ones already stored stay readable. Opt out via the env var,
     # never by reverting this default (locked by test_payload_store.py).
     temporal_external_storage_enabled: bool = Field(

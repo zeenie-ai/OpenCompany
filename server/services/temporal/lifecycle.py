@@ -302,9 +302,14 @@ async def _watch_dev_server(wrapper: Any, settings: Settings) -> None:
                         await _check_stuck_runs(wrapper)
                     # Its own task: reading every history can take a while and
                     # must not hold up the next probe. A sweep still running
-                    # when the next one is due is left to finish.
-                    if time.monotonic() - last_payload_sweep >= _PAYLOAD_SWEEP_SECONDS and (
-                        payload_sweep is None or payload_sweep.done()
+                    # when the next one is due is left to finish. Only against
+                    # the server this process started: another install's
+                    # server on this port holds none of our histories, and a
+                    # sweep against it would delete every payload of ours.
+                    if (
+                        runtime.is_running()
+                        and time.monotonic() - last_payload_sweep >= _PAYLOAD_SWEEP_SECONDS
+                        and (payload_sweep is None or payload_sweep.done())
                     ):
                         last_payload_sweep = time.monotonic()
                         payload_sweep = asyncio.create_task(_sweep_payloads(wrapper, settings), name="temporal-payload-sweep")

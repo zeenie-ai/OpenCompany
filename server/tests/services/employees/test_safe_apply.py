@@ -177,11 +177,18 @@ async def test_failed_handoff_rolls_back_real_encoded_schedule(harness):
     harness.fail = True
     result = await safe_apply.apply_saved_changes(harness.database, "7", owner_id="owner", key="rollback")
     assert result["error"] == "apply_failed"
-    assert len(schedule.updates) >= 2 and schedule.schedule == before
+    assert len(schedule.updates) >= 2
     assert schedule.updates[0].action.args[0]["nodes"] == harness.after["nodes"]
-    decoded = await harness.client.data_converter.decode(schedule.schedule.action.args)
-    assert decoded[0]["nodes"] == harness.before["nodes"]
-    assert decoded[1:] == [{"retained": "second argument"}, 17]
+    after = schedule.schedule
+    assert after.spec == before.spec and after.state == before.state and after.policy == before.policy
+    assert after.action.id == before.action.id and after.action.task_queue == before.action.task_queue
+    assert after.action.memo == before.action.memo
+    # The arguments go back as values, not as the payloads describe() gave, so
+    # the SDK writes them as new payloads. A payload would return unstored: a
+    # reference to a file the payload sweep may have deleted since the update.
+    assert after.action.args == await harness.client.data_converter.decode(before.action.args)
+    assert after.action.args[0]["nodes"] == harness.before["nodes"]
+    assert after.action.args[1:] == [{"retained": "second argument"}, 17]
 
 
 @pytest.mark.parametrize("failure", [False, True])

@@ -33,9 +33,17 @@ DAY = 24 * 3600
 STORE, READ = StorageDriverStoreContext(), StorageDriverRetrieveContext()
 
 
-def _settings(tmp_path, *, enabled=True, address="127.0.0.1:5681"):
-    return SimpleNamespace(temporal_external_storage_enabled=enabled, temporal_server_address=address,
-        temporal_sqlite_path="temporal.db", _resolve_under_data=lambda path: str(tmp_path / path))
+@pytest.fixture(autouse=True)
+def own_server(monkeypatch):
+    """The Temporal server is this process's own child, unless a test changes the answer."""
+    answer = {"own": True}
+    monkeypatch.setattr(payload_store, "runs_own_server", lambda: answer["own"])
+    return answer
+
+
+def _settings(tmp_path, *, enabled=True):
+    return SimpleNamespace(temporal_external_storage_enabled=enabled, temporal_sqlite_path="temporal.db",
+        _resolve_under_data=lambda path: str(tmp_path / path))
 
 
 def _folder(tmp_path) -> Path:
@@ -115,7 +123,7 @@ async def test_a_claim_that_is_not_a_stored_name_never_becomes_a_path(tmp_path, 
         await LocalPayloadStore(tmp_path).retrieve(READ, [StorageDriverClaim(claim_data=claim_data)])
 
 
-async def test_a_damaged_or_missing_file_fails_the_read_without_ending_the_run(tmp_path):
+async def test_a_damaged_or_missing_file_is_a_plain_error_that_names_it(tmp_path):
     store = LocalPayloadStore(tmp_path)
     [claim] = await store.store(STORE, [Payload(data=b"kept")])
     [path] = _files(tmp_path)
@@ -128,7 +136,8 @@ async def test_a_damaged_or_missing_file_fails_the_read_without_ending_the_run(t
         await store.retrieve(READ, [claim])
 
     # Raised while a workflow task is decoded, a non-retryable ApplicationError
-    # would end the whole run; a plain error fails only the task.
+    # would end the whole run, and a plain error fails only the task. (For an
+    # activity's input the SDK fails the attempt, whatever the error's type.)
     assert isinstance(damaged.value, RuntimeError)
     assert not issubclass(PayloadStoreError, ApplicationError)
 
@@ -136,7 +145,7 @@ async def test_a_damaged_or_missing_file_fails_the_read_without_ending_the_run(t
 # ---- the converter -----------------------------------------------------------
 
 
-async def test_an_install_that_owns_its_server_stores_large_payloads_only(tmp_path):
+async def test_a_backend_whose_server_is_its_own_stores_large_payloads_only(tmp_path):
     converter = temporal_data_converter(_settings(tmp_path))
     large = _large("large")
 
@@ -150,17 +159,32 @@ async def test_an_install_that_owns_its_server_stores_large_payloads_only(tmp_pa
     assert await converter.decode([small_payload, large_payload]) == ["small", large]
 
 
-@pytest.mark.parametrize("changed", [{"enabled": False}, {"address": "temporal.internal:7233"}])
-async def test_an_install_that_does_not_store_keeps_payloads_inline_and_still_reads_stored_ones(tmp_path, changed):
+@pytest.mark.parametrize("enabled, own", [(False, True), (True, False)])
+async def test_a_backend_that_does_not_store_keeps_payloads_inline_and_still_reads_stored_ones(tmp_path, own_server, enabled, own):
+    """The setting is off, or the server on the port is not this process's own
+    child: an external server, or another install's that already held the port."""
     large = _large("inline")
     stored, path = await _stored(tmp_path, "inline")
-    converter = temporal_data_converter(_settings(tmp_path, **changed))
+    converter = temporal_data_converter(_settings(tmp_path, enabled=enabled))
+    own_server["own"] = own
 
     [inline] = await converter.encode([large])
 
     assert not _is_reference(inline) and inline.ByteSize() > 300_000
     assert _files(_folder(tmp_path)) == [path]
     assert await converter.decode([stored, inline]) == [large, large]
+
+
+async def test_storing_follows_whose_server_it_is_at_that_moment(tmp_path, own_server):
+    # One client lives through server restarts: a port another install's
+    # server held at connect time can be this backend's own server later.
+    converter = temporal_data_converter(_settings(tmp_path))
+    own_server["own"] = False
+    [before] = await converter.encode([_large("moment")])
+    own_server["own"] = True
+    [after] = await converter.encode([_large("moment")])
+
+    assert not _is_reference(before) and _is_reference(after)
 
 
 async def test_a_client_without_the_converter_cannot_read_a_stored_payload(tmp_path):
@@ -198,7 +222,7 @@ def _gone() -> RPCError:
     return RPCError("not found", RPCStatusCode.NOT_FOUND, b"")
 
 
-def _client(*, runs=(), schedules=(), listing: Exception | None = None, on_list=None):
+def _client(*, runs=(), schedules=(), listing: Exception | None = None, schedule_listing: Exception | None = None, on_list=None):
     """A client of a server that has ``runs`` ((id, run id, running, events or
     an error)) and ``schedules`` ((id, description or an error))."""
     listings, histories = [], []
@@ -230,6 +254,10 @@ def _client(*, runs=(), schedules=(), listing: Exception | None = None, on_list=
         return SimpleNamespace(fetch_history_events=history)
 
     async def list_schedules():
+        listings.append("schedules")
+        if schedule_listing:
+            raise schedule_listing
+
         async def listed():
             for schedule_id, _ in schedules:
                 yield SimpleNamespace(id=schedule_id)
@@ -265,13 +293,17 @@ async def test_the_sweep_keeps_what_a_history_or_a_schedule_names_and_what_is_ne
     assert await sweep_payload_store(client, _folder(tmp_path)) == 2
 
     assert _files(_folder(tmp_path)) == sorted([running_file, closed_file, scheduled_file, new_file])
-    # Running executions first, then all of them, each history read once.
-    assert client.listings == ['ExecutionStatus="Running"', None]
+    # Schedules first: a run a Schedule starts gets its reference without a
+    # store, so the Schedule must be read before it can be deleted. Then
+    # running executions, all of them, and running ones once more for a run
+    # started meanwhile. Each history is read once.
+    assert client.listings == ["schedules", 'ExecutionStatus="Running"', None, 'ExecutionStatus="Running"']
     assert client.histories == [("open", "run-1"), ("done", "run-2")]
 
 
 @pytest.mark.parametrize("server", [
     {"listing": RuntimeError("Visibility is down")},
+    {"schedule_listing": RuntimeError("Schedules are unavailable")},
     {"runs": [("open", "run-1", True, RuntimeError("history unavailable"))]},
     {"runs": [("open", "run-1", True, RPCError("unavailable", RPCStatusCode.UNAVAILABLE, b""))]},
     {"schedules": [("cron", RPCError("unavailable", RPCStatusCode.UNAVAILABLE, b""))]},
@@ -333,16 +365,22 @@ async def test_the_watchdog_runs_one_sweep_at_a_time_and_stops_it_at_shutdown(mo
             raise
 
     wrapper = SimpleNamespace(check_health=AsyncMock(return_value=True))
+    own = {"child": False}
     monkeypatch.setattr(lifecycle, "_PAYLOAD_SWEEP_SECONDS", 0.0)  # due at every probe
     monkeypatch.setattr(lifecycle, "_sweep_payloads", sweep)
     monkeypatch.setattr(lifecycle, "_check_stuck_runs", AsyncMock())
     monkeypatch.setattr("services.temporal._runtime.get_temporal_server_runtime",
-                        lambda: SimpleNamespace(ensure_started=AsyncMock()))
+                        lambda: SimpleNamespace(ensure_started=AsyncMock(), is_running=lambda: own["child"]))
     watchdog = asyncio.create_task(lifecycle._watch_dev_server(wrapper, SimpleNamespace(temporal_health_monitor_interval_seconds=0)))
 
+    # The port is served by a server this process did not start (another
+    # install's, on the same machine). Its histories are not ours: no sweep.
     await _ticks()
-    probes = wrapper.check_health.await_count
-    assert probes > 3 and started == [1]  # due each time, started once: the first still runs
+    assert wrapper.check_health.await_count > 3 and started == []
+
+    own["child"] = True
+    await _ticks()
+    assert started == [1]  # due at every probe, started once: the first still runs
 
     release.set()
     await _ticks()

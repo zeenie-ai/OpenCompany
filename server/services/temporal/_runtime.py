@@ -261,7 +261,20 @@ def get_temporal_server_runtime(
     return TemporalServerRuntime.get_instance(settings)
 
 
+def runs_own_server() -> bool:
+    """True while the Temporal dev server is this process's own child.
+
+    ``ensure_started`` leaves a port that is already served alone, so a
+    second install on one machine ends up connected to the first one's
+    server. What an install keeps beside its own database (the stored
+    payloads) belongs only to the server this process started on it.
+    """
+    return get_temporal_server_runtime().is_running()
+
+
 __all__ = [
     "TemporalServerRuntime",
+    "database_path",
     "get_temporal_server_runtime",
+    "runs_own_server",
 ]
