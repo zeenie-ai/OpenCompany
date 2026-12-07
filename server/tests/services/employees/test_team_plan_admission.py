@@ -203,7 +203,7 @@ async def test_chat_job_reaches_the_connected_lead_and_specialist(started, monke
     from services.agent_team import AgentTeamService
     from services.temporal.agent_activities import prepare_agent_payload
     from services.temporal.agent_instance_workflow import bootstrap_instance, execute_instance_tool, turn_context
-    from services.temporal.agent_workflow import _inherited_scope, _lifecycle_binding
+    from services.temporal.agent_workflow import _instance_tool_binding
 
     db = started.database
     # Capture the exact job dispatched to Temporal. Run its bootstrap and
@@ -267,7 +267,7 @@ async def test_chat_job_reaches_the_connected_lead_and_specialist(started, monke
     async def call_contact_tool(operation, arguments):
         binding = next(tool for tool in talk_tools["tools"] if tool.get("agent_operation") == operation)
         return await execute_instance_tool({
-            "agent_tool_config": {**_lifecycle_binding(binding, talk, talk_tools), **_inherited_scope(talk)},
+            "agent_tool_config": _instance_tool_binding(binding, talk, talk_tools),
             "parent_node_id": contact, "workflow_id": talk["workflow_id"], "execution_id": talk["execution_id"],
             "nodes": talk["nodes"], "edges": talk["edges"], "tool_call_id": f"contact-{operation}",
             "tool_args": arguments,
@@ -304,7 +304,7 @@ async def test_chat_job_reaches_the_connected_lead_and_specialist(started, monke
     )
     spawn = next(tool for tool in spawns if tool["agent_template"]["node_id"] == coder)
     result = await execute_instance_tool({
-        "agent_tool_config": _lifecycle_binding(spawn, turn, prepared),
+        "agent_tool_config": _instance_tool_binding(spawn, turn, prepared),
         "workflow_id": talk["workflow_id"], "execution_id": context["execution_id"],
         "root_execution_id": context["root_execution_id"], "parent_node_id": context["node_id"],
         "nodes": turn["nodes"], "edges": turn["edges"], "tool_call_id": "call-1",

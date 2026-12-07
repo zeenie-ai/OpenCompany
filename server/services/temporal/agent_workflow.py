@@ -153,6 +153,11 @@ async def _execute_plugin_tool_activity(
         if not admission["allowed"]:
             return {"success": False, "error_type": "agent_turn_halted", "error": "Agent execution is halted."}
     if (tool_info or {}).get("agent_operation"):
+        # The activity reads these keys only. The scope, snapshot and outputs
+        # merged in above are for plugin activities; here they would be
+        # recorded in history on every call and never read.
+        from services.agent_instances.protocol import INSTANCE_TOOL_INPUT_KEYS
+        tool_payload = {key: tool_payload[key] for key in INSTANCE_TOOL_INPUT_KEYS if key in tool_payload}
         result = await execute(activity_name, args=[tool_payload], activity_id=activity_id,
             start_to_close_timeout=PERSIST_TURN_TIMEOUT, retry_policy=BOOKKEEPING_RETRY,
             cancellation_type=ActivityCancellationType.WAIT_CANCELLATION_COMPLETED)
@@ -488,6 +493,23 @@ def _lifecycle_binding(tool: dict, context: dict, payload: dict) -> dict:
         if key in context:
             runtime[key] = context[key]
     return hydrate_temporal_binding(tool, runtime)
+
+
+def _instance_tool_binding(tool: dict, context: dict, payload: dict) -> dict:
+    """What an agent operation runs with: its binding and the run's scope.
+
+    ``agent.instance.tool`` reads the scope over the binding's shared context
+    (``_trusted_scope``) and the graph from its own input keys, so a key
+    carried at both levels was only recorded twice. A new manifest's shared
+    context therefore keeps just what the scope and the input do not carry.
+    """
+    scope = _inherited_scope(context)
+    binding = _lifecycle_binding(tool, context, payload)
+    if tool.get("agent_runtime_ref") == 1:
+        shared = binding["agent_runtime"]["runtime_context"]
+        binding = hydrate_temporal_binding(tool, {
+            key: value for key, value in shared.items() if key not in scope and key not in ("nodes", "edges")})
+    return {**binding, **scope}
 
 
 def _attribution_ids(
@@ -2615,7 +2637,7 @@ class AgentWorkflow:
                     call=call,
                 )
                 tool_payload = {
-                    **({"agent_tool_config": {**_lifecycle_binding(tool_info, context, payload), **_inherited_scope(context),
+                    **({"agent_tool_config": {**_instance_tool_binding(tool_info, context, payload),
                         "parent_node_id": agent_node_id, "tool_call_id": str(call.get("id") or f"{iteration + 1}:{call_index + 1}"),
                         "operation_id": _instance_operation_id(context, call, iteration, call_index)}}
                        if tool_info.get("agent_operation") else {}),

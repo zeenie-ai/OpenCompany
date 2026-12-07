@@ -20,7 +20,7 @@ from services.temporal.agent_activities import prepare_agent_payload
 from services.temporal.agent_instance_workflow import (
     bootstrap_instance, checkpoint_instance, claim_instance, complete_instance, execute_instance_tool,
 )
-from services.temporal.agent_workflow import _inherited_scope, _lifecycle_binding
+from services.temporal.agent_workflow import _instance_tool_binding
 from services.temporal.trigger_listener_workflow import _build_run_graph
 from services.workflow_migrations import normalize_workflow_graph
 from services.workflow_sanitizer import sanitize_workflow_graph
@@ -95,7 +95,7 @@ async def hierarchy(real_database, monkeypatch, hierarchy_graph):
 
 async def call_tool(context, prepared, operation, arguments, call_id):
     manifest = next(tool for tool in prepared["tools"] if tool.get("agent_operation") == operation)
-    binding = {**_lifecycle_binding(manifest, context, prepared), **_inherited_scope(context)}
+    binding = _instance_tool_binding(manifest, context, prepared)
     result = await execute_instance_tool({
         "agent_tool_config": binding, "tool_args": arguments, "parent_node_id": context["node_id"],
         "workflow_id": context["workflow_id"], "execution_id": context["execution_id"],

@@ -330,9 +330,10 @@ async def reconcile_instances(payload: dict) -> dict:
 
 @activity.defn(name="agent.instance.tool")
 async def execute_instance_tool(payload: dict) -> dict:
+    from services.agent_instances.protocol import INSTANCE_TOOL_KEYS
     from services.handlers.tools import execute_tool
     config = {**(payload.get("agent_tool_config") or {}), **{
-        key: payload[key] for key in ("workflow_id", "execution_id", "root_execution_id", "parent_node_id", "nodes", "edges", "tool_call_id", "operation_id", "agent_iteration", "tool_call_index") if key in payload}}
+        key: payload[key] for key in INSTANCE_TOOL_KEYS if key in payload}}
     # Name and public arguments are preserved; only the execution projection
     # carries the trusted manifest binding and authenticated scope.
     config["node_id"] = config.get("tool_node_id") or payload.get("node_id")

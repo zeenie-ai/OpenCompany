@@ -31,6 +31,16 @@ RUNTIME_CONTEXT_KEYS = (
     "max_concurrent_subagents", "max_delegation_depth", "tool_result_max_chars", "employee_team_plan",
 )
 
+# What ``agent.instance.tool`` reads from its input. It folds the first tuple
+# over ``agent_tool_config`` whenever a key is present, even when empty, so the
+# workflow sends a key only when it has one. Anything outside the second tuple
+# is never read and would only be recorded in Event History on every call.
+INSTANCE_TOOL_KEYS = (
+    "workflow_id", "execution_id", "root_execution_id", "parent_node_id", "nodes", "edges",
+    "tool_call_id", "operation_id", "agent_iteration", "tool_call_index",
+)
+INSTANCE_TOOL_INPUT_KEYS = ("agent_tool_config", "tool_args", "node_id", *INSTANCE_TOOL_KEYS)
+
 
 def capture_runtime_context(context: Mapping[str, Any]) -> dict[str, Any]:
     from services.workflow_sanitizer import sanitize_runtime_payload

@@ -6,6 +6,14 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from temporalio.converter import DefaultPayloadConverter
 
+# Sits in one configured node's saved settings, so counting it in an encoded
+# payload counts the copies of the parameter snapshot that payload carries.
+SENTINEL = "one-copy-of-the-settings"
+
+
+def copies(value):
+    return DefaultPayloadConverter().to_payload(value).data.count(SENTINEL.encode())
+
 
 async def prepare_team(monkeypatch, database, *, frozen=False):
     from models.database import AgentTeam, TeamMember
@@ -32,6 +40,7 @@ async def prepare_team(monkeypatch, database, *, frozen=False):
         identifier = f"configured-{index}"
         nodes.append({"id": identifier, "type": "simpleMemory", "data": {}})
         parameters[identifier] = {"content": "Saved specialist configuration. " * 45}
+    parameters["configured-0"]["content"] += SENTINEL
     runtime = {"nodes": nodes, "edges": edges, "parameter_snapshot": parameters,
                "user_id": "owner", "session_id": "session", "workspace_dir": "configured-workspace"}
     scope = {"workflow_id": "wf", "generation": 1, "team_id": "team", "job_id": "job",
@@ -73,6 +82,7 @@ def encoded_bytes(value):
 @pytest.mark.parametrize("frozen", [False, True])
 async def test_real_manifest_is_small_and_workflow_dispatch_spawns_authorized_child(monkeypatch, real_database, frozen):
     import services.temporal.agent_workflow as module
+    from services.agent_instances.protocol import INSTANCE_TOOL_INPUT_KEYS
     from services.temporal.agent_instance_workflow import execute_instance_tool
     from tests.temporal.test_agent_workflow_pressure import _final, _tool_turn
 
@@ -105,8 +115,14 @@ async def test_real_manifest_is_small_and_workflow_dispatch_spawns_authorized_ch
             return _final()
         if name == "agent.instance.tool":
             assert encoded_bytes(data) < 256_000
-            runtime = data["agent_tool_config"]["agent_runtime"]["runtime_context"]
-            assert runtime["parameter_snapshot"] == parameters
+            # Only what the activity reads, and the settings and graph once:
+            # at the scope level and in the input's own keys, not again in
+            # the binding's shared context.
+            assert set(data) <= set(INSTANCE_TOOL_INPUT_KEYS)
+            config = data["agent_tool_config"]
+            assert config["parameter_snapshot"] == parameters
+            assert not {"parameter_snapshot", "nodes", "edges"} & set(config["agent_runtime"]["runtime_context"])
+            assert copies(data) == 1
             result = await execute_instance_tool(data)
             spawned.append(result)
             return result
@@ -128,6 +144,8 @@ async def test_real_manifest_is_small_and_workflow_dispatch_spawns_authorized_ch
     child = await store.get_instance(spawned[0]["agent"]["id"])
     assert child["config"]["runtime_context"]["parameter_snapshot"] == parameters
     assert child["config"]["runtime_context"]["user_id"] == "owner"
+    # A key that reaches the child only through the shared context still does.
+    assert child["config"]["runtime_context"]["session_id"] == prepared["agent_tool_runtime"]["session_id"]
     assert child["template_node_id"] == spawns[0]["agent_template"]["node_id"]
 
     # Compact bindings do not weaken the graph check at execution time.
