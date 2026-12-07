@@ -64,6 +64,15 @@ class TestAgentWorkflowDefinition:
         defn = getattr(AgentWorkflow, "__temporal_workflow_definition")
         assert defn.sandboxed is False, "AgentWorkflow must be sandboxed=False so it can read " "services.node_registry deterministically"
 
+    def test_wake_is_a_signal_of_both_agent_run_types(self):
+        """``wake_instance`` signals the running turn by its workflow id,
+        whichever type it is, so the Pi run must take the Signal as well."""
+        from services.temporal.agent_workflow import AgentWorkflow
+        from services.temporal.pi_workflow import PiCodingAgentWorkflow
+
+        for run_type in (AgentWorkflow, PiCodingAgentWorkflow):
+            assert "wake" in getattr(run_type, "__temporal_workflow_definition").signals
+
     def test_delegated_result_exposes_response_not_workflow_envelope(self):
         from services.temporal.agent_workflow import _normalise_delegated_result
 

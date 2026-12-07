@@ -52,7 +52,7 @@ async def wake_instance(instance_id: str, *, client=None, context=None, database
         control["delegation_runtime_version"] = 1
     from services.temporal.trigger_listener_workflow import event_workflow_search_attributes
     search_attributes = event_workflow_search_attributes(instance.get("workflow_id"))
-    return await client.start_workflow(
+    session = await client.start_workflow(
         "AgentInstanceSessionWorkflow", {**control, **(context or {}), "instance_id": instance_id},
         id=session_workflow_id(instance_id), task_queue=Settings().temporal_task_queue,
         id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE,
@@ -60,6 +60,20 @@ async def wake_instance(instance_id: str, *, client=None, context=None, database
         start_signal="wake", start_signal_args=[{}],
         **({"search_attributes": search_attributes} if search_attributes is not None else {}),
     )
+    run_id = instance.get("active_run_id")
+    if run_id:
+        # The session does not pass its wake on to the turn it is running. A
+        # turn waiting on its teammates (wait_for_agents) reads their state
+        # again on this hint; without it the wait ends on its timer. A CLI
+        # agent's turn is an activity and a turn may just have closed, so a
+        # workflow that is not there is fine.
+        from temporalio.service import RPCError, RPCStatusCode
+        try:
+            await client.get_workflow_handle(f"agent-instance-run:{run_id}").signal("wake", {})
+        except RPCError as exc:
+            if exc.status != RPCStatusCode.NOT_FOUND:
+                raise
+    return session
 
 
 async def retire_legacy_reconciler(client) -> None:

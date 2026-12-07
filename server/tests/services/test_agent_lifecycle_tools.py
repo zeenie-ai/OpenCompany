@@ -110,6 +110,26 @@ async def test_talk_status_reaches_existing_job_authorization_without_an_instanc
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("arguments, seconds", [({}, 30), ({"timeout_seconds": 300}, 300), ({"timeout_seconds": 0}, 0)])
+async def test_a_wait_answers_with_the_time_the_caller_may_wait(arguments, seconds):
+    """The agent workflow waits on the validated value and checks nothing itself."""
+    config = {"agent_operation": "wait_for_agents", "agent_instance_id": "lead", "agent_run_id": "run",
+              "tool_call_id": "call", "database": object()}
+    with patch("services.agent_instances.service.AgentInstanceService.execute", new_callable=AsyncMock,
+               return_value={"success": True, "status": "pending"}), \
+            patch("services.agent_instances.runtime.wake_instances", new_callable=AsyncMock):
+        result = await execute_lifecycle_tool("wait_for_agents", arguments, config)
+    assert result == {"success": True, "status": "pending", "timeout_seconds": seconds}
+
+
+@pytest.mark.asyncio
+async def test_a_wait_of_more_than_five_minutes_is_refused():
+    result = await execute_lifecycle_tool("wait_for_agents", {"timeout_seconds": 301}, {"agent_operation": "wait_for_agents"})
+    assert result["error_type"] == "invalid_tool_input"
+    assert "timeout_seconds" in result["error"]
+
+
+@pytest.mark.asyncio
 async def test_invalid_input_is_returned_before_storage_or_wakeup():
     result = await execute_lifecycle_tool("spawn_web", {"title": "Mission: find sources"}, {"agent_operation": "spawn"})
     assert result["error_type"] == "invalid_tool_input"

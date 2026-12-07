@@ -1,10 +1,11 @@
 """Exercise durable wake delivery with the real store and a fake Temporal client."""
 
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from temporalio.common import SearchAttributeKey, TypedSearchAttributes, WorkflowIDConflictPolicy, WorkflowIDReusePolicy
+from temporalio.service import RPCError, RPCStatusCode
 from temporalio.testing import ActivityEnvironment
 
 from models.agent_instances import AgentDelivery, AgentInstance
@@ -86,6 +87,46 @@ async def test_wake_does_not_restart_a_closed_or_halted_instance(wake_setup, sta
 
     assert await runtime.wake_instance("instance", client=setup.client, database=setup.database) is None
     setup.client.start_workflow.assert_not_awaited()
+
+
+async def running_turn(setup, signal):
+    """Give the instance a running turn and the client a handle for it."""
+    async with setup.database.reserved_session() as session:
+        instance = await session.get(AgentInstance, "instance")
+        instance.active_run_id = "run-7"
+        await session.commit()
+    setup.client.get_workflow_handle = Mock(return_value=SimpleNamespace(signal=signal))
+
+
+async def test_wake_also_reaches_the_turn_the_instance_is_running(wake_setup):
+    """The session does not pass its wake on, so a turn waiting on its
+    teammates (wait_for_agents) is signalled by its own workflow id."""
+    setup = wake_setup
+    signal = AsyncMock()
+    await running_turn(setup, signal)
+
+    handle = await runtime.wake_instance("instance", client=setup.client, database=setup.database)
+
+    assert handle is setup.handle
+    setup.client.start_workflow.assert_awaited_once()
+    setup.client.get_workflow_handle.assert_called_once_with("agent-instance-run:run-7")
+    signal.assert_awaited_once_with("wake", {})
+
+
+async def test_a_turn_that_is_not_a_workflow_does_not_fail_the_wake(wake_setup):
+    """A CLI agent's turn is an activity, and a turn may just have closed."""
+    setup = wake_setup
+    await running_turn(setup, AsyncMock(side_effect=RPCError("workflow not found", RPCStatusCode.NOT_FOUND, b"")))
+
+    assert await runtime.wake_instance("instance", client=setup.client, database=setup.database) is setup.handle
+
+
+async def test_another_failure_to_reach_the_turn_is_not_hidden(wake_setup):
+    setup = wake_setup
+    await running_turn(setup, AsyncMock(side_effect=RPCError("unavailable", RPCStatusCode.UNAVAILABLE, b"")))
+
+    with pytest.raises(RPCError):
+        await runtime.wake_instance("instance", client=setup.client, database=setup.database)
 
 
 async def test_reconciliation_retries_the_real_wake_path_without_consuming_queued_delivery(wake_setup):

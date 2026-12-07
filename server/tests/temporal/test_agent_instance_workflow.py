@@ -382,20 +382,34 @@ async def test_unmanaged_and_teammate_failures_are_not_misclassified_as_employee
     assert not any(name == "employee.job.failed" for name, _ in events)
 
 
+WAIT_MARKER = "agent-instance-wait-signal-v1"
+
+
 @pytest.mark.asyncio
-async def test_native_wait_releases_capacity_and_returns_fresh_state(monkeypatch, real_database):
+@pytest.mark.parametrize("shape", ["signal", "timer", "wake-during-read", "polled"])
+async def test_native_wait_releases_capacity_and_returns_fresh_state(monkeypatch, real_database, shape):
+    """A wait on teammates holds no permit, and the model reads the teammates'
+    state as it is after the wait. A run that took the marker waits once on a
+    wake Signal or its timer and reads again; a history recorded without the
+    marker keeps its one-second polls."""
+    import asyncio
+    from datetime import timedelta
+
     import services.temporal.agent_workflow as module
     from tests.temporal.test_agent_workflow_pressure import _payload, _tool, _tool_turn, _final
     tool = {**_tool("wait_for_agents", "taskManager", "manager"),
         "agent_operation": "wait_for_agents", "execution_traits": ["waits_for_child"]}
     payload = _payload(tools=[tool], user_prompt="", agent_instance_id="instance", agent_run_id="run", max_concurrent_subagents=1)
-    state = {"permit": True, "model": 0, "wait": 0, "child_finished": False}
+    state = {"permit": True, "model": 0, "wait": 0, "admit": 0, "timed_waits": 0, "polls": 0, "child_finished": False}
+    agent = module.AgentWorkflow()
     assert await real_database.acquire_subagent_permit("execution", "only-permit", 1)
     async def execute(name, arg=None, *, args=None, **kwargs):
         data = arg if arg is not None else (args or [{}])[0]
         if name == "agent.prepare_payload": return payload
         if name == "agent.instance.drain": return {"messages": [], "deliveries": []}
-        if name == "agent.instance.admit": return {"allowed": True}
+        if name == "agent.instance.admit":
+            state["admit"] += 1
+            return {"allowed": True}
         if name == "agent.execute_llm_step":
             assert state["permit"], "Model resumed without its root permit"
             state["model"] += 1
@@ -414,25 +428,97 @@ async def test_native_wait_releases_capacity_and_returns_fresh_state(monkeypatch
         if name == "agent.instance.tool":
             assert not state["permit"], "Waiting parent retained the only root permit"
             state["wait"] += 1
-            return {"status": "idle" if state["child_finished"] else "pending", "agents": []}
+            if shape == "wake-during-read" and state["wait"] == 1:
+                # The teammate finishes after this read saw it running and
+                # before the turn starts to wait.
+                agent.wake()
+            return {"status": "idle" if state["child_finished"] else "pending", "agents": [], "timeout_seconds": 30}
         if name == "agent.instance.checkpoint": return {"revision": data["expected_revision"] + 1}
         if name in {"agent.broadcast_progress", "agent.skill.clear", "agent.store_output"}: return {}
         raise AssertionError(name)
     async def sleep(*args):
+        assert shape == "polled", "A run that took the marker does not poll"
         assert not state["permit"]
+        state["polls"] += 1
         state["child_finished"] = True
+    async def wait_condition(woken, *, timeout=None, **_):
+        if timeout is None:
+            return
+        assert shape != "polled", "A history recorded with polls replays them"
+        assert not state["permit"]
+        assert timeout == timedelta(seconds=30)
+        state["timed_waits"] += 1
+        state["child_finished"] = True
+        if shape == "wake-during-read":
+            assert woken(), "A wake that arrived during the read was lost"
+            return
+        assert not woken()
+        if shape == "timer":
+            raise asyncio.TimeoutError
+        agent.wake()
+        assert woken()
     monkeypatch.setattr(module.workflow, "execute_activity", execute)
     monkeypatch.setattr(module.workflow, "sleep", sleep)
+    monkeypatch.setattr(module.workflow, "wait_condition", wait_condition)
+    monkeypatch.setattr(module.workflow, "info", lambda: SimpleNamespace(workflow_id="workflow-run", run_id="run-id"))
+    monkeypatch.setattr(module.workflow, "patched", lambda patch: shape != "polled" or patch != WAIT_MARKER)
+    monkeypatch.setattr(module.workflow, "logger", MagicMock())
+    monkeypatch.setattr(module, "get_node_class", lambda _: None)
+    result = await agent.run({"node_id": "agent-1", "execution_id": "execution",
+        "agent_instance_id": "instance", "agent_run_id": "run", "team_permit_id": "only-permit"})
+    assert result["success"]
+    # First call: pending, the wait, then idle. Second call: idle at once.
+    assert state["wait"] == 3
+    assert state["model"] == 3
+    if shape == "polled":
+        assert (state["polls"], state["timed_waits"], state["admit"]) == (1, 0, 2)
+    else:
+        # Each read goes through admission again; the recorded loop did not.
+        assert (state["polls"], state["timed_waits"], state["admit"]) == (0, 1, 3)
+    assert await real_database.acquire_subagent_permit("execution", "after-completion", 1), "Final physical lease was not released"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", [
+    {"status": "idle", "agents": [], "timeout_seconds": 30},
+    {"status": "pending", "agents": [], "timeout_seconds": 0},
+    {"status": "pending", "agents": []},
+    {"success": False, "error_type": "invalid_tool_input", "error": "timeout_seconds"},
+])
+async def test_native_wait_reads_once_when_there_is_nothing_to_wait_for(monkeypatch, answer):
+    """No timer and no second read for teammates that are already idle, a wait
+    of zero seconds, an answer without a time, or a refused call."""
+    import services.temporal.agent_workflow as module
+    from tests.temporal.test_agent_workflow_pressure import _payload, _tool, _tool_turn, _final
+    tool = {**_tool("wait_for_agents", "taskManager", "manager"),
+        "agent_operation": "wait_for_agents", "execution_traits": ["waits_for_child"]}
+    payload = _payload(tools=[tool], user_prompt="", agent_instance_id="instance", agent_run_id="run")
+    reads = []
+    async def execute(name, arg=None, *, args=None, **kwargs):
+        data = arg if arg is not None else (args or [{}])[0]
+        if name == "agent.prepare_payload": return payload
+        if name == "agent.instance.drain": return {"messages": [], "deliveries": []}
+        if name == "agent.instance.admit": return {"allowed": True}
+        if name == "agent.execute_llm_step":
+            return _final() if reads else _tool_turn(("wait-call", "wait_for_agents"))
+        if name == "agent.instance.tool":
+            reads.append(kwargs["activity_id"])
+            return dict(answer)
+        if name == "agent.instance.checkpoint": return {"revision": data["expected_revision"] + 1}
+        if name in {"agent.broadcast_progress", "agent.skill.clear", "agent.store_output"}: return {}
+        raise AssertionError(name)
+    async def wait_condition(woken, *, timeout=None, **_):
+        assert timeout is None, "Nothing to wait for"
+    monkeypatch.setattr(module.workflow, "execute_activity", execute)
+    monkeypatch.setattr(module.workflow, "wait_condition", wait_condition)
     monkeypatch.setattr(module.workflow, "info", lambda: SimpleNamespace(workflow_id="workflow-run", run_id="run-id"))
     monkeypatch.setattr(module.workflow, "patched", lambda _: True)
     monkeypatch.setattr(module.workflow, "logger", MagicMock())
     monkeypatch.setattr(module, "get_node_class", lambda _: None)
     result = await module.AgentWorkflow().run({"node_id": "agent-1", "execution_id": "execution",
-        "agent_instance_id": "instance", "agent_run_id": "run", "team_permit_id": "only-permit"})
+        "agent_instance_id": "instance", "agent_run_id": "run"})
     assert result["success"]
-    assert state["wait"] == 3
-    assert state["model"] == 3
-    assert await real_database.acquire_subagent_permit("execution", "after-completion", 1), "Final physical lease was not released"
+    assert len(reads) == 1 and not reads[0].endswith("-wait-1")
 
 
 @pytest.mark.asyncio

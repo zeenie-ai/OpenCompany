@@ -132,6 +132,7 @@ async def _execute_plugin_tool_activity(
     tool_payload: Dict[str, Any],
     context: Dict[str, Any],
     tool_info: Optional[Dict[str, Any]] = None,
+    poll: bool = True,
 ) -> Any:
     """Preserve legacy commands; use frozen plugin policy for new generations.
 
@@ -139,6 +140,10 @@ async def _execute_plugin_tool_activity(
     retry defaults must not override their explicitly declared attempt limit,
     on either path. Routing comes from frozen workflow input, never live
     process settings.
+
+    ``poll`` keeps the one-second polls of a ``waits_for_child`` operation for
+    histories recorded with them. A run that took
+    ``agent-instance-wait-signal-v1`` passes False and waits at its call site.
     """
     pi_runtime = uses_pi(context.get("node_type"), context)
     execute = execute_pi_activity if pi_runtime else workflow.execute_activity
@@ -161,16 +166,16 @@ async def _execute_plugin_tool_activity(
         result = await execute(activity_name, args=[tool_payload], activity_id=activity_id,
             start_to_close_timeout=PERSIST_TURN_TIMEOUT, retry_policy=BOOKKEEPING_RETRY,
             cancellation_type=ActivityCancellationType.WAIT_CANCELLATION_COMPLETED)
-        if "waits_for_child" in ((tool_info or {}).get("execution_traits") or ()):
+        if poll and "waits_for_child" in ((tool_info or {}).get("execution_traits") or ()):
             # This branch is only reached by native/Pi, after the caller has
             # yielded its root permit and Pi has parked its driver. Timers
             # are durable and do not occupy an activity or provider slot.
-            for poll in range(30):
+            for attempt in range(30):
                 if not isinstance(result, dict) or result.get("status") != "pending":
                     break
                 await workflow.sleep(timedelta(seconds=1))
                 result = await execute(activity_name, args=[tool_payload],
-                    activity_id=f"{activity_id}-wait-{poll + 1}",
+                    activity_id=f"{activity_id}-wait-{attempt + 1}",
                     start_to_close_timeout=PERSIST_TURN_TIMEOUT, retry_policy=BOOKKEEPING_RETRY,
                     cancellation_type=ActivityCancellationType.WAIT_CANCELLATION_COMPLETED)
         return result
@@ -971,6 +976,7 @@ class AgentWorkflow:
     @workflow.init
     def __init__(self, context: Dict[str, Any] = None, stream_state: WorkflowStreamState | None = None) -> None:
         self._control_paused = False
+        self._wakes = 0
         if context and context.get("pi_local_control_version") == 1 and context.get("execution_control_version") != 1:
             from .pi_control import PiLocalExecutionControl
             self._execution_control = PiLocalExecutionControl()
@@ -1025,6 +1031,12 @@ class AgentWorkflow:
             return
         if self._control_paused:
             await workflow.wait_condition(lambda: not self._control_paused)
+
+    @workflow.signal
+    def wake(self, payload: Optional[Dict[str, Any]] = None) -> None:
+        """Something changed for this agent's instance (``wake_instance``). Only
+        a hint: a turn waiting on its teammates reads their state again."""
+        self._wakes += 1
 
     async def _await_owner(self, approval_id: str) -> Dict[str, Any]:
         """Wait in ``ApprovalWorkflow`` for the owner's answer to a held call
@@ -2850,13 +2862,55 @@ class AgentWorkflow:
                                 await self._wait_until_resumed()
                                 await self._execution_control.begin_action()
                                 tool_action_active = self._execution_control.enabled
+                                # A wait on teammates ends on a wake Signal or
+                                # on its timer and reads the state once more;
+                                # it does not poll. The marker is asked for
+                                # these calls only, so no other run records it.
+                                signal_wait = bool(
+                                    tool_info.get("agent_operation")
+                                    and "waits_for_child" in (tool_info.get("execution_traits") or ())
+                                    and workflow.patched("agent-instance-wait-signal-v1")
+                                )
+                                # Noted before the read, so a wake that arrives
+                                # during it is not lost.
+                                wakes = self._wakes
                                 tool_result = await _execute_plugin_tool_activity(
                                     tool_activity_name,
                                     tool_activity_id,
                                     tool_payload,
                                     context,
                                     tool_info,
+                                    poll=not signal_wait,
                                 )
+                                wait_seconds = (
+                                    tool_result.get("timeout_seconds")
+                                    if signal_wait and isinstance(tool_result, dict) and tool_result.get("status") == "pending"
+                                    else None
+                                )
+                                if isinstance(wait_seconds, int) and wait_seconds >= 1:
+                                    # Outside any admitted action, so Stop
+                                    # completes while this turn waits.
+                                    if tool_action_active:
+                                        self._execution_control.end_action()
+                                        tool_action_active = False
+                                    try:
+                                        await workflow.wait_condition(
+                                            lambda: self._wakes != wakes,
+                                            timeout=timedelta(seconds=wait_seconds),
+                                        )
+                                    except asyncio.TimeoutError:
+                                        pass
+                                    await self._wait_until_resumed()
+                                    await self._execution_control.begin_action()
+                                    tool_action_active = self._execution_control.enabled
+                                    tool_result = await _execute_plugin_tool_activity(
+                                        tool_activity_name,
+                                        f"{tool_activity_id}-wait-1",
+                                        tool_payload,
+                                        context,
+                                        tool_info,
+                                        poll=False,
+                                    )
                                 held_for = _held_for_owner(tool_result) if waits_for_owner else None
                                 if held_for:
                                     # Outside any admitted action, so Stop

@@ -637,12 +637,31 @@ and disposes their pending deliveries without redirecting them.
 
 **Capacity and waits.** Instance execution uses the root concurrency limit
 captured at admission. Native/Pi `wait_for_agents` yields the caller's permit;
-Pi parks its SDK driver before the wait. Temporal timers poll fresh state for
-up to 30 one-second waits. Before model execution resumes, a new version 2
-physical lease is acquired: released lease IDs cannot be reacquired. The
-native child carries additional lease cleanup across rollover and releases
-those leases on exit; the session owns the initial lease. Opaque adapters that
-cannot yield their execution lease return `pending` immediately.
+Pi parks its SDK driver before the wait. The turn reads the teammates' state.
+While that is `pending` it waits, outside any admitted action so that Stop
+completes, on one durable timer of the call's `timeout_seconds` (0 to 300,
+default 30), and then reads the state once more through admission. A `wake`
+Signal ends the timer early: `wake_instance` sends it to the instance's running
+turn (`agent-instance-run:<run id>`) after it wakes the session, so a
+teammate's task result or a message to the waiting agent ends the wait at
+once. A change that wakes nobody (a teammate turn that had no task,
+`stop_agent`, a held delivery) ends it on the timer. Before model execution
+resumes, a new version 2 physical lease is acquired: released lease IDs cannot
+be reacquired. The native child carries additional lease cleanup across
+rollover and releases those leases on exit; the session owns the initial
+lease. Opaque adapters that cannot yield their execution lease return
+`pending` immediately.
+
+**Wait marker (`agent-instance-wait-signal-v1`).** `AgentWorkflow.run`
+evaluates it only where a model calls an agent operation with the
+`waits_for_child` trait, before that call's first `agent.instance.tool` read.
+Behind it a wait is the one timer above between two reads, the second under
+the activity id `<id>-wait-1`. A history without the marker keeps what it
+recorded: up to 30 one-second timers, each followed by a read (`<id>-wait-1`
+to `<id>-wait-30`) with no second admission. Every one of those reads recorded
+the whole tool input again, which is how a single wait wrote 15 MB of history.
+The marker is not in `DORMANT_PATCHES`, so it records at once. Its identity
+entry is in `tests/temporal/fixtures/workflow_identities.json`.
 
 This explicit wait path remains for older or non-managed bindings. Separately
 from `agent_lifecycle_version` and `execution_control_version`, newly admitted

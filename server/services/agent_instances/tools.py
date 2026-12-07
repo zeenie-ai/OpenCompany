@@ -50,7 +50,8 @@ class MessageInput(AgentInput):
 
 class WaitInput(Input):
     agents: list[Reference] = Field(default_factory=list, max_length=100)
-    timeout_seconds: int = Field(default=30, ge=0, le=30)
+    timeout_seconds: int = Field(default=30, ge=0, le=300, description=(
+        "Longest wait in seconds. The wait ends earlier when a teammate reports or a message arrives. 0 only reads the current state."))
 
 
 class TaskInput(Input):
@@ -117,7 +118,7 @@ OPERATIONS: dict[str, tuple[type[Input], str, frozenset[str]]] = {
     "request_decision": (DecisionQuestionInput, "Ask your immediate manager to resolve a blocking decision for the current task. The task pauses until an answer arrives.", frozenset({"mutates_lifecycle", "requests_decision"})),
     "answer_decision": (DecisionAnswerInput, "Answer an admitted decision request and return the answer to its immediate requester.", frozenset({"mutates_lifecycle", "starts_child"})),
     "escalate_decision": (DecisionEscalateInput, "Escalate an admitted blocking decision to your immediate manager, or persist it for the owner when you are the Chat lead. The current task pauses for the answer.", frozenset({"mutates_lifecycle", "starts_child", "escalates_decision"})),
-    "wait_for_agents": (WaitInput, "Wait briefly for agent progress, or return pending when this runtime cannot yield capacity. Idle does not mean its task was accepted.", frozenset({"waits_for_child"})),
+    "wait_for_agents": (WaitInput, "Wait for agent progress for up to timeout_seconds. It returns early when a teammate reports or a message arrives, so make one longer wait and do not repeat short ones. It returns pending when the time runs out or this runtime cannot yield capacity. Idle does not mean its task was accepted.", frozenset({"waits_for_child"})),
     "list_tasks": (TaskListInput, "List this job's tasks with current task_ref and allowed review actions.", frozenset()),
     "get_task": (TaskReadInput, "Read a task and its current task_ref before reviewing or modifying it.", frozenset()),
     "inspect_task": (InspectInput, "Inspect bounded task-attempt evidence and execution traces.", frozenset()),
@@ -344,6 +345,10 @@ async def execute_lifecycle_tool(tool_name: str, arguments: dict, config: dict) 
                 workflow_id=scope["workflow_id"], team_lead_node_id=scope["lead_node_id"], execution_id=scope.get("execution_id"))
         except ValueError as exc:
             return {"success": False, "error_type": "invalid_transition", "error": str(exc)}
+    if "waits_for_child" in OPERATIONS[operation][2]:
+        # How long the caller may wait for this state to change, as validated
+        # above. The agent workflow waits on it and validates nothing itself.
+        result["timeout_seconds"] = args.get("timeout_seconds", 0)
     from services.agent_instances.runtime import wake_instances
     await wake_instances(result, config)
     if OPERATIONS[operation][2] and "waits_for_child" not in OPERATIONS[operation][2]:
