@@ -62,7 +62,10 @@ async def test_unprepared_probe_never_waits_for_install_lock(monkeypatch, manage
     native = AsyncMock()
     monkeypatch.setattr(auth, "run_cli_command", native)
     with install_lock:
-        result = await asyncio.wait_for(auth._run_auth(argv), timeout=1)
+        # A hang guard, not a speed check: a probe that took the lock would wait
+        # for ever. Ten seconds outlasts a full garbage collection of the suite's
+        # heap, which pauses the process for about two seconds on CI.
+        result = await asyncio.wait_for(auth._run_auth(argv), timeout=10)
     assert result["success"] is False
     assert result["cli_missing"] is True
     assert "Click Login" in result["error"]
