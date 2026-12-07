@@ -383,19 +383,53 @@ version. `bun run audit:deps` is the check: `predeploy.yml` runs it at the
 root, in `desktop/` and in `server/pi/` (`bun audit` reads the lockfile).
 `server/pi/` is not a root workspace, so the root audit never read its
 lockfile until it got its own step on 2026-11-09; its production tree ships
-inlined in the Pi host bundle. Every audit fails on any advisory but one,
-ignored since 2026-11-02: GHSA-g3hv-75wg-m249,
-minimatch's glob-pattern denial of service. It is fixed only in minimatch 11,
-which no consumer accepts yet (eslint, `@eslint/config-array` and
-typescript-estree pin 10.x; Electron Builder's chain needs 3.x to 10.x), and
-it needs an attacker-supplied pattern, while every consumer is lint or build
-tooling matching this repository's own patterns. The Pi SDK
-(`@earendil-works/pi-coding-agent` 1.1.0) also pins minimatch 10.2.6. It
-uses it only on configured patterns (model-scope globs in
-`dist/core/model-resolver.js`, package filters in
-`dist/core/package-manager.js`), never on a tool call's arguments. Drop the `--ignore` from
-the three `audit:deps` scripts once eslint, typescript-eslint, Electron
-Builder and the Pi SDK accept minimatch 11.0.1 or later.
+inlined in the Pi host bundle. Every audit fails on any advisory but the ones
+below. Each is fixed only in a major version that its consumers cannot take,
+so no override can move it:
+
+- **minimatch**, in all three scripts:
+  [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249),
+  a glob-pattern denial of service (ignored since 2026-11-02), and
+  [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4),
+  `minimatch.escape()` returning a pattern that matches more or less than its
+  input (since 2026-12-07). They are fixed only in minimatch 11 (11.0.1 and
+  11.0.8), which no consumer accepts yet (eslint, `@eslint/config-array` and
+  typescript-estree pin 10.x; Electron Builder's chain needs 3.x to 10.x).
+  The first needs an attacker-supplied pattern, while every consumer is lint
+  or build tooling matching this repository's own patterns. The second needs
+  a caller of `escape()`, and no consumer in the three trees calls it (the
+  installed sources were searched on 2026-12-07). The Pi SDK
+  (`@earendil-works/pi-coding-agent` 1.1.0) also pins minimatch 10.2.6. It
+  calls only `minimatch()`, on configured patterns (model-scope globs in
+  `dist/core/model-resolver.js`, package filters in
+  `dist/core/package-manager.js`), never on a tool call's arguments.
+- **glob**, in `desktop/` only, since 2026-12-07:
+  [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g),
+  an absolute `ignore` pattern that is skipped when the root or working
+  directory path contains braces. It is fixed only in glob 14.0.6, and
+  `@electron/asar` 3.4.1 and `rimraf` 2.6.3, both under Electron Builder,
+  need glob 7. `@electron/asar` uses it to list the files it packs (its
+  `crawlfs.js`), with patterns that come from the build, not from outside
+  input.
+- **tar**, in `desktop/` only, since 2026-12-07: 20 advisories, whose ids are
+  in the `audit:deps` script of `desktop/package.json`. All are fixed only in
+  tar 8 (8.0.0, one of them in 8.0.2). tar 8 is a new API with no callbacks
+  and no Node.js streams, so `app-builder-lib` 26.x and `node-gyp` (both need
+  `tar@^7.5`) cannot run on it. The override `tar@>=7.0.0 <7.5.24` pins
+  7.5.24, the last 7.x release, which fixes the one advisory that got a 7.x
+  backport (GHSA-ph3c-p786-j4rp). Only Electron Builder's packages depend on
+  tar, so it runs on the build machine and is not in the packaged app:
+  `app-builder-lib` extracts the tool archives Electron Builder downloads
+  (`out/util/electronGet.js`) and writes tar-format targets
+  (`out/targets/archive.js`), and `node-gyp` extracts Node headers when a
+  native module is rebuilt.
+
+Drop an `--ignore` from the `audit:deps` scripts once its consumers accept
+the fixed major: minimatch 11.0.8 or later (eslint, typescript-eslint,
+Electron Builder and the Pi SDK), glob 14.0.6 or later (`@electron/asar`),
+tar 8.0.2 or later (`app-builder-lib` and `node-gyp`). The ignores name
+advisories, not packages, so a new advisory against any of the three still
+fails the audit until someone has looked at it.
 
 The desktop chain Electron Builder → app-builder-lib → @electron/get 3.1.0
 → got → cacheable-request uses `http-cache-semantics`. To address

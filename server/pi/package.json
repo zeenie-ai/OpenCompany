@@ -8,7 +8,7 @@
     "typecheck": "tsc --noEmit",
     "build": "bun run scripts/build.ts",
     "test:distribution": "bun test tests/distribution.test.ts",
-    "audit:deps": "bun audit --ignore GHSA-g3hv-75wg-m249"
+    "audit:deps": "bun audit --ignore GHSA-g3hv-75wg-m249 --ignore GHSA-c859-jr93-m5j4"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.1.0"
@@ -19,6 +19,7 @@
   },
   "overrides": {
     "cross-spawn@>=7.0.0 <7.1.2": "^7.1.2",
-    "undici@>=8.0.0 <8.12.2": "^8.12.2"
+    "undici@>=8.0.0 <8.12.2": "^8.12.2",
+    "ws@>=8.0.0 <8.23.0": "^8.23.0"
   }
 }
