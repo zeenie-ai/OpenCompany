@@ -1311,15 +1311,42 @@ class TestAgentContinueAsNew:
             "context_pressure_version": 1, "tool_result_max_chars": 100_000, "transcript_budget_bytes": 393_216,
             "chat_stream": {"run_id": "r"},
         }
-        carried = _carried_payload(payload)
+        carried = _carried_payload(payload, {})
         assert _CARRY_DROPPED_KEYS == {"conversation", "memory_content", "parameter_snapshot"}
         assert list(carried) == [key for key in payload if key not in _CARRY_DROPPED_KEYS]  # order kept
         assert all(carried[key] is payload[key] for key in carried)  # tools and the rest kept as they are
         assert "conversation" in payload  # the live payload is untouched
-        assert _carried_payload(carried) == carried  # a second rollover
+        assert _carried_payload(carried, {}) == carried  # a second rollover
         assert llm_attempt_timeout(carried) == timedelta(minutes=30)  # 1b.25's key survives
         # And the durable carry uses it.
-        assert '"prepared_payload": _carried_payload(payload)' in inspect.getsource(AgentWorkflow._run_impl)
+        source = inspect.getsource(AgentWorkflow._run_impl)
+        assert '"prepared_payload": _carried_payload(payload, context)' in source
+        # The tool list is carried beside the payload only when it differs
+        # from the payload's own (a refresh added a tool, or a filter cut one).
+        assert '**({"tools": tools} if tools != payload.get("tools") else {})' in source
+
+    def test_a_durable_rollover_carries_the_settings_in_the_context_only(self):
+        # The context a lifecycle binding shares holds the settings again;
+        # _lifecycle_binding reads the context's copy over it.
+        from services.temporal.agent_workflow import _carried_payload, _lifecycle_binding
+
+        snapshot = {"agent": {"label": "a"}}
+        shared = {"parameter_snapshot": snapshot, "nodes": [{"id": "agent"}], "session_id": "s"}
+        payload = {"node_id": "agent", "tools": [], "agent_tool_runtime": shared}
+        carried = _carried_payload(payload, {"parameter_snapshot": snapshot})
+        assert carried["agent_tool_runtime"] == {"nodes": [{"id": "agent"}], "session_id": "s"}
+        assert payload["agent_tool_runtime"] is shared and "parameter_snapshot" in shared  # the live payload is untouched
+        # The resumed run tests for the key, so it stays even when empty.
+        assert _carried_payload({"agent_tool_runtime": {"parameter_snapshot": snapshot}}, {"parameter_snapshot": snapshot}) == {
+            "agent_tool_runtime": {}}
+        # Without a snapshot in the context, this copy is the only one.
+        assert _carried_payload(payload, {})["agent_tool_runtime"] is shared
+        # A binding hydrated from the carried payload reads the same settings.
+        tool = {"agent_operation": "spawn", "agent_runtime_ref": 1, "agent_runtime": {}}
+        context = {"parameter_snapshot": snapshot}
+        before = _lifecycle_binding(tool, context, payload)["agent_runtime"]["runtime_context"]
+        after = _lifecycle_binding(tool, context, carried)["agent_runtime"]["runtime_context"]
+        assert before == after and after["parameter_snapshot"] == snapshot
 
     def test_rollover_is_not_gated_on_a_context_node(self):
         """Every agent must roll over under history pressure.

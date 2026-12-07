@@ -187,7 +187,7 @@ async def test_refresh_adds_spawn_bindings_and_rollover_preserves_compact_manife
     assert encoded_bytes(refreshed) < 64_000
     current = {**context, **refreshed["graph_snapshot"], "parameter_snapshot": parameters}
     all_tools = [*prepared["tools"], *refreshed["tools"]]
-    resume = {**current, "_agent_resume": {"prepared_payload": _carried_payload(prepared), "tools": all_tools}}
+    resume = {**current, "_agent_resume": {"prepared_payload": _carried_payload(prepared, current), "tools": all_tools}}
     assert encoded_bytes(resume) < 384_000
     carried = resume["_agent_resume"]["prepared_payload"]
     spawn = next(tool for tool in resume["_agent_resume"]["tools"] if tool.get("agent_operation") == "spawn"
@@ -197,6 +197,94 @@ async def test_refresh_adds_spawn_bindings_and_rollover_preserves_compact_manife
     assert result["success"], result
     child = await store.get_instance(result["agent"]["id"])
     assert child["config"]["template"]["parameters"] == parameters["added"]
+
+
+class _Rolled(Exception):
+    """The fake continue-as-new raises, as the real one never returns."""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("refreshed", [False, True])
+async def test_rollover_carries_the_settings_and_the_tool_list_once(monkeypatch, real_database, refreshed):
+    """The run's own continue-as-new input, not a hand-built one: the settings
+    once (in the context), the tool list once unless a refresh made the live
+    list differ from the prepared one, and a resumed run that reads them."""
+    import services.temporal.agent_workflow as module
+    from tests.temporal.test_agent_workflow_pressure import _final, _tool_turn
+
+    prepared, context, parameters, _ = await prepare_team(monkeypatch, real_database)
+    tool_mark = "one-copy-of-the-tool-list"
+    prepared["tools"][0]["marked"] = tool_mark
+    extra = {"name": "extra_tool", "node_type": "calculatorTool", "version": 1, "tool_node_id": "extra",
+             "binding_key": "extra:extra_tool", "parameters": {}, "tool_info": {},
+             "definition": {"name": "extra_tool", "description": "extra", "parameters": {"type": "object", "properties": {}}}}
+    state = {"pressure": True, "prepared": 0, "offered": []}
+    carried = []
+
+    async def execute(name, arg=None, *, args=None, **kwargs):
+        data = arg if arg is not None else (args or [{}])[0]
+        if name == "agent.prepare_payload":
+            state["prepared"] += 1
+            return prepared
+        if name == "agent.instance.drain":
+            return {"messages": [], "deliveries": []}
+        if name == "agent.instance.admit":
+            return {"allowed": True}
+        if name == "agent.execute_llm_step":
+            state["offered"].append([tool["name"] for tool in data["tools"]])
+            return _tool_turn(("list-call", "list_agents")) if state["pressure"] else _final()
+        if name == "agent.instance.tool":
+            return {"success": True, "agents": [], **({"operations": [{"type": "add_node", "minted_id": "extra"}]} if refreshed else {})}
+        if name == "agent.refresh_tools":
+            return {"tools": [extra]}
+        if name == "agent.instance.checkpoint":
+            return {"revision": data["expected_revision"] + 1}
+        if name == "agent.finalize_team":
+            return {"status": "active"}
+        if name in {"agent.broadcast_progress", "agent.skill.clear", "agent.store_output"}:
+            return {}
+        raise AssertionError(name)
+
+    async def wait_condition(*args, **kwargs):
+        return None
+
+    def continue_as_new(*, args):
+        carried.append(args[0])
+        raise _Rolled
+
+    monkeypatch.setattr(module.workflow, "execute_activity", execute)
+    monkeypatch.setattr(module.workflow, "info", lambda: SimpleNamespace(workflow_id="physical", run_id="physical-run",
+        is_continue_as_new_suggested=lambda: state["pressure"], get_current_history_length=lambda: 0))
+    monkeypatch.setattr(module.workflow, "patched", lambda _: True)
+    monkeypatch.setattr(module.workflow, "logger", MagicMock())
+    monkeypatch.setattr(module.workflow, "wait_condition", wait_condition)
+    monkeypatch.setattr(module.workflow, "payload_converter", DefaultPayloadConverter)
+    monkeypatch.setattr(module.workflow, "continue_as_new", continue_as_new)
+    with pytest.raises(_Rolled):
+        await module.AgentWorkflow().run(context)
+
+    [resume_input] = carried
+    marker = resume_input["_agent_resume"]
+    encoded = DefaultPayloadConverter().to_payload(resume_input).data
+    assert copies(resume_input) == 1
+    assert "parameter_snapshot" not in marker["prepared_payload"]["agent_tool_runtime"]
+    assert resume_input["parameter_snapshot"] == parameters
+    assert marker["prepared_payload"]["tools"] == prepared["tools"]
+    if refreshed:
+        # Both lists differ, so both are carried, as before.
+        assert [tool["name"] for tool in marker["tools"]] == [*[tool["name"] for tool in prepared["tools"]], "extra_tool"]
+        assert encoded.count(tool_mark.encode()) == 2
+    else:
+        assert "tools" not in marker
+        assert encoded.count(tool_mark.encode()) == 1
+
+    # The resumed run prepares nothing again and offers the model the live list.
+    state["pressure"] = False
+    result = await module.AgentWorkflow().run(resume_input)
+    assert result["success"], result
+    assert state["prepared"] == 1
+    expected = [tool["name"] for tool in prepared["tools"]] + (["extra_tool"] if refreshed else [])
+    assert sorted(state["offered"][-1]) == sorted(expected)
 
 
 def test_legacy_inline_bindings_are_unchanged():

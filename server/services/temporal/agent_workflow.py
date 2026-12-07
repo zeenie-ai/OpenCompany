@@ -451,9 +451,20 @@ _EMPLOYEE_PROGRESS_LOG_ITEMS = 32
 _CARRY_DROPPED_KEYS = frozenset({"conversation", "memory_content", "parameter_snapshot"})
 
 
-def _carried_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """The prepared payload a durable rollover carries: all of it but the seed keys."""
-    return {key: value for key, value in payload.items() if key not in _CARRY_DROPPED_KEYS}
+def _carried_payload(payload: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    """The prepared payload a durable rollover carries: all of it but the seed
+    keys, with the run's settings in the context only.
+
+    The context a lifecycle binding shares (``agent_tool_runtime``) holds the
+    settings a second time. ``_lifecycle_binding`` reads the context's copy
+    over it, so when the context has one, that second copy would only be
+    carried and counted. The key itself stays: the resumed run tests for it.
+    """
+    carried = {key: value for key, value in payload.items() if key not in _CARRY_DROPPED_KEYS}
+    shared = carried.get("agent_tool_runtime")
+    if isinstance(shared, dict) and "parameter_snapshot" in context:
+        carried["agent_tool_runtime"] = {key: value for key, value in shared.items() if key != "parameter_snapshot"}
+    return carried
 
 
 def _admitted_tools(agent_type: str | None, tools: list[dict]) -> list[dict]:
@@ -3711,7 +3722,7 @@ class AgentWorkflow:
                                 "transcript": messages,
                                 "usage": usage_total,
                                 "context_usage": context_usage_total,
-                                "prepared_payload": _carried_payload(payload),
+                                "prepared_payload": _carried_payload(payload, context),
                                 "agent_transcript_revision": self._instance_revision,
                                 "agent_delivery_ids": self._instance_delivery_ids,
                                 "agent_checkpoint_sequence": self._instance_checkpoint_sequence,
@@ -3722,7 +3733,12 @@ class AgentWorkflow:
                                 ],
                                 "managed_pending_decision_ids": sorted(managed_decision_ids),
                                 "managed_waiting_name": managed_waiting_name,
-                                "tools": tools,
+                                # The prepared payload above carries its own
+                                # tool list, and the resumed run reads that
+                                # one when this key is absent. So the list
+                                # travels twice only after a tool refresh or
+                                # a filter made the two differ.
+                                **({"tools": tools} if tools != payload.get("tools") else {}),
                                 "thinking": thinking_accumulated,
                                 "browser_artifacts": browser_artifacts,
                             },
