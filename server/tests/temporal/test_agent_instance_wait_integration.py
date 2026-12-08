@@ -22,9 +22,16 @@ from temporalio.api.enums.v1 import EventType
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Replayer, Worker
 
+import services.agent_instances  # noqa: F401  (loaded before any workflow task; see below)
 from services.llm.protocol import Message, ToolCall, message_to_wire
 from services.temporal.agent_workflow import AgentWorkflow
 from services.temporal.patches import activate_patch
+
+# A turn imports services.agent_instances when it starts. The backend has it
+# loaded long before any workflow task runs. A scenario's subprocess would
+# import it cold inside its first task, and under load that import can outlast
+# the SDK's two-second deadlock detector, which interrupts it halfway and
+# leaves the task failing on every retry.
 
 QUEUE = "agent-instance-wait-gate"
 MARKER = "agent-instance-wait-signal-v1"

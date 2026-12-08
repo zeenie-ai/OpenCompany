@@ -120,6 +120,10 @@ async def test_real_manifest_is_small_and_workflow_dispatch_spawns_authorized_ch
             # the binding's shared context.
             assert set(data) <= set(INSTANCE_TOOL_INPUT_KEYS)
             config = data["agent_tool_config"]
+            # The activity folds every listed key it finds over the config, a
+            # None included, so a key the call does not have is not sent: the
+            # operation's identity stays the one inside the config.
+            assert "operation_id" not in data and config["operation_id"]
             assert config["parameter_snapshot"] == parameters
             assert not {"parameter_snapshot", "nodes", "edges"} & set(config["agent_runtime"]["runtime_context"])
             assert copies(data) == 1
