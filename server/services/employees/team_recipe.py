@@ -31,14 +31,20 @@ class Responsibility:
     words: tuple[str, ...]
 
 
+OPERATIONS = Responsibility("operations", "tool_agent", "App tasks", "Handles routine work in your apps", ("email", "inbox", "gmail", "outlook", "message", "customer", "reception", "payment", "spreadsheet", "whatsapp", "telegram"))
+# A role no specialty matches, such as a custom one, is a general AI Agent: its
+# own instructions say what it does, and it takes the hire's web search when no
+# research specialist does. It has no words, so job text never selects it.
+GENERAL = Responsibility("general", "aiAgent", "General tasks", "Handles work no specialist covers", ())
 RESPONSIBILITIES = (
     Responsibility("research", "web_agent", "Research", "Researches information", ("research", "search", "news", "brief", "web", "browser", "website", "competitor", "investigat")),
     Responsibility("calendar", "productivity_agent", "Appointments", "Checks your calendar and appointments", ("calendar", "appointment", "meeting", "book", "schedule")),
     Responsibility("coding", "coding_agent", "Development", "Builds and checks software", ("code", "coding", "software", "develop", "program", "github")),
     Responsibility("social", "social_agent", "Content", "Prepares content for your channels", ("social", "post", "content", "marketing", "instagram", "linkedin", "twitter")),
-    Responsibility("operations", "tool_agent", "App tasks", "Handles routine work in your apps", ("email", "inbox", "gmail", "outlook", "message", "customer", "reception", "payment", "spreadsheet", "whatsapp", "telegram")),
+    OPERATIONS,
+    GENERAL,
 )
-DEFAULT_RESPONSIBILITY = RESPONSIBILITIES[-1]
+DEFAULT_RESPONSIBILITY = GENERAL
 BROWSER = Responsibility("browser", "browser_agent", "Browser Agent", "Uses the web browser for assigned tasks",
                          ("browser", "web", "website", "research"))
 _BROWSER_NAMES = {"browser", "web browser", "browser agent", "browser ai agent", "browser specialist"}
@@ -54,12 +60,14 @@ _BUILD_WEB_ARTIFACT = re.compile(
 )
 
 
-def select_responsibilities(job: str, apps: Iterable[str] = ()) -> list[Responsibility]:
-    """One to three relevant responsibilities, in stable recipe order."""
+def select_responsibilities(job: str, apps: Iterable[str] = (), *,
+                            default: Responsibility | None = None) -> list[Responsibility]:
+    """One to three relevant responsibilities, in stable recipe order; with
+    none matching, ``default`` (the general role unless given)."""
     text = " ".join((job, *apps)).lower()
     selected = [role for role in RESPONSIBILITIES if any(word in text for word in role.words)
                 or (role.key == "coding" and _BUILD_WEB_ARTIFACT.search(job))]
-    return (selected or [DEFAULT_RESPONSIBILITY])[:3]
+    return (selected or [default or DEFAULT_RESPONSIBILITY])[:3]
 
 
 def _member_responsibility(entry: HireTeamMember, *, browser_requested: bool) -> Responsibility:
@@ -312,12 +320,14 @@ def build_team(built: Any, inputs: Any, *, legacy_conversion: bool = False) -> A
     browser_app = _has_browser_app(inputs.apps)
     browser_requested = browser_app or any(word in inputs.request.job.lower() for word in ("browser", "website"))
     if legacy_conversion:
+        # Conversion keeps its historical worker in the App tasks slot, which
+        # conversion.py reuses by the key "operations".
         reviewed = [HireTeamMember(key=role.key, name=role.label, responsibility=role.description)
-                    for role in select_responsibilities(brief, apps)]
+                    for role in select_responsibilities(brief, apps, default=OPERATIONS)]
         # A separately triggered employee keeps its historical worker during
         # conversion. Give that worker a distinct slot on a browser-only team.
         if original != talk and _team_responsibilities(reviewed, browser_requested=browser_requested) == [BROWSER]:
-            role = DEFAULT_RESPONSIBILITY
+            role = OPERATIONS
             reviewed.append(HireTeamMember(key=role.key, name=role.label, responsibility=role.description))
     else:
         reviewed = inputs.request.team if inputs.request.team is not None else [
@@ -407,7 +417,14 @@ def build_team(built: Any, inputs: Any, *, legacy_conversion: bool = False) -> A
                 raise BuildError("browser_agent_required", "Add a Browser AI Agent to use the Web browser app.")
         else:
             text = (app_types.get(node_type, "research") + " " + node_type).lower()
-            recipient = next((member for member, role in zip(members, selected) if any(word in text for word in role.words)), None)
+            recipient = None
+            if node_type not in app_types:
+                # Web search, the one tool here no app owns, goes to the research
+                # specialist, else to a general member, which has no tools of
+                # its own for its custom role.
+                recipient = (next((member for member, role in zip(members, selected) if role.key == "research"), None)
+                             or next((member for member, role in zip(members, selected) if role is GENERAL), None))
+            recipient = recipient or next((member for member, role in zip(members, selected) if any(word in text for word in role.words)), None)
             recipient = recipient or next((member for member in members if member["role"] == "operations"), members[0])
         built.edges.append(tool_edge(tool, recipient["node_id"]).to_dict())
         recipient["tools"].append(tool)

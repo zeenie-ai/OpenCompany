@@ -8,7 +8,7 @@ from services.employees.builder import BuildError, BuildInputs, LibrarySkill, bu
 from services.employees.apps import get_app
 from services.employees.hire_request import HireEmployeeRequest
 from services.employees.llm import LLMChoice
-from services.employees.team_recipe import select_responsibilities, team_preview
+from services.employees.team_recipe import GENERAL, OPERATIONS, select_responsibilities, team_preview
 from services.graph_build import label_key
 from services.workflow_validator import validate_workflow
 
@@ -68,6 +68,45 @@ def test_selection_is_bounded_and_job_specific():
     assert [role.key for role in select_responsibilities("Manage meetings and Gmail", ["Google Calendar"])] == ["calendar", "operations"]
     assert 1 <= len(select_responsibilities("Do a task")) <= 3
     assert len(select_responsibilities("Research software and social posts and email appointments")) == 3
+
+
+def web_search_owners(built):
+    searches = {item["id"] for item in built.nodes if item["type"] == "duckduckgoSearch"}
+    assert searches
+    return {edge["target"] for edge in built.edges if edge["source"] in searches and edge.get("targetHandle") == "input-tools"}
+
+
+WEATHER = {"key": "weather", "name": "SF Weather Specialist", "responsibility": "Checks the weather in San Francisco"}
+
+
+def test_work_no_specialty_covers_gets_a_general_agent():
+    assert select_responsibilities("Do a task") == [GENERAL]
+    assert (GENERAL.key, GENERAL.node_type) == ("general", "aiAgent")
+    assert select_responsibilities("Do a task", default=OPERATIONS) == [OPERATIONS]
+    assert team_preview("Check the weather in San Francisco") == [{
+        "key": "general", "name": "General tasks", "kind": "specialist", "reports_to": "orchestrator",
+        "responsibility": "Handles work no specialist covers"}]
+
+
+async def test_a_custom_role_is_a_general_agent_that_takes_web_search():
+    built = build(job="Check the weather in San Francisco", team=[WEATHER])
+    [member] = [member for member in built.team_plan["members"] if member["role"] == "weather"]
+    assert member["node_type"] == "aiAgent"
+    assert next(item for item in built.nodes if item["id"] == member["node_id"])["data"]["label"] == "SF Weather Specialist"
+    assert "Your responsibility is: Checks the weather in San Francisco." in built.parameters[member["node_id"]]["system_message"]
+    assert web_search_owners(built) == {member["node_id"]}
+    report = await validate_workflow(nodes=built.nodes, edges=built.edges, parameters_by_id=built.parameters)
+    assert report["errors"] == [], report["errors"]
+
+
+def test_web_search_goes_to_the_research_member_else_to_the_general_one():
+    built = build(team=[{"key": "calendar", "name": "Appointments", "responsibility": "Checks your calendar and appointments"}, WEATHER])
+    members = {member["role"]: member for member in built.team_plan["members"]}
+    assert members["calendar"]["node_type"] == "productivity_agent"
+    assert web_search_owners(built) == {members["weather"]["node_id"]}
+    built = build(team=[WEATHER, {"key": "research", "name": "Research", "responsibility": "Researches information"}])
+    members = {member["role"]: member for member in built.team_plan["members"]}
+    assert web_search_owners(built) == {members["research"]["node_id"]}
 
 
 def test_new_browser_employee_gets_complete_private_capability():

@@ -164,7 +164,9 @@ Task Completed trigger. The configured delegation depth counts levels below
 the Orchestrator. On an earlier managed hire, Talk adds to its saved AI
 Employee lead. An editor team lead can also add its own direct reports.
 Use `coding_agent` for software development and `browser_agent` for a
-specialist with its own Browser and Vision tools. For a specialist already
+specialist with its own Browser and Vision tools. A specialized type is for
+its own kind of work; for any other or custom role, use `aiAgent` (a general
+agent) and say in `purpose` what it does. For a specialist already
 on the team, give additional tools or skills to its `target_member_id`.
 Builder connects a new teammate to its immediate manager's `input-teammates`
 and gives it a private Context. The manager assigns the first task through

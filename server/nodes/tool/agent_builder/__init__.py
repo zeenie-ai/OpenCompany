@@ -791,6 +791,8 @@ class AgentBuilderParams(BaseModel):
         description=(
             "For add_subagent, choose a specialist from inspect_canvas.available_agents, such as "
             "'coding_agent' for software development or 'browser_agent' for browser work. "
+            "A specialized type is for its own kind of work; for any other or custom role use 'aiAgent' "
+            "and say in purpose what it does. "
             "Use target_member_id for the selected manager. New managed hires default to the Orchestrator. "
             "In an editor-built team the caller is the team lead."
         ),

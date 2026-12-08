@@ -14,14 +14,14 @@ from services.workflow_validator import validate_workflow
 from services.graph_build import tool_edge
 
 
-def fixture_graph(kind="manual", *, browser=False):
+def fixture_graph(kind="manual", *, browser=False, job=None, step=None):
     apps = ["whatsapp"] if kind == "app_event" else []
     if browser:
         apps.append("web")
     request = HireEmployeeRequest.model_validate({"idempotency_key": "legacy", "name": "Maya", "role": "Assistant",
-        "job": "Browse websites" if browser else "Research customer messages and book appointments",
+        "job": job or ("Browse websites" if browser else "Research customer messages and book appointments"),
         "apps": [get_app(app).name for app in apps],
-        "steps": [{"title": "Read prices" if browser else "Handle appointments"}],
+        "steps": [{"title": step or ("Read prices" if browser else "Handle appointments")}],
         "trigger": {"kind": kind, **({"app": "WhatsApp"} if kind == "app_event" else {"every": "day"} if kind == "schedule" else {})}})
     built = _build_single_employee_graph(BuildInputs(workflow_id="81", request=request, apps=[get_app(app) for app in apps],
         llm=LLMChoice(provider="openai", model="existing-model", local=False)))
@@ -97,6 +97,16 @@ async def test_conversion_preserves_old_nodes_accounts_models_schedules_and_cont
         assert original in {member["node_id"] for member in proposed["employee"]["team_plan"]["members"]}
     report = await validate_workflow(nodes=proposed["graph"]["nodes"], edges=proposed["graph"]["edges"], parameters_by_id=proposed["parameters"])
     assert report["errors"] == [], report["errors"]
+
+
+def test_conversion_keeps_the_worker_in_the_app_tasks_slot_when_no_role_matches():
+    # A new hire's unmatched role is a general AI Agent; conversion still puts
+    # the employee's existing worker in the App tasks slot it reuses.
+    source, employee = fixture_graph("schedule", job="Keep things tidy", step="Tidy up")
+    proposed = _prepare(source, employee, "81", "Maya")
+    original = source["employee"]["node_roles"]["agent"]
+    [member] = [member for member in proposed["employee"]["team_plan"]["members"] if member["node_id"] == original]
+    assert member["role"] == "operations"
 
 
 @pytest.mark.parametrize("kind", ["schedule", "app_event"])
