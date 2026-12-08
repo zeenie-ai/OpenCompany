@@ -12,6 +12,7 @@ import hashlib
 import os
 import re
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -26,7 +27,7 @@ from temporalio.converter import DataConverter, StorageDriverClaim, StorageDrive
 from temporalio.exceptions import ApplicationError
 from temporalio.service import RPCError, RPCStatusCode
 
-from services.temporal import lifecycle, payload_store
+from services.temporal import _runtime, lifecycle, payload_store
 from services.temporal.payload_store import LocalPayloadStore, PayloadStoreError, sweep_payload_store, temporal_data_converter
 
 DAY = 24 * 3600
@@ -187,6 +188,25 @@ async def test_storing_follows_whose_server_it_is_at_that_moment(tmp_path, own_s
     assert not _is_reference(before) and _is_reference(after)
 
 
+async def test_a_child_counts_as_this_backends_server_only_once_it_has_stayed_up(monkeypatch):
+    # A dev server that finds its port taken exits about 0.2 s after its
+    # spawn. Until it does, the server that answers on the port is another
+    # install's, and neither storing nor sweeping may take it for this one's.
+    runtime = _runtime.TemporalServerRuntime(SimpleNamespace(temporal_graceful_shutdown_seconds=1))
+    monkeypatch.setattr(_runtime, "get_temporal_server_runtime", lambda: runtime)
+    assert not _runtime.runs_own_server()  # no child of this process
+
+    runtime._proc = SimpleNamespace(returncode=None)
+    runtime._started_at = datetime.now(timezone.utc)
+    assert runtime.is_running() and not _runtime.runs_own_server()  # spawned a moment ago
+
+    runtime._started_at -= timedelta(seconds=_runtime._SETTLED_AFTER_SECONDS)
+    assert _runtime.runs_own_server()
+
+    runtime._proc.returncode = 1
+    assert not _runtime.runs_own_server()  # it exited
+
+
 async def test_a_client_without_the_converter_cannot_read_a_stored_payload(tmp_path):
     # Why every client that decodes payloads connects with this converter.
     stored, _ = await _stored(tmp_path, "unreadable")
@@ -345,6 +365,16 @@ async def test_a_file_stored_again_while_the_sweep_reads_is_kept(tmp_path):
     assert restored_file.exists()
 
 
+async def test_a_sweep_whose_server_changed_while_it_read_deletes_nothing(tmp_path, own_server):
+    # The child died while the sweep was reading, so what the rest of the
+    # reading returned may be another install's server on the same port.
+    _, unnamed_file = await _stored(tmp_path, "unnamed")
+
+    assert await sweep_payload_store(_client(on_list=lambda: own_server.update(own=False)), _folder(tmp_path)) == 0
+
+    assert unnamed_file.exists()
+
+
 # ---- the watchdog that runs it ----------------------------------------------
 
 
@@ -365,18 +395,24 @@ async def test_the_watchdog_runs_one_sweep_at_a_time_and_stops_it_at_shutdown(mo
             raise
 
     wrapper = SimpleNamespace(check_health=AsyncMock(return_value=True))
-    own = {"child": False}
+    own = {"spawned": False, "child": False}
     monkeypatch.setattr(lifecycle, "_PAYLOAD_SWEEP_SECONDS", 0.0)  # due at every probe
     monkeypatch.setattr(lifecycle, "_sweep_payloads", sweep)
     monkeypatch.setattr(lifecycle, "_check_stuck_runs", AsyncMock())
-    monkeypatch.setattr("services.temporal._runtime.get_temporal_server_runtime",
-                        lambda: SimpleNamespace(ensure_started=AsyncMock(), is_running=lambda: own["child"]))
+    monkeypatch.setattr("services.temporal._runtime.get_temporal_server_runtime", lambda: SimpleNamespace(
+        ensure_started=AsyncMock(), is_running=lambda: own["spawned"], settled=lambda: own["child"]))
     watchdog = asyncio.create_task(lifecycle._watch_dev_server(wrapper, SimpleNamespace(temporal_health_monitor_interval_seconds=0)))
 
     # The port is served by a server this process did not start (another
     # install's, on the same machine). Its histories are not ours: no sweep.
     await _ticks()
     assert wrapper.check_health.await_count > 3 and started == []
+
+    # Nor while a child of this process has only just been spawned: with the
+    # port taken it exits in a moment, and until then the other server answers.
+    own["spawned"] = True
+    await _ticks()
+    assert started == []
 
     own["child"] = True
     await _ticks()

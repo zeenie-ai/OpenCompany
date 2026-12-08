@@ -19,6 +19,7 @@ import asyncio
 import json
 import os
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -31,6 +32,11 @@ logger = get_logger(__name__)
 # How long each TCP-readiness probe waits per attempt. Sub-second so a
 # stalled subprocess fails health fast.
 _PROBE_TIMEOUT_SECONDS = 1.0
+
+# ``temporal server start-dev`` checks its ports first and exits when one is
+# taken: about 0.2 s after its spawn, measured on 2026-12-08. A child that has
+# stayed up this long is therefore the server that answers on the port.
+_SETTLED_AFTER_SECONDS = 30.0
 
 
 async def _probe_tcp_port(port: int, host: str = "127.0.0.1") -> bool:
@@ -230,6 +236,20 @@ class TemporalServerRuntime(BaseProcessSupervisor):
         # OpenCompany uses for every other supervised TCP service.
         return await _probe_tcp_port(self.settings.temporal_frontend_grpc_port)
 
+    def settled(self) -> bool:
+        """True once the child has stayed up longer than a failed start lives.
+
+        A child spawned while another server holds the port (after a probe
+        that timed out, or a start by hand) is alive for a moment before it
+        exits. ``is_running`` cannot tell it from the server on the port.
+        """
+        started = self._started_at
+        return (
+            self.is_running()
+            and started is not None
+            and (datetime.now(timezone.utc) - started).total_seconds() >= _SETTLED_AFTER_SECONDS
+        )
+
     async def ensure_started(self) -> None:
         """Start the dev server unless the gRPC port is already served.
 
@@ -262,14 +282,17 @@ def get_temporal_server_runtime(
 
 
 def runs_own_server() -> bool:
-    """True while the Temporal dev server is this process's own child.
+    """True while the Temporal dev server on the port is this process's own child.
 
     ``ensure_started`` leaves a port that is already served alone, so a
     second install on one machine ends up connected to the first one's
     server. What an install keeps beside its own database (the stored
-    payloads) belongs only to the server this process started on it.
+    payloads) belongs only to the server this process started on it. The
+    child counts once it has stayed up (``settled``): one that found the port
+    taken must not pass, in the moment before it exits, for the server that
+    answers there.
     """
-    return get_temporal_server_runtime().is_running()
+    return get_temporal_server_runtime().settled()
 
 
 __all__ = [

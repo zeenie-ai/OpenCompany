@@ -19,8 +19,8 @@ Temporal runtime story for the process:
 6. A resident dev-server watchdog: a child that dies or wedges while
    the backend stays up is respawned, because deployed workflows must
    keep executing for months without operator attention. The same
-   watchdog deletes the stored payloads that no history names any more
-   (:mod:`services.temporal.payload_store`).
+   watchdog deletes the stored payloads that no history or Schedule
+   names any more (:mod:`services.temporal.payload_store`).
 
 Remote/production clusters are never spawned at, never restarted, and
 never swept beyond the config-gated sweep — only loopback addresses
@@ -54,8 +54,8 @@ _STUCK_RUNS_QUERY = 'ExecutionStatus="Running" AND TemporalReportedProblems IS N
 
 # How often the watchdog deletes the stored payloads that no history or
 # Schedule names any more (services/temporal/payload_store.py). The first
-# sweep runs with the first healthy probe, so an install that never stays up
-# this long is swept too.
+# sweep runs with the first healthy probe of a server that has stayed up, so
+# an install that never stays up this long is swept too.
 _PAYLOAD_SWEEP_SECONDS = 6 * 3600.0
 
 # No-op default so ``startup_log`` is always callable.
@@ -280,7 +280,7 @@ async def _watch_dev_server(wrapper: Any, settings: Settings) -> None:
     here — previously nothing probed it again after startup and every
     deployment froze until an operator intervened.
     """
-    from services.temporal._runtime import get_temporal_server_runtime
+    from services.temporal._runtime import get_temporal_server_runtime, runs_own_server
 
     runtime = get_temporal_server_runtime()
     interval = settings.temporal_health_monitor_interval_seconds
@@ -305,9 +305,11 @@ async def _watch_dev_server(wrapper: Any, settings: Settings) -> None:
                     # when the next one is due is left to finish. Only against
                     # the server this process started: another install's
                     # server on this port holds none of our histories, and a
-                    # sweep against it would delete every payload of ours.
+                    # sweep against it would delete every payload of ours. A
+                    # child this probe has just spawned does not count yet:
+                    # it may be about to find that port taken.
                     if (
-                        runtime.is_running()
+                        runs_own_server()
                         and time.monotonic() - last_payload_sweep >= _PAYLOAD_SWEEP_SECONDS
                         and (payload_sweep is None or payload_sweep.done())
                     ):

@@ -10,10 +10,12 @@ OpenCompany runs on: files in the folder beside the Temporal database
 of its bytes.
 
 Only a backend whose Temporal server is its own child stores: the server it
-started on this install's database. That process is then the one writer and
-the one sweeper of the folder. An install that points at an external server
-keeps every payload inline, because its workers share no folder, and so does
-a second install that found the port already served by another one's server.
+started on this install's database, once that child has stayed up
+(:func:`services.temporal._runtime.runs_own_server`). That process is then the
+one writer and the one sweeper of the folder. An install that points at an
+external server keeps every payload inline, because its workers share no
+folder, and so does a second install that found the port already served by
+another one's server.
 
 Nothing in Temporal deletes a stored payload, so :func:`sweep_payload_store`
 does: a file is kept while a history or a Schedule the server still has names
@@ -176,7 +178,9 @@ async def sweep_payload_store(client: Client, folder: Path) -> int:
     A file is kept while a history or a Schedule the server still has names
     it, and for a day after it was last stored. Reading everything the server
     has can fail halfway, and a sweep that could not read all of it deletes
-    nothing.
+    nothing. Nor does one whose server is no longer this process's own child
+    when the reading is done: what it read may have come from another server
+    on the same port.
     """
     before = time.time() - _KEEP_SECONDS
     old = await asyncio.to_thread(_stored_before, folder, before)
@@ -186,6 +190,9 @@ async def sweep_payload_store(client: Client, folder: Path) -> int:
         named = await _named(client, {path.name for path in old})
     except Exception as exc:  # noqa: BLE001 — a partial read must delete nothing
         logger.warning("Stored Temporal payloads were not swept: reading what still names them failed", error=str(exc))
+        return 0
+    if not runs_own_server():
+        logger.warning("Stored Temporal payloads were not swept: the Temporal server changed while it was read")
         return 0
     deleted = await asyncio.to_thread(_delete, [path for path in old if path.name not in named], before)
     if deleted:
