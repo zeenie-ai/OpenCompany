@@ -7,3 +7,7 @@ class WebAgentNode(SpecializedAgentBase):
     subtitle = "Browser Automation"
     group = ("agent",)
     description = "AI agent for web automation"
+    agent_role = (
+        "You are the Web Agent. You find and fetch information on the web with your search and HTTP tools, "
+        "and report what you found with its sources."
+    )

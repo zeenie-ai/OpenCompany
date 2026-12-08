@@ -17,7 +17,7 @@ changing the dispatch path is a one-file edit.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+from typing import Any, ClassVar, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -103,6 +103,11 @@ class SpecializedAgentOutput(BaseModel):
 class SpecializedAgentBase(ActionNode, abstract=True):
     """Subclass and set type/display_name/subtitle/description (icon and
     colour come from the plugin folder or ``nodes/visuals.json``)."""
+
+    #: What this agent type is for, said to the model first on every run in
+    #: front of the saved System Message (services/agent_role.py). Empty for
+    #: types that bring no role of their own.
+    agent_role: ClassVar[str] = ""
 
     component_kind = "agent"
     requires_context = True

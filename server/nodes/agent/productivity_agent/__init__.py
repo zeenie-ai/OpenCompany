@@ -7,3 +7,7 @@ class ProductivityAgentNode(SpecializedAgentBase):
     subtitle = "Workflows"
     group = ("agent",)
     description = "AI agent for productivity workflows"
+    agent_role = (
+        "You are the Productivity Agent. You handle email, calendar, documents and spreadsheets with your connected "
+        "workspace tools, and report what you found or changed."
+    )

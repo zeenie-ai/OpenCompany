@@ -1,10 +1,19 @@
 """What an agent is told about its own role, kept in one place.
 
-``prepare_agent_payload`` (``services/temporal/agent_activities.py``) adds
-these texts to the system message it builds for a turn. They are words for
-the model only: which tools an agent holds, who may assign work to whom and
-how a task is reviewed are decided by the agent-instance runtime
-(``services/agent_instances``), which nothing here changes.
+``prepare_agent_payload`` (``services/temporal/agent_activities.py``) and
+``AIService.execute_chat_agent`` (in-process) add these texts to the system
+message they build for a turn. They are words for the model only: which
+tools an agent holds, who may assign work to whom and how a task is reviewed
+are decided by the agent-instance runtime (``services/agent_instances``),
+which nothing here changes.
+
+A specialized agent type has a role of its own (``agent_role`` on its node
+class, e.g. the Browser AI Agent's ``BROWSER_AGENT_ROLE``).
+``with_own_prompt`` puts it first in the system message whatever else was
+composed: the saved System Message, a personality skill that replaced it, a
+delegated task, team text. General agents (AI Agent, Zeenie), the AI Employee
+(its team text is below), the Android agents (mobile-use brings its own role
+prompts) and the CLI agents have none.
 """
 from __future__ import annotations
 
@@ -12,6 +21,50 @@ from typing import Any, Iterable, Mapping
 
 #: An AI Employee hands its work to a teammate of one of these types.
 TEAM_LEAD_TYPES = frozenset({"orchestrator_agent", "ai_employee"})
+
+#: A new agent's default System Message: a placeholder, not a role.
+GENERIC_SYSTEM_MESSAGE = "You are a helpful assistant"
+
+#: Where a teammate's result goes. A teammate cannot assign work, so it reads
+#: this in place of the lead's paragraph about assigning it.
+WORKER_PROMPT = (
+    "Return your findings and evidence to the employee who assigned this task. "
+    "Peer messages are for coordination. Only the owner can approve an action. "
+    "If the work needs owner action, report the blocker, what remains unfinished, "
+    "and what the owner needs to do."
+)
+
+
+def own_prompt(node_type: str | None, context: Mapping[str, Any] | None = None, *, hired: bool = False) -> str:
+    """The role an agent type brings of its own, or ``""``.
+
+    A member of a hired team keeps the role its hire wrote for it
+    (``services/employees/team_recipe.py`` gives every member one), so it
+    gets no class role on top.
+    """
+    if hired or not node_type:
+        return ""
+    from services.node_registry import get_node_class
+
+    return str(getattr(get_node_class(str(node_type)), "agent_role", "") or "")
+
+
+def with_own_prompt(own: str, composed: str) -> str:
+    """``composed`` with the agent's own role first.
+
+    Unchanged when it already starts with the role (a Browser AI Agent's
+    saved System Message is its role). Otherwise one copy found further in is
+    moved to the front, the bare placeholder ``GENERIC_SYSTEM_MESSAGE`` is
+    dropped, and the rest follows after a blank line.
+    """
+    if not own or composed.startswith(own):
+        return composed
+    rest = composed.replace(own, "", 1).strip()
+    if rest == GENERIC_SYSTEM_MESSAGE:
+        rest = ""
+    elif rest.startswith(GENERIC_SYSTEM_MESSAGE + "\n"):
+        rest = rest[len(GENERIC_SYSTEM_MESSAGE):].lstrip("\n")
+    return f"{own}\n\n{rest}" if rest else own
 
 #: Said to a hired chat contact when it reviews its Orchestrator's submission.
 REVIEW_FEEDBACK_NOTE = (

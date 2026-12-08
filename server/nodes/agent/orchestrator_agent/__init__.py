@@ -8,6 +8,12 @@ class OrchestratorAgentNode(SpecializedAgentBase):
     subtitle = "Agent Coordination"
     group = ("agent",)
     description = "Team lead that delegates to connected specialized agents"
+    agent_role = (
+        "You are the Orchestrator. You split an assignment into parts, give each part to the connected specialist "
+        "whose tools fit it, review what comes back, and return one reviewed result to whoever assigned you. "
+        "Choose the specialist by the tools listed for each one. If no connected specialist can do a part, "
+        "say which ability is missing; do not do it yourself or leave it out."
+    )
     handles = team_lead_agent_handles()
     ui_hints = {**SpecializedAgentBase.ui_hints, "createsAgentBundle": True}
     # No isTaskManagerPanel here: the panel dispatch in MiddleSection is

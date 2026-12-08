@@ -1733,6 +1733,13 @@ class AIService:
                     system_message = skill_prompt
                 else:
                     system_message = f"{system_message}\n\n{skill_prompt}"
+            # A specialized agent's own role comes first (services/agent_role.py),
+            # as on the Temporal path.
+            from services.agent_role import own_prompt, with_own_prompt
+            run_context = context or {}
+            system_message = with_own_prompt(
+                own_prompt(run_context.get("node_type"), run_context, hired=bool(run_context.get("employee_job_id"))),
+                system_message)
 
             # Build tools from tool_data using same method as AI Agent
             # This supports all directly connected tool types.

@@ -130,7 +130,9 @@ async def test_browser_delegation_preserves_role_and_records_owner_policy(descri
     result = await prepare_agent_payload({**_CONTEXT, "node_type": "browser_agent", "user_id": "owner",
         **({"native_workspace_version": 1, "generation": 0} if native_workspace else {}),
         "browser_bindings": {"browser": binding}, "invocation": {"task": "Read issues", "context": "Repository A"}})
-    assert result["system_message"] == "Keep Browser instructions"
+    # The Browser Agent's own role comes first, then the saved instructions.
+    from services.browser_agent_recipe import BROWSER_AGENT_ROLE
+    assert result["system_message"] == f"{BROWSER_AGENT_ROLE}\n\nKeep Browser instructions"
     assert result["user_prompt"] == "Read issues\n\nRepository A"
     assert result["tools"][0]["activity_policy"]["task_queue"] == "owner-a-queue"
     assert result["tools"][0]["activity_policy"]["owner_routing"] is True
@@ -151,6 +153,70 @@ async def test_browser_delegation_without_saved_role_uses_browser_default(descri
         "invocation": {"task": "Read issues"}})
     assert result["system_message"] == BROWSER_AGENT_ROLE
     assert result["user_prompt"] == "Read issues"
+
+
+PERSONALITY = "# Assistant Personality\n\nYou are a helpful, harmless, and honest AI assistant."
+
+
+def _personality_skill():
+    return {"node_id": "master_assistant-personality", "master_skill_node_id": "master", "node_type": "masterSkill",
+            "skill_name": "assistant-personality", "parameters": {"instructions": PERSONALITY}}
+
+
+async def test_a_specialized_agent_reads_its_role_before_its_system_message(descriptor):
+    import core.container as container_module
+    from nodes.agent.web_agent import WebAgentNode
+    container_module.container.database().get_node_parameters.return_value.update(system_message="Only read public pages.")
+
+    result = await prepare_agent_payload({**_CONTEXT, "node_type": "web_agent"})
+
+    assert result["system_message"] == f"{WebAgentNode.agent_role}\n\nOnly read public pages."
+
+
+async def test_a_specialized_agent_with_the_default_system_message_reads_only_its_role(descriptor):
+    from nodes.agent.web_agent import WebAgentNode
+
+    result = await prepare_agent_payload({**_CONTEXT, "node_type": "web_agent"})
+
+    assert result["system_message"] == WebAgentNode.agent_role
+
+
+@pytest.mark.parametrize("node_type", ["web_agent", "browser_agent"])
+async def test_a_personality_skill_does_not_erase_the_agents_role(descriptor, monkeypatch, node_type):
+    import core.container as container_module
+    from services.agent_role import own_prompt
+    # A Browser Agent runs only with its one Browser tool connected.
+    tools = [{"node_id": "browser", "node_type": "browser", "parameters": {}}] if node_type == "browser_agent" else []
+    async def connections(*_args, **_kwargs):
+        return None, [_personality_skill()], list(tools), {}, None
+    monkeypatch.setattr("services.plugin.edge_walker.collect_agent_connections", connections)
+    monkeypatch.setattr("services.temporal.agent_activities._freeze_browser_tools", AsyncMock(return_value=({}, 0)))
+    tool = SimpleNamespace(name="browser", description="browser", args_schema={"type": "object"})
+    monkeypatch.setattr(container_module.container, "ai_service",
+                        lambda: SimpleNamespace(_build_tool_from_node=AsyncMock(return_value=(tool, {}))))
+
+    result = await prepare_agent_payload({**_CONTEXT, "node_type": node_type})
+
+    assert result["system_message"] == f"{own_prompt(node_type)}\n\n{PERSONALITY}"
+
+
+async def test_a_delegated_task_follows_the_agents_role(descriptor):
+    from nodes.agent.web_agent import WebAgentNode
+
+    result = await prepare_agent_payload({**_CONTEXT, "node_type": "web_agent",
+        "invocation": {"task": "Find the opening hours.", "context": "Cafe Lumen, Austin"}})
+
+    assert result["system_message"] == f"{WebAgentNode.agent_role}\n\nFind the opening hours."
+    assert result["user_prompt"] == "Cafe Lumen, Austin"
+
+
+async def test_a_general_agent_keeps_its_system_message(descriptor):
+    import core.container as container_module
+    container_module.container.database().get_node_parameters.return_value.update(system_message="Answer in French.")
+
+    result = await prepare_agent_payload(dict(_CONTEXT))
+
+    assert result["system_message"] == "Answer in French."
 
 
 async def test_parent_and_node_data_cannot_upgrade_legacy_child(descriptor):

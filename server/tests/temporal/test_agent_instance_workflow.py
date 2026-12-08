@@ -226,6 +226,11 @@ async def test_real_store_prepare_manifest_spawn_completion_and_review(monkeypat
     assert prepared["conversation"] == []
     assert prepared["memory_node_id"] == ""
     assert "Configured role" in prepared["system_message"]
+    from services.agent_instances.tools import orchestration_prompt
+    from services.agent_role import WORKER_PROMPT
+    # The lead, which can assign work, reads how to; its teammates do not.
+    assert orchestration_prompt() in prepared["system_message"]
+    assert WORKER_PROMPT not in prepared["system_message"]
     assert prepared["employee_runtime_delivery"] is False
 
     result = await execute_instance_tool({"agent_tool_config": spawn, "tool_args": {"instructions": "Find cited facts"},
@@ -245,6 +250,10 @@ async def test_real_store_prepare_manifest_spawn_completion_and_review(monkeypat
     worker_prepared = await prepare_agent_payload(worker_context)
     assert worker_prepared["conversation"] == []
     assert any(item.get("agent_operation") == "send_message" for item in worker_prepared["tools"])
+    # A teammate holds no spawn tool and reads where its result goes instead.
+    assert not any(item.get("agent_operation") == "spawn" for item in worker_prepared["tools"])
+    assert worker_prepared["system_message"].endswith(f"\n\n{WORKER_PROMPT}")
+    assert orchestration_prompt() not in worker_prepared["system_message"]
     await store.checkpoint(child_id, worker["run_id"], messages=[*worker["messages"],
         {"role": "assistant", "content": "Facts with sources"}], expected_revision=0,
         delivery_ids=worker["deliveries"], request_id="worker-response")

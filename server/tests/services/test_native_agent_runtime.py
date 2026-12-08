@@ -769,6 +769,35 @@ async def test_ai_service_agent_entrypoints_use_native_unifier(method_name):
 
 
 @pytest.mark.asyncio
+async def test_in_process_specialized_role_precedes_a_personality():
+    # Specialized agents run in-process through execute_chat_agent when
+    # Temporal is off; their own role comes first there too.
+    import nodes  # noqa: F401  registers the plugin classes
+    from services.ai import AIService
+    from services.browser_agent_recipe import BROWSER_AGENT_ROLE
+
+    personality = "# Assistant Personality\n\nYou are a helpful, harmless, and honest AI assistant."
+    unifier = _FakeUnifier([LLMResponse(content="done", usage=Usage(input_tokens=3, output_tokens=2))])
+    database = _Database()
+    service = AIService(auth_service=_Auth(), database=database, cache=None, settings=object(), chat_unifier=unifier)
+
+    result = await service.execute_chat_agent(
+        node_id="browser-1",
+        parameters={"provider": "openai", "model": "gpt-4o-mini", "api_key": "secret", "prompt": "read the page",
+                    "system_message": "Only read public pages."},
+        skill_data=[{"node_id": "m_assistant-personality", "node_type": "masterSkill",
+                     "skill_name": "assistant-personality", "parameters": {"instructions": personality}}],
+        context={"node_type": "browser_agent"},
+        database=database,
+    )
+
+    assert result["success"] is True, result
+    system = unifier.calls[0]["messages"][0]
+    assert system.role == "system"
+    assert system.content == f"{BROWSER_AGENT_ROLE}\n\n{personality}"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("method_name", ["execute_agent", "execute_chat_agent"])
 async def test_in_process_agents_send_their_own_effort(method_name):
     from services.ai import AIService

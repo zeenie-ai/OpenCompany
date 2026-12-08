@@ -19,6 +19,7 @@ class BrowserAgentNode(SpecializedAgentBase):
     display_name = "Browser AI Agent"
     subtitle = "Browser tasks"
     description = "Complete browser tasks with saved policies, secure login and human takeover."
+    agent_role = BROWSER_AGENT_ROLE
     group = ("agent",)
     workspace_task = True
     ui_hints = {**SpecializedAgentBase.ui_hints, "createsBrowserAgent": True}

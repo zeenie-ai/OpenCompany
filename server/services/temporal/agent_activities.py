@@ -1990,14 +1990,18 @@ async def prepare_agent_payload(context: Dict[str, Any]) -> Dict[str, Any]:
             system_message += (" Return the reviewed evidence to your assigning employee. If a task was cancelled "
                                "because it needs owner action, identify the unfinished work and the blocker in your report.")
     elif hierarchical and context.get("agent_instance_id"):
-        system_message += ("\nReturn your findings and evidence to the employee who assigned this task. "
-                           "Peer messages are for coordination. Only the owner can approve an action. "
-                           "If the work needs owner action, report the blocker, what remains unfinished, "
-                           "and what the owner needs to do.")
+        from services.agent_role import WORKER_PROMPT
+        system_message += "\n" + WORKER_PROMPT
+    elif context.get("agent_instance_id") and role != "lead":
+        # A teammate cannot assign work (its Task Manager binds peer
+        # operations only), so it reads where its result goes rather than the
+        # lead's paragraph about assigning work.
+        from services.agent_role import WORKER_PROMPT
+        system_message = f"{system_message}\n\n{WORKER_PROMPT}"
     elif context.get("agent_instance_id"):
         from services.agent_instances.tools import orchestration_prompt
         system_message = f"{system_message}\n\n{orchestration_prompt()}"
-        if node_type == "ai_employee" and role == "lead" and not employee_plan:
+        if node_type == "ai_employee" and not employee_plan:
             # An AI Employee built in the editor hands every request to the
             # team lead wired beneath it (services/agent_role.py).
             from services.agent_role import TEAM_LEAD_TYPES, employee_handoff_prompt
@@ -2034,6 +2038,13 @@ async def prepare_agent_payload(context: Dict[str, Any]) -> Dict[str, Any]:
             f"{TEAMMATE_ROSTER_NOTE}\n"
             f"Connected teammates (assignee_node_id: label/type):\n{delegates}"
         )
+
+    # A specialized agent's own role comes first, whatever was composed above:
+    # a personality skill that replaced the System Message, a delegated task,
+    # team text (services/agent_role.py). A hired member keeps the role its
+    # hire wrote.
+    from services.agent_role import own_prompt, with_own_prompt
+    system_message = with_own_prompt(own_prompt(node_type, context, hired=bool(employee_plan)), system_message)
 
     # ---- Compaction threshold ------------------------------------------
     # Model-aware threshold (the compaction ratio times the model's context
