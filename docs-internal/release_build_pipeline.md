@@ -16,20 +16,22 @@ User scope (confirmed before this work): stay on the registry-tarball distributi
 ## Package manager (bun)
 
 Coding Agent adds a private `server/pi` package, pinned to the full Pi SDK
-1.1.0 with its own frozen lockfile. `company build` installs and builds it
+with its own frozen lockfile. `company build` installs and builds it
 after the JavaScript sidecar, the same way: `Bun.build --target=bun` inlines
 the SDK and its dependencies into one `server/pi/dist/index.js` (about 12 MiB,
-2 MiB gzipped) that needs no `node_modules`. The build also writes the SDK's
-`package.json` and the inlined packages' licenses beside it. Desktop staging
-rebuilds and copies those three files; Docker builds them before removing Pi
-source and build dependencies. Until 2026-11-10 the host shipped as a 112 MB
+2 MiB gzipped) that needs no `node_modules`, and into a second bundle about as
+large, `tool-host.js`, for the Pi tool nodes. The build also writes the
+SDK's `package.json` and the inlined packages' licenses beside them. Desktop
+staging rebuilds and copies those four files; Docker builds them before
+removing Pi source and build dependencies.
+Until 2026-11-10 the host shipped as a 112 MB
 archive of the whole production tree (20 platforms' esbuild binaries among
 its 15,000 files), which made up 94% of the published package and was
 unpacked into the data folder on first use. See
 [Pi Coding Agent](pi_coding_agent.md).
 
-The dev workspace runs on **bun** (migrated from pnpm@9.15.0, 2026-08; pinned
-via `"packageManager": "bun@1.4.0"` — CI's `oven-sh/setup-bun` reads that pin).
+The dev workspace runs on **bun** (migrated from pnpm in 2026-08; pinned by
+the root `packageManager` field, which CI's `oven-sh/setup-bun` reads).
 Facts that are load-bearing, each verified during the migration:
 
 - **Scope**: bun installs the workspace, runs scripts, and is **the only
@@ -38,7 +40,7 @@ Facts that are load-bearing, each verified during the migration:
   (`bun dist/index.js`), the plugin CLIs in the shared `<DATA_DIR>/packages/`
   tree (`server/core/js_runtime.py`, `bun add --cwd`), the sidecar's
   user-package endpoints (`bun add`), and `bun publish --access public` in
-  release.yml. `engines` is `{"bun": ">=1.4.0"}`; end users install with
+  release.yml. `engines` names a bun floor and no Node; end users install with
   `bun add -g @zeenie-ai/opencompany`; the desktop app bundles bun. Node is
   dev/CI-only: when present, bun runs vite / vitest / eslint on it via their
   node shebangs (never pass `--bun` — vitest and eslint have open bun-runtime
@@ -83,7 +85,7 @@ named `tsgo` — stopped publishing the day before and must not come back.
 
 **The gate lives at the repo root, and that placement is forced, not stylistic:**
 
-- `client` already depends on `typescript@^5.9.3`, which typescript-eslint needs
+- `client` already depends on TypeScript 5, which typescript-eslint needs
   (it loads the TS API at module scope and its peer range excludes 6.x/7.x). A
   single manifest cannot declare `typescript` twice.
 - `typescript@7` and `typescript@5` **both** ship a `tsc` bin. Co-locating them
@@ -94,12 +96,13 @@ named `tsgo` — stopped publishing the day before and must not come back.
   `typescript-eslint`. The client keeps its separate TypeScript 5 lint tooling;
   root `typecheck` deliberately resolves the root compiler.
 
-- root `package.json` → `devDependencies: { "typescript": "7.0.2" }`, **exact —
-  no caret**, so the compiler that gates CI never moves on an unrelated install;
+- root `package.json` → `devDependencies.typescript` set to one TypeScript 7
+  release, **exact — no caret**, so the compiler that gates CI never moves on
+  an unrelated install;
   plus `"typecheck": "tsc --noEmit -p client/tsconfig.json"`
 - `client/package.json` → `"typecheck": "bun --cwd=.. run typecheck"` (delegates up,
   so the CI command and its guard test stay byte-identical)
-  - `"typecheck:tsc": "tsc --noEmit"` — resolves client's own 5.9.3. A **second
+  - `"typecheck:tsc": "tsc --noEmit"` — resolves the client's own TypeScript 5. A **second
     opinion for triaging a red gate**, NOT an equivalent check and NOT a revert
     path: the two compilers check different programs under different default
     rules. Nothing in CI runs it, so verify it independently before trusting it.
@@ -133,8 +136,8 @@ Keep `sourcemap: analyze` (already correct), keep React Compiler config.
   - `"build": "bun build src/index.ts --target=bun --outfile=dist/index.js"` — `--target=bun` inlines `express` into one self-contained file (locked flag-by-flag by `test_sidecar_build_script_carries_required_bun_build_flag`, which also asserts no `esbuild` / `--packages=external`)
   - `"start": "bun dist/index.js"` (was `tsx src/index.ts`, then `node dist/index.js`; `test_sidecar_start_runs_compiled_bundle_on_bun`)
   - `"dev": "bun --watch src/index.ts"` (`test_sidecar_dev_uses_bun_watch`)
-  - `"engines": {"bun": ">=1.4.0"}` — no Node floor (`test_sidecar_engines_declare_bun_not_node`)
-- At runtime `nodes/code/_runtime.py` spawns `[bun, dist/index.js]`, resolving bun through `server/core/js_runtime.py` (`OPENCOMPANY_BUN_BIN`, else PATH). Verified on bun 1.4.0 with Node stripped from PATH, including `node:vm` `runInContext` with the timeout.
+  - `engines` names a bun floor only — no Node floor (`test_sidecar_engines_declare_bun_not_node`)
+- At runtime `nodes/code/_runtime.py` spawns `[bun, dist/index.js]`, resolving bun through `server/core/js_runtime.py` (`OPENCOMPANY_BUN_BIN`, else PATH). Verified with Node stripped from PATH, including `node:vm` `runInContext` with the timeout.
 - `server/nodejs/.gitignore` → new file: `dist/`
 
 ### 4. Python bytecode pre-compile

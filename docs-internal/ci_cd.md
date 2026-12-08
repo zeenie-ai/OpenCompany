@@ -49,7 +49,7 @@ The repo currently ships **seven workflows** plus one composite action. Code sca
 | Release | `.github/workflows/release.yml` | `v*.*.*` tag, `workflow_dispatch` | predeploy gate → publish (npm + GitHub Packages) |
 | Desktop CI | `.github/workflows/desktop-ci.yml` | PR touching `desktop/**` or the backend host-contract files; push to main touching `desktop/**` | typecheck + unit + staged-tree invariants + `electron-vite build` + Playwright Electron smoke on ubuntu-22.04 (xvfb) and windows-latest |
 | Desktop release | `.github/workflows/desktop-release.yml` | `v*.*.*` tag, `workflow_dispatch` | `prepare` drafts the GitHub Release from the annotated tag's message (first line = title, rest = notes); a 3-runner matrix (windows-latest x64, macos-15 arm64, ubuntu-22.04 x64) checks the synced version against the tag, builds installers with electron-builder and uploads into that one **draft**; `finalize` undrafts once every leg and the predeploy checks (the same reusable workflow `release.yml` runs) are green. Artifacts-only on dispatch unless `publish` is ticked |
-| Gateway CI | `.github/workflows/gateway-ci.yml` | PR / push to main touching `gateway/**`, `server/config/llm_defaults.json`, `server/config/speech_defaults.json` or the workflow | The LiteLLM gateway ([LLM Gateway](./llm_gateway.md)): `terraform fmt`/`validate` with Terraform 1.14.8, cosign verification of the pinned LiteLLM images, `uv lock --check` and pip-audit for `gateway/uv.lock`, then the contract and pin tests against the local mock stack. Path-filtered, so it is not a required check |
+| Gateway CI | `.github/workflows/gateway-ci.yml` | PR / push to main touching `gateway/**`, `server/config/llm_defaults.json`, `server/config/speech_defaults.json` or the workflow | The LiteLLM gateway ([LLM Gateway](./llm_gateway.md)): `terraform fmt`/`validate` with the Terraform version the workflow pins, cosign verification of the pinned LiteLLM images, `uv lock --check` and pip-audit for `gateway/uv.lock`, then the contract and pin tests against the local mock stack. Path-filtered, so it is not a required check |
 | Runner retry | `.github/workflows/runner-retry.yml` | `workflow_run` (`completed`) of CI, Release, Desktop release, Desktop CI and gateway-ci | When such a run fails and every job that did not pass was cancelled before a runner picked it up, re-runs the failed jobs, up to eight attempts in all. See [Runner retry](#runner-retry) |
 | Setup | `.github/actions/setup/action.yml` | (composite) | bun 1.4 + Node 22 (CI-only: bun runs vite / vitest / eslint on it) + Python 3.12 + uv v8 + editable CLI install |
 
@@ -76,15 +76,17 @@ Desktop builds use no certificates: macOS is signed ad-hoc (`mac.identity: "-"` 
 - uses: ./.github/actions/setup
 - uses: ./.github/actions/setup
   with:
-    node-version: '20'   # override Node only; Python is fixed at 3.12
+    node-version: '20'   # overrides Node only
 ```
 
 | Tool | Version source | Action |
 |------|---------------|--------|
-| bun | `oven-sh/setup-bun` v2.2.0 — reads the root `packageManager` pin (`bun@1.4.0`) | Immutable commit SHA |
-| Node.js | `node-version` input, default `22` — a CI-only convenience: bun runs vite / vitest / eslint on it via their node shebangs (open bun-runtime bugs in vitest and eslint); nothing shipped needs Node | `actions/setup-node` v6.5.0, immutable commit SHA; package cache disabled |
-| Python | hard-coded `3.12` (matches `.python-version`) | `actions/setup-python` v7.0.0, immutable commit SHA |
-| uv | `astral-sh/setup-uv` v8.1.0, cache disabled | Immutable commit SHA |
+| bun | `oven-sh/setup-bun` reads the root `packageManager` pin | `oven-sh/setup-bun`, immutable commit SHA |
+| Node.js | the `node-version` input, whose default the action sets — a CI-only convenience: bun runs vite / vitest / eslint on it via their node shebangs (open bun-runtime bugs in vitest and eslint); nothing shipped needs Node | `actions/setup-node`, immutable commit SHA; package cache disabled |
+| Python | set in the action, the same version as `.python-version` | `actions/setup-python`, immutable commit SHA |
+| uv | `astral-sh/setup-uv`, cache disabled | `astral-sh/setup-uv`, immutable commit SHA |
+
+Each action is pinned by commit SHA, with its release in a comment beside it.
 
 `setup-node`'s `cache:` is intentionally omitted — its post-job cache save fails with a `Path Validation Error` in lanes that didn't run a JS install (CLI / backend test jobs), which would mark the whole job red even when every test passed. No dependency cache is configured for bun either (unchanged from the pnpm era).
 
@@ -145,7 +147,8 @@ of those 10 created between 13:54 and 17:13 UTC.
 
 `runner-retry.yml` starts those re-runs itself. It follows CI, Release,
 Desktop release, Desktop CI and gateway-ci, and its one job runs when a run of
-theirs has failed. The job lists the jobs of the attempt that just ended:
+theirs has failed. The job reads the run and lists the jobs of the attempt
+that just ended:
 
 - **Every job that did not pass was cancelled with no runner and no step.** It
   calls `gh run rerun <run id> --failed`. Those jobs go back in the queue for
@@ -156,6 +159,10 @@ theirs has failed. The job lists the jobs of the attempt that just ended:
 - **Any job failed after it started** (a test failure, a timeout, a runner
   that died). The run is left alone: `--failed` would run that job again too,
   and its failure is for a person to read.
+- **The run is at a later attempt than the one that just ended.** Someone
+  re-ran it in the meantime, or re-ran a Runner retry run for an old attempt.
+  The run is left alone: the re-run call names a run, not an attempt, so it
+  would re-run the failed jobs of the newer attempt, whatever failed there.
 
 A run that someone cancelled concludes `cancelled`, not `failure`, so
 cancelling a run stops its re-runs. On a release tag the rule covers the
@@ -174,15 +181,23 @@ uses no action, and reads the run id and attempt from its environment. A
 follows came from a fork's pull request, so it must not run anything that
 comes from that run.
 
-GitHub's documentation says neither that "re-run failed jobs" includes
-cancelled jobs nor that an attempt started with a workflow's own token starts
-a `workflow_run` workflow again. Both hold, by the run histories of public
-repositories that re-run this way: in `ben-manes/caffeine` run 47731969106
-(2026-12-07) the one job that had not passed was cancelled, and the re-run
-`github-actions[bot]` started with `--failed` ran it; in
-`stalwartlabs/stalwart` run 45708263077 (2026-11-25) attempts 2 and 3 were
-each started by `github-actions[bot]` from that repository's own
-`workflow_run` workflow.
+The job names in its report come from that run too, and a pull request from a
+fork can name its jobs as it likes. The runner acts on a workflow command such
+as `##[error]text` wherever it stands in a line a step prints, and the step
+summary is Markdown. So each name is put on one line, the report is printed
+between GitHub's `::stop-commands::<token>` and `::<token>::` with a random
+token, and the summary holds it as code. The warning annotation, the one
+command the step issues itself, names no job.
+
+GitHub's documentation says neither that "re-run failed jobs" includes a job
+cancelled before it started nor that an attempt started with a workflow's own
+token starts a `workflow_run` workflow again. Both hold, by run histories. In
+this repository's run 47835742562, attempt 2 was a "re-run failed jobs"
+started by hand, and it ran only the macOS job that no runner had picked up in
+attempt 1 (which got none again). In `stalwartlabs/stalwart` run 45708263077
+(2026-11-25) attempts 2 and 3 were each started by `github-actions[bot]` from
+that repository's own `workflow_run` workflow, and in `saltstack/salt` run
+36361008145 (2026-09-28) attempts 2 to 5 were.
 
 Two other answers to the shortage were looked at and not taken:
 
@@ -418,14 +433,15 @@ repository setting described below. Dependencies move by hand with tests:
   `gateway/`; `gateway-ci.yml` runs the same lock check and audit.
 
 The Python gate exports exact pins from `uv.lock` without installing optional
-extras. `pip-audit==2.10.1` queries advisories with `--strict --disable-pip
---no-deps`; it fails on vulnerabilities or packages it cannot audit. The export
-is temporary and must not become a second committed dependency source. To run
-the same gate locally from `server/`:
+extras. `pip-audit`, at the version `predeploy.yml` pins, queries advisories
+with `--strict --disable-pip --no-deps`; it fails on vulnerabilities or
+packages it cannot audit. The export is temporary and must not become a second
+committed dependency source. To run the same gate locally from `server/`, with
+`<version>` the one `predeploy.yml` pins:
 
 ```sh
 uv export --locked --all-extras --no-hashes --no-emit-project --output-file /tmp/opencompany-audit.txt
-uvx --from pip-audit==2.10.1 pip-audit --strict --disable-pip --no-deps -r /tmp/opencompany-audit.txt
+uvx --from pip-audit==<version> pip-audit --strict --disable-pip --no-deps -r /tmp/opencompany-audit.txt
 ```
 
 On Windows, use a file under `$env:TEMP` in both commands. Advisory lookup
@@ -476,61 +492,78 @@ version. `bun run audit:deps` is the check: `predeploy.yml` runs it at the
 root, in `desktop/` and in `server/pi/` (`bun audit` reads the lockfile).
 `server/pi/` is not a root workspace, so the root audit never read its
 lockfile until it got its own step on 2026-11-09; its production tree ships
-inlined in the Pi host bundle. Every audit fails on any advisory but the ones
-below. Each is fixed only in a major version that its consumers cannot take,
-so no override can move it:
+inlined in the Pi host bundle. The root and `server/pi/` scripts are a plain
+`bun audit`: any advisory fails them. The `desktop/` script fails on any
+advisory but the ones below. Each of those is fixed only in a major version
+that Electron Builder's packages cannot take, so no override can move it:
 
-- **minimatch**, in all three scripts:
+- **minimatch**:
   [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249),
   a glob-pattern denial of service (ignored since 2026-11-02), and
   [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4),
   `minimatch.escape()` returning a pattern that matches more or less than its
-  input (since 2026-12-07). They are fixed only in minimatch 11 (11.0.1 and
-  11.0.8), which no consumer accepts yet (eslint, `@eslint/config-array` and
-  typescript-estree pin 10.x; Electron Builder's chain needs 3.x to 10.x).
-  The first needs an attacker-supplied pattern, while every consumer is lint
-  or build tooling matching this repository's own patterns. The second needs
-  a caller of `escape()`, and no consumer in the three trees calls it (the
-  installed sources were searched on 2026-12-07). The Pi SDK
-  (`@earendil-works/pi-coding-agent` 1.1.0) also pins minimatch 10.2.6. It
-  calls only `minimatch()`, on configured patterns (model-scope globs in
-  `dist/core/model-resolver.js`, package filters in
-  `dist/core/package-manager.js`), never on a tool call's arguments.
-- **glob**, in `desktop/` only, since 2026-12-07:
+  input (since 2026-12-07). Both are fixed only in minimatch 11. Electron
+  Builder's `app-builder-lib` and `@electron/universal` require older majors
+  and match the build's own file patterns with them, and minimatch 11 matches
+  some paths differently, so it is not forced on them. The first advisory
+  needs an attacker-supplied pattern; the second needs a caller of `escape()`,
+  and neither package calls it (the installed sources were searched on
+  2026-12-07).
+- **glob**, since 2026-12-07:
   [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g),
   an absolute `ignore` pattern that is skipped when the root or working
-  directory path contains braces. It is fixed only in glob 14.0.6, and
-  `@electron/asar` 3.4.1 and `rimraf` 2.6.3, both under Electron Builder,
-  need glob 7. `@electron/asar` uses it to list the files it packs (its
-  `crawlfs.js`), with patterns that come from the build, not from outside
-  input.
-- **tar**, in `desktop/` only, since 2026-12-07: 20 advisories, whose ids are
-  in the `audit:deps` script of `desktop/package.json`. All are fixed only in
-  tar 8 (8.0.0, one of them in 8.0.2). tar 8 is a new API with no callbacks
-  and no Node.js streams, so `app-builder-lib` 26.x and `node-gyp` (both need
-  `tar@^7.5`) cannot run on it. The override `tar@>=7.0.0 <7.5.24` pins
-  7.5.24, the last 7.x release, which fixes the one advisory that got a 7.x
-  backport (GHSA-ph3c-p786-j4rp). Only Electron Builder's packages depend on
-  tar, so it runs on the build machine and is not in the packaged app:
-  `app-builder-lib` extracts the tool archives Electron Builder downloads
-  (`out/util/electronGet.js`) and writes tar-format targets
-  (`out/targets/archive.js`), and `node-gyp` extracts Node headers when a
-  native module is rebuilt.
+  directory path contains braces. It is fixed only in glob 14, and Electron
+  Builder's `@electron/asar` and `rimraf` require glob 7. `@electron/asar`
+  uses it to list the files it packs, with patterns that come from the build,
+  not from outside input.
+- **tar**, since 2026-12-07: the advisories whose ids are in the `audit:deps`
+  script of `desktop/package.json`. All are fixed only in tar 8, a new API
+  with no callbacks and no Node.js streams, which `app-builder-lib` and
+  `node-gyp` cannot run on. The `tar` override in `desktop/package.json` keeps
+  the last 7.x release, which fixes the one advisory that got a 7.x backport
+  (GHSA-ph3c-p786-j4rp). Only Electron Builder's packages depend on tar, so it
+  runs on the build machine and is not in the packaged app: `app-builder-lib`
+  extracts the tool archives Electron Builder downloads and writes tar-format
+  targets, and `node-gyp` extracts Node headers when a native module is
+  rebuilt.
 
-Drop an `--ignore` from the `audit:deps` scripts once its consumers accept
-the fixed major: minimatch 11.0.8 or later (eslint, typescript-eslint,
-Electron Builder and the Pi SDK), glob 14.0.6 or later (`@electron/asar`),
-tar 8.0.2 or later (`app-builder-lib` and `node-gyp`). The ignores name
-advisories, not packages, so a new advisory against any of the three still
-fails the audit until someone has looked at it.
+Drop an `--ignore` from that script once the packages that hold the old major
+accept the fixed one. `bun why minimatch`, `bun why glob` and `bun why tar` in
+`desktop/` name them; check the newest releases of each, and of what requires
+them in turn (`node-gyp` comes in through `@electron/rebuild`). The ignores
+name advisories, not packages, so a new advisory against any of the three
+still fails the audit until someone has looked at it.
 
-The desktop chain Electron Builder → app-builder-lib → @electron/get 3.1.0
+Before an id is added to that list, check whether a fix can be installed:
+`bun why <package>` names the packages that hold the old version,
+`bun audit fix --dry-run` says which of them blocks the fixed one, and the
+registry says whether a newer release of that package takes it. The other two
+trees had ignored the two minimatch advisories as well, until 2026-12-08,
+although the fix had been installable for weeks:
+
+- **Root.** eslint and typescript-eslint had released versions that take
+  minimatch 11, within the client's ranges; updating them took minimatch 10
+  out of the tree.
+- **`server/pi/`.** The Pi SDK (`@earendil-works/pi-coding-agent`) pins its
+  minimatch exactly, and later SDK releases pin minimatch 11; moving the pin
+  ([Pi Coding Agent](./pi_coding_agent.md#moving-the-sdk-pin)) took minimatch
+  10 out of this tree. The `minimatch` override in `server/pi/package.json`
+  lifts the SDK's pinned release to one that fixes
+  [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w);
+  drop it once the pinned SDK pins a fixed release itself. The SDK matches
+  configured patterns with minimatch (model scopes, package filters), and its
+  find tool matches the tool's pattern with it on Windows, a path the Pi host
+  never takes, because it gives that tool its own glob
+  (`server/pi/src/builtin-tools.ts`).
+
+The desktop chain Electron Builder → app-builder-lib → @electron/get
 → got → cacheable-request uses `http-cache-semantics`. To address
 [GHSA-ch52-4w7c-c8xp](https://github.com/advisories/GHSA-ch52-4w7c-c8xp),
-`desktop/package.json` pins the compatible 4.3.0 release and applies the
+`desktop/package.json` pins a compatible release and applies the
 [security backport](../desktop/patches/http-cache-semantics@4.3.0.patch) through
-Bun's standard `patchedDependencies`. The published 4.3.0 source still reproduces
-the unsafe behavior, so the version floor alone is insufficient. The patch
+Bun's standard `patchedDependencies` (the patch file is named for the release it
+fits). The published release still reproduces the unsafe behavior, so a
+version floor alone is insufficient. The patch
 requires validation before responses barred from reuse can be served through
 `max-stale`, `stale-while-revalidate` or `stale-if-error`. Error fallback must also
 match the URL, host, method and Vary headers. It preserves ordinary stale reuse,
@@ -540,9 +573,9 @@ private caches and the library's explicit public/immutable cookie opt-ins.
 then `bun run test:security`, before its desktop audit. The
 [security canaries](../desktop/tests/unit/http-cache-semantics.test.ts) use the
 actual builder dependency chain, a fixed clock and fake credentials. They cover
-unsafe reuse, serialized policies and compatible caching behavior; they failed
-against unpatched 4.3.0 and pass with the backport. Desktop CI also runs them in
-the full unit suite. All 128 official upstream tests at the published 4.3.0
+unsafe reuse, serialized policies and compatible caching behavior; they fail
+against the unpatched release and pass with the backport. Desktop CI also runs
+them in the full unit suite. The upstream test suite at the published release's
 commit passed before and after patching. A clean audit is paired with behavioral
 checks because advisory version ranges cannot verify a local security patch.
 
@@ -554,12 +587,12 @@ copy at `client/src/styles/shadcn.css`. The existing
 `bun x shadcn@latest add <name>` development command still works with the
 checked-in generated components; it is not part of application execution.
 
-Electron itself uses `@electron/get` 5.1.0, which uses native fetch. Stable
-Electron Builder 26.17.0 (the `v26` tag; `latest` remains 26.15.3) still requires
-3.x. Do not force a 5.x transitive override: its removed GotDownloader API,
+Electron itself uses a newer `@electron/get` major built on native fetch, while
+stable Electron Builder still requires the got-based line. Do not force the
+newer major on it as a transitive override: its removed GotDownloader API,
 changed download options and proxy handling are incompatible with that caller.
-The migration is in Electron Builder 27 prereleases. Keep the compatible
-security backport until a tested stable upgrade fixes or removes this chain. See the
+Keep the compatible security backport until a tested stable Electron Builder
+fixes or removes this chain. See the
 [downloader migration notes](https://github.com/electron/get/releases/tag/v5.0.0).
 
 When an upstream release fixes the behavior, update the version floor and remove
