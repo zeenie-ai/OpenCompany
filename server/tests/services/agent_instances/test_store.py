@@ -672,3 +672,100 @@ async def test_retirement_reconciliation_rotates_past_draining_job(setup):
     second = await AgentInstanceService(db).close_completed_jobs(limit=1)
     assert second[0]["success"] and second_lead["id"] in second[0]["closed"]
     assert (await service.get_instance(scope["agent_instance_id"]))["state"] == "running"
+
+
+async def fire(service, scope, text, key):
+    """One firing of the trigger wired into the lead, as the bootstrap activity asks for it."""
+    return await service.ensure_lead(scope=scope, template={"node_id": "lead", "initial_instructions": text}, request_id=key)
+
+
+async def finish_team(db):
+    """What agent.finalize_team records on the lead's final answer."""
+    async with db.reserved_session() as session:
+        (await session.get(AgentTeam, "team")).status = "completed"
+        await session.commit()
+
+
+async def lead_turn(db, service, lead, key, answer):
+    run = await service.claim_run(lead, request_id=key)
+    await service.checkpoint(lead, run["run_id"], messages=[*run["transcript"], *run["messages"], {"role": "assistant", "content": answer}],
+        expected_revision=run["transcript_revision"], delivery_ids=run["deliveries"], request_id="answer")
+    await finish_team(db)
+    await service.complete_run(lead, run["run_id"], result={"response": answer}, request_id="done")
+    return run
+
+
+async def handoffs(db, lead):
+    async with db.get_session() as session:
+        rows = (await session.execute(select(AgentDelivery).where(AgentDelivery.recipient_id == lead,
+            AgentDelivery.kind == "handoff").order_by(AgentDelivery.sequence))).scalars().all()
+        return [(row.content, row.state) for row in rows]
+
+
+async def test_a_lead_with_no_job_answers_every_firing_of_its_generation(setup):
+    """A chat trigger wired straight into a lead has one lead for the whole
+    Start. Its second message used to find the lead retired by the first."""
+    db, service, scope = setup
+    lead = scope.pop("agent_instance_id")  # the bootstrap's scope names no acting agent
+
+    await fire(service, scope, "First request", "firing-1")
+    await fire(service, scope, "First request", "firing-1")  # a retried attempt of the same firing
+    first = await lead_turn(db, service, lead, "turn-1", "First answer")
+    assert [message["content"] for message in first["messages"]] == ["[handoff]\nFirst request"]
+    assert (await service.get_instance(lead))["halt_reason"] == "job_delivered"
+
+    reopened = await fire(service, scope, "Second request", "firing-2")
+    assert (reopened["id"], reopened["state"], reopened["halt_reason"]) == (lead, "idle", None)
+    async with db.get_session() as session:
+        assert (await session.get(AgentTeam, "team")).status == "active"
+    second = await lead_turn(db, service, lead, "turn-2", "Second answer")
+    assert [message["content"] for message in second["messages"]] == ["[handoff]\nSecond request"]
+    assert [message["content"] for message in second["transcript"]] == ["[handoff]\nFirst request", "First answer"]
+    assert (await service.get_instance(lead))["state"] == "closed"
+    assert await handoffs(db, lead) == [("First request", "consumed"), ("Second request", "consumed")]
+
+
+async def test_a_firing_that_arrives_during_the_final_turn_is_the_next_turn(setup):
+    db, service, scope = setup
+    lead = scope.pop("agent_instance_id")
+    await fire(service, scope, "First request", "firing-1")
+    run = await service.claim_run(lead, request_id="turn-1")
+    await fire(service, scope, "Second request", "firing-2")  # after this turn's last inbox read
+    await service.checkpoint(lead, run["run_id"], messages=[*run["messages"], {"role": "assistant", "content": "First answer"}],
+        expected_revision=0, delivery_ids=run["deliveries"], request_id="answer")
+    await finish_team(db)
+
+    done = await service.complete_run(lead, run["run_id"], result={"response": "First answer"}, request_id="done")
+
+    assert done["instance_wake"] == [lead] and "instance_stop" not in done
+    assert (await service.get_instance(lead))["state"] == "idle"
+    following = await service.claim_run(lead, request_id="turn-2")
+    assert [message["content"] for message in following["messages"]] == ["[handoff]\nSecond request"]
+
+
+@pytest.mark.parametrize("ended", ["reset", "halted"])
+async def test_a_lead_ended_any_other_way_takes_no_new_firing(setup, ended):
+    db, service, scope = setup
+    lead = scope.pop("agent_instance_id")
+    if ended == "reset":
+        await service.reset_generation("wf", 1)
+    else:
+        await service.halt_instance(lead, reason="Three invalid requests", request_id="limit")
+
+    after = await fire(service, scope, "Late request", "late")
+
+    assert after["state"] == ("closed" if ended == "reset" else "halted")
+    assert await handoffs(db, lead) == []
+
+
+async def test_a_job_lead_reads_one_handoff_however_often_it_is_asked_for(setup):
+    db, service, scope = setup
+    lead = scope.pop("agent_instance_id")
+    async with db.reserved_session() as session:
+        session.add(EmployeeJob(id="job", workflow_id="wf", origin_execution_id="exec", lead_node_id="lead",
+                               team_id="team", state="working"))
+        await session.commit()
+
+    await fire(service, scope, "Another event", "firing-2")
+
+    assert await handoffs(db, lead) == []

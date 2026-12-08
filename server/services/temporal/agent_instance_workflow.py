@@ -134,9 +134,26 @@ async def bootstrap_instance(context: dict) -> dict:
                 "initial_instructions": prepared.get("user_prompt") or "Review the current job and coordinate its tasks."}
     if (prepared.get("employee_team_plan") or {}).get("version") == 3:
         template["review_history"] = context.get("employee_review_history") or []
-    instance = await _store().ensure_lead(scope=scope, template=template,
-        request_id=f"lead:{scope['job_id']}:{context['node_id']}")
-    return {"applicable": True, "instance_id": instance["id"], "context": captured}
+    instance = await _store().ensure_lead(scope=scope, template=template, request_id=_firing_key(context))
+    admitted = {"applicable": True, "instance_id": instance["id"], "context": captured}
+    if instance.get("input_delivery_id"):
+        # dispatch_wait follows this firing's own input to its answer.
+        admitted["delivery_id"] = instance["input_delivery_id"]
+    return admitted
+
+
+def _firing_key(context: dict) -> str:
+    """Name the run that asks for its lead.
+
+    A lead with no employee job serves every firing of its generation and
+    queues one input for each (``AgentInstanceService.ensure_lead``). The
+    workflow that schedules this activity is one firing's run of the lead
+    node, so its id is the same on a retried attempt and new for each firing.
+    It keys a row in the instance store, not a Temporal command.
+    """
+    if activity.in_activity():
+        return activity.info().workflow_id
+    return str(context.get("context_execution_id") or context.get("execution_id") or "")
 
 
 async def route_instance_task_event(context: dict) -> dict | None:
@@ -204,20 +221,45 @@ async def route_instance_task_event(context: dict) -> dict | None:
 
 @activity.defn(name="agent.instance.dispatch_wait")
 async def dispatch_wait(payload: dict) -> dict:
+    """Wake the lead and wait for the turn that answers this firing.
+
+    An attempt that runs again, because the worker died while it waited, can
+    find that turn already over: the lead retired, working for a later firing,
+    or its session gone and a new one with nothing to read. The run that read
+    this firing's input then gives the answer.
+    """
     from services.agent_instances.runtime import wake_instance
+    answered = await _firing_outcome(payload)
+    if answered is not None:
+        return answered
     handle = await wake_instance(payload["instance_id"], context=payload.get("context"))
     if handle is None:
-        return {"success": False, "error_type": "agent_turn_halted", "error": "Agent execution is halted.", "instance_managed": True}
+        # Say why: a halted lead and one closed by a Reset need different fixes.
+        instance = await _store().get_instance(payload["instance_id"])
+        reason = instance.get("halt_reason") or instance.get("state")
+        return {"success": False, "error_type": "agent_turn_halted",
+                "error": f"Agent execution is halted ({reason}).", "instance_managed": True}
     waiter = asyncio.create_task(handle.result())
     try:
         while not waiter.done():
             await asyncio.wait({waiter}, timeout=10)
             activity.heartbeat("Waiting for serialized agent instance")
-        return {**(await waiter), "instance_managed": True}
+        result = await waiter
     finally:
         if not waiter.done():
             waiter.cancel()
             await asyncio.gather(waiter, return_exceptions=True)
+    if result.get("status") == "idle":
+        return await _firing_outcome(payload) or {**result, "instance_managed": True}
+    return {**result, "instance_managed": True}
+
+
+async def _firing_outcome(payload: dict) -> dict | None:
+    """The ended run that read this firing's input, as dispatch_wait answers."""
+    if not payload.get("delivery_id"):
+        return None
+    outcome = await _store().input_outcome(payload["delivery_id"])
+    return {**outcome, "instance_managed": True} if outcome else None
 
 
 @activity.defn(name="agent.instance.claim")

@@ -242,6 +242,12 @@ native chain identity and Update payload checks prevent Workflow ID reuse
 from controlling a different execution. Application revisions survive rollover
 because Temporal Update-ID deduplication is scoped to one execution.
 
+Known gap (open, 2026-12-08): a child workflow that its parent starts after
+Resume, from an input the parent built while the generation was paused, keeps
+that paused state, because the Resume walk had already finished and a child
+does not register with the controller. The run then stays paused until a
+second Stop and Resume. See [errors.md](./errors.md) entry 42.
+
 Agents roll over only at clean boundaries with no live delegation handles,
 while running and after pending control handlers finish. Continuation carries
 prepared configuration and tool policies, transcript, thinking, iteration,

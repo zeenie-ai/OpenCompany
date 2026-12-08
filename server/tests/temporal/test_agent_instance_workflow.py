@@ -848,3 +848,83 @@ async def test_a_failed_auto_accept_leaves_the_turn_to_the_reviewer(monkeypatch,
 
     assert result["run_id"] == "r1" and "status" not in result and result["context"]
     claim_activity.woke.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_each_firing_of_a_trigger_wired_into_a_lead_reaches_the_one_lead(monkeypatch, real_database):
+    """The lead of a team with no employee job is found by its generation, so
+    every chat message is the same row. The run that asks names the firing."""
+    import dataclasses
+    from temporalio.testing import ActivityEnvironment
+    from sqlmodel import select
+    from models.agent_instances import AgentDelivery, AgentInstance
+    from models.database import AgentTeam, TeamMember
+    from services.agent_instances.service import AgentInstanceService
+    from services.temporal.agent_instance_workflow import (
+        bootstrap_instance, checkpoint_instance, claim_instance, complete_instance)
+    db = real_database
+    store = AgentInstanceService(db)
+    async with db.reserved_session() as session:
+        session.add(AgentTeam(id="team", workflow_id="wf", team_lead_node_id="lead", execution_id="wf:execution:1"))
+        session.add(TeamMember(team_id="team", agent_node_id="lead", agent_type="ai_employee", role="team_lead"))
+        session.add(TeamMember(team_id="team", agent_node_id="worker", agent_type="aiAgent", role="teammate"))
+        await session.commit()
+    monkeypatch.setattr("core.container.container", SimpleNamespace(database=lambda: db))
+    monkeypatch.setattr("services.agent_instances.runtime.wake_instances", AsyncMock())
+    message = {"text": ""}
+    async def prepared(context):
+        return {"team_id": "team", "user_prompt": message["text"], "parameter_snapshot": {"lead": {"prompt": message["text"]}}}
+    monkeypatch.setattr("services.temporal.agent_activities.prepare_agent_payload", prepared)
+    # Every firing of a generation carries the generation's execution id.
+    context = {"node_id": "lead", "node_type": "ai_employee", "workflow_id": "wf", "generation": 1,
+               "execution_id": "wf:execution:1", "root_execution_id": "wf:execution:1", "user_id": "owner",
+               "nodes": [{"id": "lead", "type": "ai_employee", "data": {}}], "edges": []}
+
+    async def firing(run, text):
+        message["text"] = text
+        env = ActivityEnvironment()
+        env.info = dataclasses.replace(env.info, workflow_id=f"{run}-agent-lead")
+        return await env.run(bootstrap_instance, {**context, "outputs": {"chat": {"message": text}}})
+
+    async def answer(instance_id, key, text):
+        """The lead's turn: read the inbox, answer, and finish with no open task."""
+        turn = await claim_instance({"instance_id": instance_id, "request_id": key})
+        context = turn["context"]
+        await checkpoint_instance({"instance_id": instance_id, "run_id": turn["run_id"], "request_id": "answer",
+            "messages": [*context["agent_initial_transcript"], *context["agent_input_messages"], {"role": "assistant", "content": text}],
+            "expected_revision": context["agent_transcript_revision"], "delivery_ids": context["agent_delivery_ids"]})
+        async with db.reserved_session() as session:  # what agent.finalize_team records
+            (await session.get(AgentTeam, "team")).status = "completed"
+            await session.commit()
+        await complete_instance({"instance_id": instance_id, "run_id": turn["run_id"], "result": {"response": text},
+                                 "request_id": f"complete:{turn['run_id']}"})
+        return context
+
+    first = await firing("chat-r_1", "First message")
+    retried = await firing("chat-r_1", "First message")
+    lead = first["instance_id"]
+    assert first["applicable"] and retried["instance_id"] == lead
+    opening = await answer(lead, "session-1:0", "First answer")
+    assert [item["content"] for item in opening["agent_input_messages"]] == ["[handoff]\nFirst message"]
+    assert (await store.get_instance(lead))["halt_reason"] == "job_delivered"
+
+    second = await firing("chat-r_2", "Second message")
+    assert second["applicable"] and second["instance_id"] == lead
+    # Each firing names its own input, which dispatch_wait follows to its answer.
+    assert first["delivery_id"] == retried["delivery_id"] != second["delivery_id"]
+    assert await store.input_outcome(first["delivery_id"]) == {"success": True, "result": {"response": "First answer"}}
+    assert await store.input_outcome(second["delivery_id"]) is None
+    following = await answer(lead, "session-2:0", "Second answer")
+
+    # The same lead reads the second message with the first exchange behind it,
+    # and works from the inputs of the firing it was last handed.
+    assert [item["content"] for item in following["agent_input_messages"]] == ["[handoff]\nSecond message"]
+    assert [item["content"] for item in following["agent_initial_transcript"]] == ["[handoff]\nFirst message", "First answer"]
+    assert following["outputs"] == {"chat": {"message": "Second message"}}
+    assert following["node_data"] == {"prompt": "Second message"}
+    async with db.get_session() as session:
+        assert len((await session.execute(select(AgentInstance))).scalars().all()) == 1
+        rows = (await session.execute(select(AgentDelivery).order_by(AgentDelivery.sequence))).scalars().all()
+    assert [(row.kind, row.content, row.state) for row in rows] == [
+        ("handoff", "First message", "consumed"), ("handoff", "Second message", "consumed")]
+    assert (await store.get_instance(lead))["state"] == "closed"

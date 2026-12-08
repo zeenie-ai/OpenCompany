@@ -303,20 +303,74 @@ class AgentInstanceService:
         return instance
 
     async def ensure_lead(self, *, scope: dict, template: dict, request_id: str) -> dict:
+        """Return the scope's lead, creating it with its first input.
+
+        A lead with an employee job is made once and reads one handoff. A lead
+        with no employee job (a trigger wired straight into the lead) is the
+        only lead of its generation, so every firing of that trigger reaches
+        this same row: ``request_id`` names the firing, and each firing queues
+        its own input once (``_next_input``).
+        """
         scope = self._scope(scope)
         identity = _id("agent_", scope["team_id"], scope["job_id"], scope["generation"], "lead")
         async with self.database.reserved_session() as session:
-            await self._authorize(session, scope)
+            team = await self._authorize(session, scope)
+            standing = await session.get(EmployeeJob, scope["job_id"]) is None
+            # The firing's own input, which input_outcome follows to its answer.
+            firing = {"input_delivery_id": _id("delivery_", identity, request_id)} if standing else {}
             existing = await session.get(AgentInstance, identity)
             if existing:
-                return existing.model_dump(mode="json")
+                if standing and template.get("initial_instructions"):
+                    await self._next_input(session, scope, team, existing, template, request_id)
+                    await session.commit()
+                return {**existing.model_dump(mode="json"), **firing}
             template = await self._template(session, scope, template, lead=True)
             instance = await self._new_instance(session, scope, template, identity, role="lead")
             if template.get("initial_instructions"):
-                await self._enqueue(session, instance, identity=_id("delivery_", identity, "initial"),
+                # claim_run finds a job's handoff by the name "initial".
+                await self._enqueue(session, instance,
+                    identity=_id("delivery_", identity, request_id if standing else "initial"),
                     sender_id=None, kind="handoff", content=str(template["initial_instructions"]))
             await session.commit()
-            return instance.model_dump(mode="json")
+            return {**instance.model_dump(mode="json"), **firing}
+
+    async def input_outcome(self, delivery_id: str) -> dict | None:
+        """What one queued input led to: the outcome of the run that read it,
+        once that run has ended. None while it is unread or its run is live."""
+        async with self.database.get_session() as session:
+            delivery = await session.get(AgentDelivery, delivery_id)
+            run = await session.get(AgentRun, delivery.run_id) if delivery and delivery.run_id else None
+            if run is None or run.status not in {"completed", "failed", "interrupted"}:
+                return None
+            if run.status == "completed":
+                return {"success": True, "result": deepcopy(run.result)}
+            return {"success": False, "error": run.error or run.status}
+
+    async def _next_input(self, session, scope: dict, team: AgentTeam, lead: AgentInstance,
+                          template: dict, request_id: str) -> None:
+        """Queue one more firing for a lead that has no employee job.
+
+        ``complete_run`` closes such a lead with ``job_delivered`` once its
+        team is completed. A lead closed that way is opened again here, with
+        its team, and keeps its conversation. Nothing changes when this firing
+        has already queued its input (a retried attempt), or when the lead is
+        halted or was closed for any other reason, such as a Reset.
+        """
+        identity = _id("delivery_", lead.id, request_id)
+        if await session.get(AgentDelivery, identity):
+            return
+        if lead.state == "halted" or (lead.state == "closed" and lead.halt_reason != "job_delivered"):
+            return
+        template = await self._template(session, scope, template, lead=True)
+        if lead.state == "closed":
+            lead.state, lead.halt_reason = "idle", None
+        if team.status in {"completed", "failed"}:
+            team.status, team.completed_at = "active", None
+        # The lead now works from this firing's inputs, not the previous one's.
+        lead.config = {**lead.config, "template": deepcopy(template),
+                       "runtime_context": deepcopy(template.get("runtime_context") or lead.config.get("runtime_context") or {})}
+        await self._enqueue(session, lead, identity=identity, sender_id=None, kind="handoff",
+                            content=str(template["initial_instructions"]))
 
     async def get_instance(self, instance_id: str, *, scope: dict | None = None) -> dict:
         async with self.database.get_session() as session:
@@ -2317,7 +2371,17 @@ class AgentInstanceService:
                 job = await session.get(EmployeeJob, instance.job_id)
                 team = await session.get(AgentTeam, instance.team_id)
                 if job is None and team and team.status == "completed":
-                    retire_scope = deepcopy(instance.config.get("scope") or {})
+                    waiting = (await session.execute(select(AgentDelivery.id).where(
+                        AgentDelivery.recipient_id == instance.id, AgentDelivery.kind == "handoff",
+                        AgentDelivery.state == "queued").limit(1))).first()
+                    if waiting:
+                        # Another firing reached this lead after its last
+                        # inbox read. Its input is the lead's next turn, so
+                        # the team is working again and nothing is retired.
+                        team.status, team.completed_at = "active", None
+                        wake.append(instance.id)
+                    else:
+                        retire_scope = deepcopy(instance.config.get("scope") or {})
             if stops:
                 receipt["instance_stop"] = stops
             completed = await self._commit(session, key, fingerprint, {"status": run.status, "instance_wake": wake, **receipt})

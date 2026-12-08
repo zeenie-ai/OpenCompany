@@ -8,7 +8,7 @@ from temporalio.common import SearchAttributeKey, TypedSearchAttributes, Workflo
 from temporalio.service import RPCError, RPCStatusCode
 from temporalio.testing import ActivityEnvironment
 
-from models.agent_instances import AgentDelivery, AgentInstance
+from models.agent_instances import AgentDelivery, AgentInstance, AgentRun
 from services.agent_instances import runtime
 from services.temporal.agent_instance_workflow import dispatch_wait
 
@@ -151,3 +151,94 @@ async def test_dispatch_wait_uses_the_real_wake_path_and_returns_session_result(
     assert result == {"success": True, "response": "done", "instance_managed": True}
     setup.client.start_workflow.assert_awaited_once()
     setup.handle.result.assert_awaited_once()
+
+
+async def test_dispatch_wait_says_why_an_instance_cannot_run(wake_setup):
+    setup = wake_setup
+    async with setup.database.reserved_session() as session:
+        instance = await session.get(AgentInstance, "instance")
+        instance.state, instance.halt_reason = "closed", "generation_reset"
+        await session.commit()
+
+    result = await ActivityEnvironment().run(dispatch_wait, {"instance_id": "instance"})
+
+    assert result == {"success": False, "error_type": "agent_turn_halted",
+                      "error": "Agent execution is halted (generation_reset).", "instance_managed": True}
+    setup.client.start_workflow.assert_not_awaited()
+
+
+async def answered(database, result=None, *, status="completed", error=None, state="idle", halt_reason=None):
+    """The turn that read the queued input has ended, and the instance moved on."""
+    async with database.reserved_session() as session:
+        session.add(AgentRun(id="run", instance_id="instance", request_id="turn", fence=1, status=status,
+                             result=result, error=error))
+        delivery = await session.get(AgentDelivery, "delivery")
+        delivery.state, delivery.run_id = "consumed", "run"
+        instance = await session.get(AgentInstance, "instance")
+        instance.state, instance.halt_reason = state, halt_reason
+        await session.commit()
+
+
+FIRING = {"instance_id": "instance", "delivery_id": "delivery"}
+
+
+async def test_a_retried_wait_answers_for_a_lead_that_finished_and_was_retired(wake_setup):
+    """The worker died while dispatch_wait waited. By its next attempt the lead
+    had answered and been closed; that used to fail the run as halted."""
+    setup = wake_setup
+    await answered(setup.database, {"response": "The work is done."}, state="closed", halt_reason="job_delivered")
+
+    result = await ActivityEnvironment().run(dispatch_wait, FIRING)
+
+    assert result == {"success": True, "result": {"response": "The work is done."}, "instance_managed": True}
+    setup.client.start_workflow.assert_not_awaited()
+
+
+async def test_a_retried_wait_does_not_answer_with_a_later_firings_turn(wake_setup):
+    """The lead was opened again for the next message and is working on it: the
+    retried attempt answers for its own firing and wakes nothing."""
+    setup = wake_setup
+    await answered(setup.database, {"response": "The work is done."}, state="running")
+
+    result = await ActivityEnvironment().run(dispatch_wait, FIRING)
+
+    assert result == {"success": True, "result": {"response": "The work is done."}, "instance_managed": True}
+    setup.client.start_workflow.assert_not_awaited()
+
+
+async def test_a_wait_answers_when_its_session_found_nothing_left_to_read(wake_setup):
+    """Another session read this firing's input before this one started."""
+    setup = wake_setup
+
+    async def read_elsewhere_then_idle():
+        await answered(setup.database, {"response": "The work is done."})
+        return {"success": True, "status": "idle"}
+
+    setup.handle.result = AsyncMock(side_effect=read_elsewhere_then_idle)
+
+    result = await ActivityEnvironment().run(dispatch_wait, FIRING)
+
+    assert result == {"success": True, "result": {"response": "The work is done."}, "instance_managed": True}
+    setup.client.start_workflow.assert_awaited_once()
+
+
+async def test_a_retried_wait_reports_the_failure_of_the_turn_that_read_its_input(wake_setup):
+    setup = wake_setup
+    await answered(setup.database, status="failed", error="The model refused the request.", state="halted",
+                   halt_reason="interrupted")
+
+    result = await ActivityEnvironment().run(dispatch_wait, FIRING)
+
+    assert result == {"success": False, "error": "The model refused the request.", "instance_managed": True}
+
+
+async def test_an_unread_input_of_a_halted_lead_still_says_why(wake_setup):
+    setup = wake_setup
+    async with setup.database.reserved_session() as session:
+        instance = await session.get(AgentInstance, "instance")
+        instance.state, instance.halt_reason = "halted", "interrupted"
+        await session.commit()
+
+    result = await ActivityEnvironment().run(dispatch_wait, FIRING)
+
+    assert result["error"] == "Agent execution is halted (interrupted)." and not result["success"]

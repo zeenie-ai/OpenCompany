@@ -1444,7 +1444,12 @@ New generations capture `agent_lifecycle_version=1` and `agent_protocol_version=
 Connected teammates are templates. Each job owns an isolated lead, and spawning
 creates an independent instance plus its first reviewed task. The runtime owns
 identity, execution, inbox delivery and conversation persistence. Talk retains
-the owner conversation and passes an explicit handoff to the job.
+the owner conversation and passes an explicit handoff to the job. A lead with
+no employee job (a trigger wired straight into the lead, as in the editor's AI
+Employee example) is one instance for its whole generation: every firing queues
+its own handoff to it, and a lead retired when its previous work ended is
+opened again with its transcript (`ensure_lead`; see
+[Agent Teams](./docs-internal/agent_teams.md#identities-and-isolation)).
 
 `agent_instance_conversations` stores plain MessageWire lists per instance,
 including without a Context connection. `AgentInstanceSessionWorkflow` owns

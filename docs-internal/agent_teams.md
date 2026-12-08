@@ -41,6 +41,40 @@ conversation branch. A busy conversation queues delivery. After a clear,
 the result is available on the original assignment. App jobs use their
 captured destination and approval gate. [Managed team workflow](employee_teams.md)
 
+A lead with no employee job is different: a trigger wired straight into an
+`ai_employee` or `orchestrator_agent` that has teammates, as in the editor's
+AI Employee example. Its team is found by the generation's `execution_id`,
+which every firing of the generation carries, so it has one lead instance for
+the whole generation. `AgentInstanceService.ensure_lead` queues one `handoff`
+for each firing, named by the run that asks (`_firing_key` in
+`agent_instance_workflow.py`), so a retried attempt queues nothing. When the
+lead's final answer leaves no open task, the team is marked `completed` and the
+lead and its teammates are closed with `job_delivered`. The next firing opens
+the lead and the team again, replaces the lead's captured inputs with its own,
+and the lead continues its transcript. Teammates of an earlier firing stay
+closed, so the lead spawns new ones. A firing that arrives while the lead is
+working joins that turn, or becomes the next turn when it arrives after the
+turn's last inbox read; the runs that overlap all return the lead's last
+answer. A halted lead, and one closed by Reset, take no new firing: the run
+fails with `Agent execution is halted (<reason>).`
+
+What keeps this lead's conversation and what ends it:
+
+- Stop and Resume keep it. A turn in flight pauses before its next model call
+  or tool and continues on Resume, also across a backend restart
+  (`server/tests/temporal/test_standing_lead_integration.py`). One case is
+  open: a run stopped before it starts its agent stays paused after Resume
+  ([errors.md](./errors.md) entry 42).
+- Each firing's run waits in `agent.instance.dispatch_wait` for the turn that
+  reads its handoff. An attempt that runs again after a worker restart, and
+  finds the lead already finished, answers from that turn
+  (`AgentInstanceService.input_outcome`).
+- Reset ends it. The lead of the next Start is a new instance, because the
+  generation is part of its id, and it starts with an empty transcript.
+- The chat's Clear does not clear it. Clear deletes the chat thread and the
+  Context store's conversations (`nodes/context`); no listener clears an
+  instance transcript, so the lead still remembers the cleared messages.
+
 The canonical `input-teammates` connections authorize templates. A bound spawn
 tool selects one of those templates; model arguments cannot select another
 workflow, generation, team or provider configuration. Instances use their own
