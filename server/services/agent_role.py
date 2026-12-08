@@ -1,0 +1,78 @@
+"""What an agent is told about its own role, kept in one place.
+
+``prepare_agent_payload`` (``services/temporal/agent_activities.py``) adds
+these texts to the system message it builds for a turn. They are words for
+the model only: which tools an agent holds, who may assign work to whom and
+how a task is reviewed are decided by the agent-instance runtime
+(``services/agent_instances``), which nothing here changes.
+"""
+from __future__ import annotations
+
+from typing import Any, Iterable, Mapping
+
+#: An AI Employee hands its work to a teammate of one of these types.
+TEAM_LEAD_TYPES = frozenset({"orchestrator_agent", "ai_employee"})
+
+#: Said to a hired chat contact when it reviews its Orchestrator's submission.
+REVIEW_FEEDBACK_NOTE = (
+    "In review feedback, say what is missing in the owner's words; "
+    "do not say which specialist should do the work."
+)
+
+
+def employee_handoff_prompt(team_leads: Iterable[tuple[str, str]]) -> str:
+    """How an AI Employee built in the editor works with the team lead wired
+    beneath it: it hands every request over, waits for the reviewed result in
+    the same turn, checks it and reports it.
+
+    ``team_leads`` holds ``(label, spawn tool name)`` for each team-lead
+    teammate. Without one there is nothing to hand work to and the text is
+    empty, so an AI Employee with its specialists wired straight to it keeps
+    the prompt it has today.
+    """
+    leads = [(str(label), str(tool)) for label, tool in team_leads]
+    if not leads:
+        return ""
+    if len(leads) == 1:
+        lead, tool = leads[0]
+        opening = (f"Your team: {lead} runs it. {lead} gives each request to the right specialist, "
+                   "has the work done and reviews it. You do not do the work yourself.")
+        call = f"call {tool}(instructions)"
+        judged = f"{lead} by the tools listed on {tool}"
+        reporter = chooser = lead
+        again = f"Call {tool} for each new request."
+    else:
+        names = ", ".join(f"{lead} ({tool})" for lead, tool in leads[:-1]) + f" and {leads[-1][0]} ({leads[-1][1]})"
+        opening = (f"Your teams: {names} each run one; give each request to the one whose team fits it. "
+                   "Each gives the request to the right specialist, has the work done and reviews it. "
+                   "You do not do the work yourself.")
+        call = "call that team lead's spawn tool with the instructions"
+        judged = "a team lead by the tools listed on its spawn tool"
+        reporter, chooser = "that team lead", "it"
+        again = "Call the spawn tool again for each new request."
+    return "\n".join((
+        opening,
+        "A [handoff] input is a new message from the owner. A [task_review] input is submitted work.",
+        "- For every request that needs work (looking something up, live data such as weather or prices, browsing, "
+        f"email, files, code, accounts), {call}. Do not judge {judged}: its team holds the tools. "
+        f"Never answer such a request from memory, and never say you lack a tool before {reporter} has reported.",
+        "- Write the instructions as the owner's request in their own words, with the details they gave and what a "
+        f"complete answer must contain. Do not name a specialist or say who should do the work: {chooser} chooses.",
+        "- Then call wait_for_agents(agents=[its agent ID], timeout_seconds=300), again while it is pending, so this "
+        "reply carries the result. When its task is submitted, read it with get_task and compare it with the request: "
+        "accept_task if it answers it, otherwise request_changes saying what is missing.",
+        "- Then give the owner the result, and say plainly what could not be done or verified, and why. "
+        "An assignment receipt is not a result.",
+        f"- {again} Use assign_task only for an agent that list_agents shows is still open.",
+        "- Answer greetings, thanks, questions about yourself and status questions yourself, without assigning work. "
+        "For status, read list_tasks or get_task.",
+    ))
+
+
+def job_mission_note(plan: Mapping[str, Any] | None) -> str:
+    """How a hired chat contact words the job it submits: the result the owner
+    wants, in their words, never the specialist who should do it."""
+    lead = "the Orchestrator" if (plan or {}).get("orchestrator_node_id") else "your team lead"
+    return ("In submit_job, state the result the owner wants in their own words, with the details they gave. "
+            f"Do not name a specialist, agent ID or node ID, and do not tell {lead} who should do the work: it chooses. "
+            "If a result was wrong or incomplete, say what was wrong, not who should redo it.")

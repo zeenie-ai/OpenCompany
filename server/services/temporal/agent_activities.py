@@ -1930,6 +1930,8 @@ async def prepare_agent_payload(context: Dict[str, Any]) -> Dict[str, Any]:
 
         roster = sorted({member["node_type"] for member in employee_plan.get("members", []) if member.get("node_type")})
         system_message += "\n\nSpecialist types in the current team for this job: " + (", ".join(roster) or "none") + "."
+        from services.agent_role import job_mission_note
+        system_message += "\n" + job_mission_note(employee_plan)
         if any(tool["node_type"] == "agentBuilder" for tool in tools_payload):
             from services.approvals.rules import ask_first
 
@@ -1959,7 +1961,11 @@ async def prepare_agent_payload(context: Dict[str, Any]) -> Dict[str, Any]:
         # connected skill and specialized-agent prompt as authored. Their
         # permissions and handoff behavior come from the admitted Task Manager
         # bindings and durable inbox, not an appended orchestration prompt.
-        pass
+        # The chat contact reviewing its Orchestrator's result is reminded
+        # that feedback names what is missing, not who should do it.
+        if role == "reviewer":
+            from services.agent_role import REVIEW_FEEDBACK_NOTE
+            system_message += "\n" + REVIEW_FEEDBACK_NOTE
     elif hierarchical and role in {"reviewer", "manager"}:
         if role == "reviewer":
             system_message += ("\nYou are reviewing the Orchestrator's existing assignment for the original request. "
@@ -1991,6 +1997,17 @@ async def prepare_agent_payload(context: Dict[str, Any]) -> Dict[str, Any]:
     elif context.get("agent_instance_id"):
         from services.agent_instances.tools import orchestration_prompt
         system_message = f"{system_message}\n\n{orchestration_prompt()}"
+        if node_type == "ai_employee" and role == "lead" and not employee_plan:
+            # An AI Employee built in the editor hands every request to the
+            # team lead wired beneath it (services/agent_role.py).
+            from services.agent_role import TEAM_LEAD_TYPES, employee_handoff_prompt
+            handoff = employee_handoff_prompt(
+                ((tool.get("agent_template") or {}).get("label") or (tool.get("agent_template") or {}).get("node_id"), tool["name"])
+                for tool in tools_payload
+                if tool.get("agent_operation") == "spawn"
+                and (tool.get("agent_template") or {}).get("node_type") in TEAM_LEAD_TYPES)
+            if handoff:
+                system_message = f"{system_message}\n\n{handoff}"
     elif any(tool["name"].startswith("delegate_to_") for tool in tools_payload):
         from services.plugin.edge_walker import TEAMMATE_ROSTER_NOTE, format_teammate_roster_line
 

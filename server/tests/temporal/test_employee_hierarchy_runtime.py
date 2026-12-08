@@ -7,6 +7,7 @@ from sqlmodel import select
 
 from models.database import ChatMessage, TeamTask, WorkflowControlExecution
 from models.employees import Employee, EmployeeJob
+from services.agent_role import REVIEW_FEEDBACK_NOTE, job_mission_note
 from services.agent_team import AgentTeamService
 from services.chat import ledger
 from services.employees.builder import BuildInputs, build_employee_graph
@@ -180,6 +181,10 @@ async def test_hired_chat_assigns_nested_tasks_and_delivers_its_own_review(real_
     assert not (await bootstrap_instance(context))["applicable"]
     prepared = await prepare_agent_payload(context)
     assert "cancel_task(task_ref, reason)" not in prepared["system_message"]
+    # The contact words a job as the owner's result and leaves the choice of
+    # specialist to the Orchestrator.
+    assert job_mission_note(built.team_plan) in prepared["system_message"]
+    assert "do not tell the Orchestrator who should do the work" in prepared["system_message"]
     assert {item["agent_operation"] for item in prepared["tools"] if item.get("agent_operation")} == {"submit_job", "get_job_status"}
     receipt = await call_tool(context, prepared, "submit_job", {"instructions": mission}, "assign")
     repeated = await call_tool(context, prepared, "submit_job", {"instructions": mission}, "second-tool-call")
@@ -241,11 +246,14 @@ async def test_hired_chat_assigns_nested_tasks_and_delivers_its_own_review(real_
     submitted = await finish(research, "I checked the count of 14.")
     assert submitted["task_outcome"]["reviewer_instance_id"] == orch_id
     orch, prepared = await take_turn(orch_id, "review-research")
+    assert REVIEW_FEEDBACK_NOTE not in prepared["system_message"]
     await review(orch, prepared, manager["task"]["id"])
     submitted = await finish(orch, "The research manager verified the count.")
     assert submitted["task_outcome"]["reviewer_instance_id"] == boot["instance_id"]
 
     chat_turn, prepared = await take_turn(boot["instance_id"], "request-revision")
+    # Chat reviews its Orchestrator's result: feedback names what is missing.
+    assert REVIEW_FEEDBACK_NOTE in prepared["system_message"]
     changed = await review(chat_turn, prepared, outer_id, feedback="Include the actual count.")
     assert changed["task"]["id"] == outer_id
     await finish(chat_turn, "I requested the count.")
