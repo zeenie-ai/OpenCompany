@@ -199,7 +199,7 @@ def test_client_typecheck_delegates_to_the_root_gate(
     which lives at the ROOT rather than in the client.
 
     Placement is forced, not stylistic: ``client`` already depends on
-    ``typescript@^5.9.3`` (typescript-eslint needs the JS API), and one
+    TypeScript 5 (typescript-eslint needs the JS API), and one
     manifest cannot declare the same package twice. Worse, ``typescript``
     7 and 5 both ship a ``tsc`` bin, so co-locating them would leave the
     package manager's bin-link conflict resolution deciding which
@@ -220,7 +220,7 @@ def test_client_typecheck_delegates_to_the_root_gate(
         root_pkg["scripts"].get("typecheck") == "tsc --noEmit -p client/tsconfig.json"
     ), f"root typecheck must run TS7 against the client project, got {root_pkg['scripts'].get('typecheck')!r}"
     assert client_pkg["scripts"].get("typecheck:tsc") == "tsc --noEmit", (
-        "typecheck:tsc must remain available as a TS 5.9 SECOND OPINION for "
+        "typecheck:tsc must remain available as a TypeScript 5 SECOND OPINION for "
         "triaging a red gate (is this my code, or a known typescript-go bug?). "
         "It is NOT an equivalent check and NOT a revert path: the two "
         "compilers check different programs under different default rules, "
@@ -1009,7 +1009,7 @@ _RETRY_RUN = "101"
 _RERUN_FAILED_JOBS = [["gh", "run", "rerun", _RETRY_RUN, "--repo", _RETRY_REPO, "--failed"]]
 
 
-def _job(name: str, conclusion: str, runner_id: int | None = 0, steps: int = 0) -> dict:
+def _job(name: str, conclusion: str | None, runner_id: int | None = 0, steps: int = 0) -> dict:
     """A job as GitHub's REST API lists it, cut to the fields the step reads."""
     return {
         "name": name,
@@ -1029,20 +1029,40 @@ _STOPPED = _job("predeploy / Backend tests (macos-latest, all)", "cancelled", ru
 _STOPPED_EARLY = _job("predeploy / Build + start (windows-latest)", "cancelled", runner_id=1000005111)
 _STOPPED_UNLISTED = _job("predeploy / Build + start (ubuntu-latest)", "cancelled", steps=3)
 _FAILED_UNSTARTED = _job("predeploy / Build + lint", "failure")
+_TIMED_OUT_UNSTARTED = _job("predeploy / Build + start (macos-latest)", "timed_out")
+_UNFINISHED = _job("predeploy / Build + start (macos-latest)", None)
 
 
 def _run_retry_step(
-    workflow: dict, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pages: list[dict], attempt: int
+    workflow: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    pages: list[dict],
+    attempt: int,
+    run_attempt: int | None = None,
+    rerun_exit_code: int = 0,
 ) -> list[list[str]]:
-    """Run the step's script as the runner does, with ``gh`` replaced: the
-    job listing answers ``pages``. Returns the ``gh`` calls made after it."""
+    """Run the step's script as the runner does, with ``gh`` replaced. The run
+    answers that it is at ``run_attempt`` (the event's own attempt unless
+    given), the job listing answers ``pages``, and the re-run call exits with
+    ``rerun_exit_code``. Returns the ``gh`` calls made after the two reads."""
     job = workflow["jobs"]["rerun"]
+    the_run = f"repos/{_RETRY_REPO}/actions/runs/{_RETRY_RUN}"
+    jobs_of_the_attempt = f"{the_run}/attempts/{attempt}/jobs?per_page=100"
+    answers = {
+        the_run: {"run_attempt": attempt if run_attempt is None else run_attempt},
+        jobs_of_the_attempt: pages,
+    }
     calls: list[list[str]] = []
 
-    def gh(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess:
+    def gh(argv: list[str], check: bool = False, **_kwargs: object) -> subprocess.CompletedProcess:
         calls.append(argv)
-        listing = json.dumps(pages) if argv[:2] == ["gh", "api"] else ""
-        return subprocess.CompletedProcess(argv, 0, listing, "")
+        if argv[:2] == ["gh", "api"]:
+            return subprocess.CompletedProcess(argv, 0, json.dumps(answers[argv[-1]]), "")
+        finished = subprocess.CompletedProcess(argv, rerun_exit_code, "", "")
+        if check:
+            finished.check_returncode()
+        return finished
 
     monkeypatch.setattr(subprocess, "run", gh)
     monkeypatch.setenv("REPO", _RETRY_REPO)
@@ -1052,8 +1072,8 @@ def _run_retry_step(
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary.md"))
     exec(compile(job["steps"][0]["run"], "runner-retry.yml", "exec"), {})
 
-    listing, *later = calls
-    jobs_of_the_attempt = f"repos/{_RETRY_REPO}/actions/runs/{_RETRY_RUN}/attempts/{attempt}/jobs?per_page=100"
+    read_run, listing, *later = calls
+    assert read_run == ["gh", "api", the_run]
     assert listing == ["gh", "api", "--paginate", "--slurp", jobs_of_the_attempt]
     return later
 
@@ -1069,6 +1089,8 @@ def _run_retry_step(
         pytest.param([{"jobs": [_STOPPED_EARLY]}], [], id="a job was cancelled on a runner before its first step"),
         pytest.param([{"jobs": [_STOPPED_UNLISTED]}], [], id="a cancelled job ran steps but lists no runner"),
         pytest.param([{"jobs": [_FAILED_UNSTARTED]}], [], id="a job failed, not cancelled, before it started"),
+        pytest.param([{"jobs": [_TIMED_OUT_UNSTARTED]}], [], id="a job timed out, not cancelled, before it started"),
+        pytest.param([{"jobs": [_NEVER_STARTED, _UNFINISHED]}], [], id="another job has no conclusion"),
         pytest.param([{"jobs": [_PASSED, _SKIPPED]}], [], id="no job failed"),
     ],
 )
@@ -1100,6 +1122,66 @@ def test_runner_retry_stops_at_its_attempt_limit(
     pages = [{"jobs": [_NEVER_STARTED]}]
     assert _run_retry_step(runner_retry_yml, monkeypatch, tmp_path, pages, limit - 1) == _RERUN_FAILED_JOBS
     assert _run_retry_step(runner_retry_yml, monkeypatch, tmp_path, pages, limit) == []
+
+
+def test_runner_retry_leaves_a_run_that_has_moved_on(
+    runner_retry_yml: dict, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """The re-run call names a run, not an attempt: it re-runs the failed jobs
+    of whichever attempt the run is at. The step decides from the jobs of the
+    attempt its event is about, so it acts only while the run is still at that
+    attempt. A person who re-ran the run meanwhile, or who re-runs this
+    workflow for an old attempt, must not get the newer attempt's real
+    failures run again."""
+    pages = [{"jobs": [_NEVER_STARTED]}]
+    assert _run_retry_step(runner_retry_yml, monkeypatch, tmp_path, pages, attempt=1, run_attempt=2) == []
+
+
+def test_runner_retry_fails_when_github_refuses_the_rerun(
+    runner_retry_yml: dict, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """A refused re-run fails the step, so the run shows red and nothing
+    reports a re-run that did not happen."""
+    pages = [{"jobs": [_NEVER_STARTED]}]
+    with pytest.raises(subprocess.CalledProcessError):
+        _run_retry_step(runner_retry_yml, monkeypatch, tmp_path, pages, attempt=1, rerun_exit_code=1)
+    assert not (tmp_path / "summary.md").exists()
+
+
+def test_runner_retry_reports_job_names_as_plain_text(
+    runner_retry_yml: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    """A job's name comes from the workflow files of the run that is read, and
+    a pull request from a fork can change those. The runner acts on a command
+    such as ``##[error]text`` anywhere in a line a step prints, and the step
+    summary is Markdown. So a name is put on one line, that line is printed
+    between GitHub's ``stop-commands`` pair with a token made for it, and the
+    summary holds it as code. The warning annotation, which is a command of
+    the step's own, carries no name."""
+    hostile = _job("build\n::error::fake ##[error]fake\n```\n[link](https://example.invalid)", "cancelled")
+    pages = [{"jobs": [hostile]}]
+    name_on_one_line = "build ::error::fake ##[error]fake ``` [link](https://example.invalid)"
+
+    assert _run_retry_step(runner_retry_yml, monkeypatch, tmp_path, pages, attempt=1) == _RERUN_FAILED_JOBS
+    stop, line, resume = capsys.readouterr().out.splitlines()
+    token = stop.removeprefix("::stop-commands::")
+    assert len(token) == 32
+    assert stop == f"::stop-commands::{token}"
+    assert line.startswith(f"Run {_RETRY_RUN}, attempt 1: no runner picked up {name_on_one_line}.")
+    assert resume == f"::{token}::"
+    assert (tmp_path / "summary.md").read_text(encoding="utf-8") == f"```\n{line}\n```\n"
+
+    limit = int(runner_retry_yml["jobs"]["rerun"]["env"]["MAX_ATTEMPTS"])
+    assert _run_retry_step(runner_retry_yml, monkeypatch, tmp_path, pages, attempt=limit) == []
+    warning, stop, line, resume = capsys.readouterr().out.splitlines()
+    assert warning.startswith("::warning::")
+    assert "fake" not in warning
+    assert stop.startswith("::stop-commands::")
+    assert name_on_one_line in line
+    assert resume != f"::{token}::"
 
 
 # ---------------------------------------------------------------------------

@@ -15,14 +15,18 @@
 # MAX_ATTEMPTS attempts.
 #
 # A run is left alone when any of its jobs failed after starting, because
-# re-running failed jobs would run that job again too. It is also left alone
-# when someone cancelled it: its conclusion is then `cancelled`, not
-# `failure`, so cancelling a run stops the re-runs.
+# re-running failed jobs would run that job again too. It is left alone when
+# it has moved on to a later attempt than the one this event is about (a
+# person re-ran it meanwhile, or re-ran this workflow later): the re-run call
+# takes no attempt number. It is also left alone when someone cancelled it:
+# its conclusion is then `cancelled`, not `failure`, so cancelling a run
+# stops the re-runs.
 #
 # The job checks out nothing and runs nothing that comes from the run it
-# reads. It lists that run's jobs and calls the re-run endpoint, and that is
-# all: a workflow_run workflow holds this repository's token even when the
-# run it follows came from a fork's pull request.
+# reads. It reads that run and its jobs and calls the re-run endpoint, and
+# that is all: a workflow_run workflow holds this repository's token even
+# when the run it follows came from a fork's pull request. The job names it
+# reports come from that run too, so they are printed as plain text.
 name: Runner retry
 
 on:
@@ -62,10 +66,16 @@ jobs:
         run: |
           import json
           import os
+          import secrets
           import subprocess
 
           repo, run_id = os.environ["REPO"], os.environ["RUN_ID"]
           attempt, max_attempts = int(os.environ["ATTEMPT"]), int(os.environ["MAX_ATTEMPTS"])
+
+
+          def api(*arguments):
+              answer = subprocess.run(["gh", "api", *arguments], check=True, stdout=subprocess.PIPE, encoding="utf-8")
+              return json.loads(answer.stdout)
 
 
           def never_started(job):
@@ -74,33 +84,40 @@ jobs:
 
 
           def names(jobs):
-              # Each on one line, so a job name can never start a line of this log.
+              # Each name on one line, so a report is one line however a job is named.
               return ", ".join(" ".join(job["name"].split()) for job in jobs)
 
 
           def report(text):
+              # Job names come from the workflow files of the run that is read, and a pull
+              # request from a fork can change those. The runner acts on a command such as
+              # "##[error]..." anywhere in a line, so the line is printed with commands
+              # switched off. In the summary it is code, where Markdown is only text.
+              token = secrets.token_hex(16)
+              print(f"::stop-commands::{token}")
               print(text)
+              print(f"::{token}::")
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
-                  summary.write(text + "\n")
+                  summary.write(f"```\n{text}\n```\n")
 
 
-          listing = subprocess.run(
-              ["gh", "api", "--paginate", "--slurp",
-               f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"],
-              check=True, stdout=subprocess.PIPE, encoding="utf-8",
-          )
-          jobs = [job for page in json.loads(listing.stdout) for job in page["jobs"]]
+          current = api(f"repos/{repo}/actions/runs/{run_id}")
+          pages = api("--paginate", "--slurp", f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")
+          jobs = [job for page in pages for job in page["jobs"]]
           not_passed = [job for job in jobs if job["conclusion"] not in ("success", "skipped")]
           started = names(job for job in not_passed if not never_started(job))
           waiting = names(job for job in not_passed if never_started(job))
 
-          if started or not waiting:
+          if current["run_attempt"] != attempt:
+              # The re-run call takes no attempt number: it acts on the attempt the run is at.
+              report(f"Run {run_id}, attempt {attempt}: left alone. The run is at attempt {current['run_attempt']} now.")
+          elif started or not waiting:
               report(
                   f"Run {run_id}, attempt {attempt}: left alone. "
                   f"Jobs that failed after starting: {started or 'none in the job list'}."
               )
           elif attempt >= max_attempts:
-              print(f"::warning::No runner picked up {waiting} in {attempt} attempts. Not re-running again.")
+              print(f"::warning::No runner picked up the remaining jobs of run {run_id} in {attempt} attempts. Not re-running again.")
               report(f"Run {run_id}: no runner picked up {waiting} in {attempt} attempts. Not re-running again.")
           else:
               subprocess.run(["gh", "run", "rerun", run_id, "--repo", repo, "--failed"], check=True)
