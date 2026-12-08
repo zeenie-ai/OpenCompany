@@ -34,11 +34,11 @@ same 495 KB input 31 times (15 MB), and runs reached 17 to 21 MB, against the
 50 MiB at which the server terminates a run. Three changes followed:
 - The wait is one durable timer that a `wake` Signal ends early, behind the
   `agent-instance-wait-signal-v1` marker.
-- An agent operation's input and the continue-as-new input carry the settings,
-  the graph and the tool list once.
+- An agent operation's input carries the settings and the graph once, and the
+  continue-as-new input carries the settings and the tool list once.
 - The owner adopted External Storage, on by default, with a local-disk driver
-  OpenCompany owns and a sweep that deletes a file once no history or Schedule
-  names it. This reverses the "Not adopted" of RFC-0004 §12.3 and Q12 and of
+  OpenCompany owns and a sweep that deletes a file once it is a day old and no
+  history or Schedule names it. This reverses the "Not adopted" of RFC-0004 §12.3 and Q12 and of
   RFC-0006 §16.8 and §18.18. The tables below are updated, and open question 3
   is answered for the single-install shape.
 
@@ -171,7 +171,7 @@ Items are grouped by the owner's four problem areas: runs that wedge or hang; re
 | Non-retryable errors classified in the activity; typed failures reach workflow code | `LLMError.<category>` is raised with `non_retryable` and `next_retry_delay` (`agent_activities.py:246-307`), and workflow code reads the category. |
 | Streaming inside the model activity, idempotent delivery, no deltas in history | Each attempt streams its own segment, a failed attempt's segment is withdrawn, and the client drops duplicates (`server/services/chat/stream.py`). |
 | Continue-as-new at a safe point, carrying usage | The server's suggestion comes first, at a turn boundary with nothing in flight. Usage and the iteration count are carried. The carried input is measured with the workflow's own converter and refused cleanly above 1,900,000 bytes (`server/services/temporal/agent_workflow.py:3212-3219`). |
-| An oversized activity result fails at once | `PayloadsTooLarge` is non-retryable (`server/services/temporal/_retry_policies.py:52-58`). |
+| An oversized activity result fails at once | `PayloadsTooLarge` is non-retryable (`server/services/temporal/_retry_policies.py:52-58`). On an install that stores large payloads outside history (the next row) the server no longer sees such a result; a node's result is still refused at the same size, without a retry, by `BaseNode._check_result_size`. |
 | External Storage on the data converter: the guide's "reliable fix" for oversized inputs | Adopted 2026-12-07, on by default. Until then it was "Not adopted" (RFC-0004 §12.3: public preview, only an S3 driver, nothing deletes stored payloads). Payloads of 256 KiB or more are files beside the Temporal database, written by a local-disk driver OpenCompany owns, and a sweep deletes a file once no history or Schedule names it (`server/services/temporal/payload_store.py`). Only an install that owns its local server stores; the hosted shape keeps payloads inline (open question 3). |
 | Replay-safe tracing | `TracingInterceptor` is registered once on the client, and replay creates no spans. |
 | A client reattaches through an ownership check | `chat_subscribe` compares the session's owner with the socket's principal. |
@@ -222,7 +222,7 @@ Items are grouped by the owner's four problem areas: runs that wedge or hang; re
 - **Change.** Before scheduling, measure the input with `workflow.payload_converter()`, as the continuation guard does (`agent_workflow.py:3212-3213`). Over the server's limit, end the step or node with the existing clean failure, naming the largest message.
   - With the threshold at the limit itself, every recorded history stays under it, so replay never takes the new branch.
   - v0.3.2 item 3, which cuts an oversized polled item, must measure the item as the converter writes it (escaped JSON, rule 4) and leave room for the four copies.
-- **2026-12-07.** External Storage removes this failure on an install that owns its local Temporal server: an input of 256 KiB or more is stored beside the database and the workflow task carries a reference, so it no longer meets the server's limit. An install that points at an external server keeps payloads inline and still has it.
+- **2026-12-07.** External Storage removes this failure on an install that owns its local Temporal server: an input of 256 KiB or more is stored beside the database and the workflow task carries a reference, so it no longer meets the server's limit. Inputs under 256 KiB stay inline, so a task that schedules many of them at once can still add up past the server's limit for one request. An install that points at an external server keeps payloads inline and still has the failure as described.
 
 **4. A failed controller looks running.**
 *Shape: Both. Marker: none.*

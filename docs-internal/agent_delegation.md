@@ -94,11 +94,11 @@ the instance or Talk turn. Each lifecycle tool binding carries a compact
 identity. Dispatch attaches the shared context to the selected tool call.
 This keeps the prepare result from repeating the full graph for every
 connected specialist's spawn and reassignment tools. The input of the
-`agent.instance.tool` activity carries that context once, inside
-`agent_tool_config`: the workflow sends only the keys the activity reads
+`agent.instance.tool` activity carries that context once: the settings and
+the run's scope inside `agent_tool_config`, the graph in the input's own
+`nodes` and `edges`. The workflow sends only the keys the activity reads
 (`INSTANCE_TOOL_INPUT_KEYS` in `services/agent_instances/protocol.py`), and
-the binding's `runtime_context` keeps only what the config level does not
-already hold. Before 2026-12-07 the settings travelled three times and the
+the binding's `runtime_context` keeps neither the scope's keys nor the graph. Before 2026-12-07 the settings travelled three times and the
 graph twice in every such input (495 KB in the measured run, about 185 KB
 after).
 

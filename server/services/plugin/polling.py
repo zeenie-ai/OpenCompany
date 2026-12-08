@@ -62,7 +62,9 @@ logger = get_logger(__name__)
 #: One poll cycle's events add up to at most this many bytes of JSON (1b.18):
 #: the bound controller_queue.event_batches puts on a queue page, under the
 #: SDK's 524,288-byte payload warning. The first event is always admitted, so a
-#: single event over the payload limit still fails its cycle (RFC-0006 12.3).
+#: single event over the payload limit still fails its cycle (RFC-0006 12.3)
+#: on an install that keeps payloads in Event History; one that stores large
+#: payloads beside its own Temporal database does not meet that limit.
 POLL_RESULT_MAX_BYTES = 512_000
 
 #: Most one polled item may encode to. A run's first node input carries the

@@ -181,7 +181,12 @@ warns at 524,288 B. Exceeding the cap fails the activity as `PayloadsTooLarge`
 (the SDK core's failure type since temporalio 1.31). It is in
 `NON_RETRYABLE_ERROR_TYPES` (1b.26), so whatever produced the payload runs
 once; before, an oversized result cost **three attempts**, re-invoking (and
-re-billing) the producer each time.
+re-billing) the producer each time. Since 2026-12-07 an install that owns its
+local Temporal server stores payloads of 256 KiB or more outside history
+(External Storage, see [Temporal Architecture](./TEMPORAL_ARCHITECTURE.md#server-management)),
+so there the server never sees a result of that size. `BaseNode._check_result_size`
+still refuses a node result at the same 2 MiB, because every other copy
+listed above remains.
 
 So: **large data lives on disk in the workflow workspace, and the node returns
 a reference.** `services/media/` provides that for binary media (`AudioRef`,

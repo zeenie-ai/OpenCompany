@@ -533,7 +533,8 @@ as a fallback for a workflow that has never been saved and therefore has no
 workspace yet. It is a genuine hazard at media sizes: it is JSON-stringified
 onto the WebSocket, persisted in the `node_parameters` row, re-broadcast to
 every connected client, and re-`JSON.stringify`d on every render by
-`hasUnsavedChanges` — then dies at Temporal's 2 MiB payload limit. A ~1.5 MB
+`hasUnsavedChanges` — then, on an install that keeps payloads in Event
+History, dies at Temporal's 2 MiB payload limit. A ~1.5 MB
 clip is already ~2 MB of base64. `coerce_file_param` still accepts it
 server-side so existing saved rows keep working.
 

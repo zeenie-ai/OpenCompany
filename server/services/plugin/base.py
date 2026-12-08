@@ -1119,7 +1119,11 @@ class BaseNode:
           legitimately return hundreds of KB (a parsed document, a long
           transcript) and breaking them would be a regression.
         * At the **error** threshold it raises. That is not a new failure: a
-          payload over Temporal's limit is rejected by the converter anyway.
+          payload over Temporal's limit is rejected by the converter anyway
+          (except on an install that stores large payloads outside Event
+          History, ``services/temporal/payload_store.py``; there this guard
+          is what refuses the result, and it stays because every other copy
+          listed above remains).
           What changes is *how* it fails — ``NodeUserError`` is already in
           ``NON_RETRYABLE_ERROR_TYPES``, so instead of three attempts that
           re-run the work (and re-bill whatever produced it) before reporting
