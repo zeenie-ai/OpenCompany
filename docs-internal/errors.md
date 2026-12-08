@@ -916,7 +916,7 @@ Uncaught (in promise) TypeError: Failed to fetch dynamically imported module: ht
 
 **Status**: fixed after 0.3.2 (2026-12-07). 0.3.2 and earlier are affected.
 
-**Symptom**: the Temporal dev server logs `history size exceeds warn limit` for a run with the id `agent-instance-run:<run id>` (type `AgentWorkflow` or `PiCodingAgentWorkflow`), and the run's history reaches 17 to 21 MB. Nothing fails at that size, and the run still rolls over at the end of its turn. The server terminates a run at 50 MiB, which four waits in one model reply would pass. It affects a team lead that has the `wait_for_agents` tool: a team built in the editor, an older or converted hire, and the Coding Agent on Pi. A managed hire parks instead of waiting and is not affected.
+**Symptom**: the Temporal dev server logs `history size exceeds warn limit` for a run with the id `agent-instance-run:<run id>` (type `AgentWorkflow` or `PiCodingAgentWorkflow`), and the run's history reaches 17 to 21 MB. Nothing fails at that size, and the run still rolls over at the end of its turn. The server terminates a run at 50 MiB, which four waits in one model reply would pass. It affects an agent that has the `wait_for_agents` tool, in practice the lead, which waits on its teammates: a team built in the editor, an older or converted hire, and the Coding Agent on Pi. A managed hire parks instead of waiting and is not affected.
 
 **Root cause**: three things added up, all measured from the recorded histories.
 - `wait_for_agents` was a timer loop in workflow code: one `agent.instance.tool` read, then up to 30 more, one second apart, and each of them recorded the whole tool input again. One wait wrote 15.35 MB.
@@ -932,4 +932,4 @@ One job of 59 model steps produced 35 runs and about 601 MB of history in 21 min
 
 Locked by `server/tests/temporal/test_agent_instance_wait_integration.py`, `server/tests/temporal/test_agent_tool_payload.py`, `server/tests/temporal/test_payload_store.py` and `server/tests/temporal/test_payload_store_integration.py`.
 
-**Recovery**: restart the backend to load the fix. A run that was in the middle of a wait keeps its recorded one-second polls until its next rollover, and every later wait takes the new shape. Nothing needs Reset. Histories written before the fix stay large until the server's retention removes them, a day after each run closes.
+**Recovery**: restart the backend to load the fix. A run that had already waited before the fix keeps the one-second polls for every wait until its next rollover, because the SDK remembers a marker's answer for the whole run. A run that starts or rolls over afterwards takes the new shape. Nothing needs Reset. Histories written before the fix stay large until the server's retention removes them, a day after each run closes.
