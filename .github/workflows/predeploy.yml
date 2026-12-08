@@ -78,7 +78,8 @@ jobs:
   # minutes, and one still waiting after 15 minutes is cancelled ("not
   # acquired by Runner of type hosted even after multiple attempts"). With
   # two macOS jobs here and Build + start's, the third was cancelled on
-  # 2026-11-11 and 2026-11-13; two waiting jobs both got runners each time.
+  # 2026-11-11 and 2026-11-13. Two waiting jobs can lose one or both as
+  # well; runner-retry.yml puts a job cancelled that way back in the queue.
   backend-tests:
     name: Backend tests (${{ matrix.os }}, ${{ matrix.shard }})
     runs-on: ${{ matrix.os }}

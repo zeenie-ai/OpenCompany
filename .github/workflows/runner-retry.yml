@@ -1,0 +1,110 @@
+# Puts a job back in the queue when GitHub cancelled it before any runner
+# picked it up.
+#
+# GitHub's hosted macOS arm64 runners have been short of capacity since
+# November 2026 (github.com/orgs/community/discussions/211885; the status
+# page shows no incident). A job that gets no runner within 15 minutes is
+# cancelled with "The job was not acquired by Runner of type hosted even
+# after multiple attempts", and its run fails although no step ran. Such a
+# job has runner_id 0 and no steps.
+#
+# When a run of one of the workflows below fails and every job that did not
+# pass is such a job, this workflow re-runs the run's failed jobs, which
+# gives each of them another 15 minutes in the queue. An attempt that ends
+# the same way starts this workflow again, until the run has had
+# MAX_ATTEMPTS attempts.
+#
+# A run is left alone when any of its jobs failed after starting, because
+# re-running failed jobs would run that job again too. It is also left alone
+# when someone cancelled it: its conclusion is then `cancelled`, not
+# `failure`, so cancelling a run stops the re-runs.
+#
+# The job checks out nothing and runs nothing that comes from the run it
+# reads. It lists that run's jobs and calls the re-run endpoint, and that is
+# all: a workflow_run workflow holds this repository's token even when the
+# run it follows came from a fork's pull request.
+name: Runner retry
+
+on:
+  workflow_run:
+    # Every workflow here that has a trigger of its own. predeploy.yml is
+    # only called by others, and its jobs belong to the calling run.
+    workflows:
+      - CI
+      - Release
+      - Desktop release
+      - Desktop CI
+      - gateway-ci
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  rerun:
+    name: Re-run jobs no runner picked up
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      # How many attempts a run may have in all, the first included. A job
+      # waits up to 15 minutes for a runner in each, so eight keep it in the
+      # queue for two hours. GitHub allows 50 re-runs of one run.
+      MAX_ATTEMPTS: "8"
+    steps:
+      - name: Re-run the failed jobs if none of them started
+        shell: python3 {0}
+        run: |
+          import json
+          import os
+          import subprocess
+
+          repo, run_id = os.environ["REPO"], os.environ["RUN_ID"]
+          attempt, max_attempts = int(os.environ["ATTEMPT"]), int(os.environ["MAX_ATTEMPTS"])
+
+
+          def never_started(job):
+              # No runner picked the job up: cancelled, with no runner and no step.
+              return job["conclusion"] == "cancelled" and not job.get("runner_id") and not job.get("steps")
+
+
+          def names(jobs):
+              # Each on one line, so a job name can never start a line of this log.
+              return ", ".join(" ".join(job["name"].split()) for job in jobs)
+
+
+          def report(text):
+              print(text)
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+                  summary.write(text + "\n")
+
+
+          listing = subprocess.run(
+              ["gh", "api", "--paginate", "--slurp",
+               f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"],
+              check=True, stdout=subprocess.PIPE, encoding="utf-8",
+          )
+          jobs = [job for page in json.loads(listing.stdout) for job in page["jobs"]]
+          not_passed = [job for job in jobs if job["conclusion"] not in ("success", "skipped")]
+          started = names(job for job in not_passed if not never_started(job))
+          waiting = names(job for job in not_passed if never_started(job))
+
+          if started or not waiting:
+              report(
+                  f"Run {run_id}, attempt {attempt}: left alone. "
+                  f"Jobs that failed after starting: {started or 'none in the job list'}."
+              )
+          elif attempt >= max_attempts:
+              print(f"::warning::No runner picked up {waiting} in {attempt} attempts. Not re-running again.")
+              report(f"Run {run_id}: no runner picked up {waiting} in {attempt} attempts. Not re-running again.")
+          else:
+              subprocess.run(["gh", "run", "rerun", run_id, "--repo", repo, "--failed"], check=True)
+              report(
+                  f"Run {run_id}, attempt {attempt}: no runner picked up {waiting}. "
+                  f"Re-running the failed jobs (attempt {attempt + 1} of at most {max_attempts})."
+              )

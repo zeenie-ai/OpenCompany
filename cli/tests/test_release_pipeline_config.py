@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -939,6 +940,166 @@ def test_desktop_release_checks_the_mac_signature_users_download(
     assert verify["if"] == "runner.os == 'macOS'"
     for needle in ("--deep", "--strict", "OpenCompany-macos-arm64.dmg", "OpenCompany-macos-arm64.zip"):
         assert needle in verify["run"]
+
+
+# ---------------------------------------------------------------------------
+# Runner retry — a job no runner picked up goes back in the queue
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def runner_retry_yml(root: Path) -> dict:
+    path = root / ".github" / "workflows" / "runner-retry.yml"
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def _triggers(workflow: dict) -> dict:
+    """A workflow's ``on`` block, keyed by event. PyYAML reads the bare key
+    ``on`` as YAML 1.1's boolean ``True``."""
+    triggers = workflow[True] if True in workflow else workflow["on"]
+    if isinstance(triggers, str):
+        return {triggers: None}
+    return triggers if isinstance(triggers, dict) else dict.fromkeys(triggers)
+
+
+def test_runner_retry_follows_every_workflow_that_has_its_own_trigger(
+    root: Path, runner_retry_yml: dict
+):
+    """GitHub cancels a job that got no runner within 15 minutes, and its run
+    fails although no step ran (its hosted macOS arm64 runners have been
+    short of capacity since November 2026). ``runner-retry.yml`` re-runs such
+    a job, but only in the workflows its ``workflow_run`` trigger names, and
+    that trigger takes names, not a pattern: a workflow added without being
+    listed there would fail for good on a missing runner.
+
+    Listed is every workflow with a trigger of its own. ``predeploy.yml`` is
+    only called, so its jobs are part of the calling run, and the retry
+    workflow does not follow itself.
+    """
+    own_trigger = set()
+    for path in (root / ".github" / "workflows").glob("*.yml"):
+        workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if set(_triggers(workflow)) - {"workflow_call", "workflow_run"}:
+            own_trigger.add(workflow["name"])
+    followed = _triggers(runner_retry_yml)["workflow_run"]
+    assert followed["types"] == ["completed"]
+    assert sorted(followed["workflows"]) == sorted(own_trigger)
+
+
+def test_runner_retry_holds_only_the_right_to_rerun(runner_retry_yml: dict):
+    """A ``workflow_run`` workflow runs with this repository's token even when
+    the run it follows came from a fork's pull request. So the job has one
+    permission, checks out nothing, uses no action, and reads the run id and
+    attempt from its environment instead of having them pasted into the
+    script. It runs only for a failed run: a run someone cancelled concludes
+    ``cancelled``, which is how cancelling a run stops the re-runs."""
+    assert runner_retry_yml["permissions"] == {}
+    job = runner_retry_yml["jobs"]["rerun"]
+    assert job["if"] == "github.event.workflow_run.conclusion == 'failure'"
+    assert job["permissions"] == {"actions": "write"}
+    (step,) = job["steps"]
+    assert "uses" not in step
+    assert "${{" not in step["run"]
+    assert job["env"]["RUN_ID"] == "${{ github.event.workflow_run.id }}"
+    assert job["env"]["ATTEMPT"] == "${{ github.event.workflow_run.run_attempt }}"
+
+
+_RETRY_REPO = "example/repo"
+_RETRY_RUN = "101"
+_RERUN_FAILED_JOBS = [["gh", "run", "rerun", _RETRY_RUN, "--repo", _RETRY_REPO, "--failed"]]
+
+
+def _job(name: str, conclusion: str, runner_id: int | None = 0, steps: int = 0) -> dict:
+    """A job as GitHub's REST API lists it, cut to the fields the step reads."""
+    return {
+        "name": name,
+        "conclusion": conclusion,
+        "runner_id": runner_id,
+        "steps": [{"number": number} for number in range(1, steps + 1)],
+    }
+
+
+# What run 47835742562 listed for the job no macOS runner picked up:
+# cancelled, runner_id 0, no steps.
+_NEVER_STARTED = _job("predeploy / Build + start (macos-latest)", "cancelled")
+_PASSED = _job("predeploy / CLI tests", "success", runner_id=1000005109, steps=7)
+_SKIPPED = _job("Publish to npm", "skipped", runner_id=None)
+_FAILED = _job("predeploy / Backend tests (ubuntu-latest, rest)", "failure", runner_id=1000005116, steps=12)
+_STOPPED = _job("predeploy / Backend tests (macos-latest, all)", "cancelled", runner_id=1000005100, steps=5)
+_STOPPED_EARLY = _job("predeploy / Build + start (windows-latest)", "cancelled", runner_id=1000005111)
+_STOPPED_UNLISTED = _job("predeploy / Build + start (ubuntu-latest)", "cancelled", steps=3)
+_FAILED_UNSTARTED = _job("predeploy / Build + lint", "failure")
+
+
+def _run_retry_step(
+    workflow: dict, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pages: list[dict], attempt: int
+) -> list[list[str]]:
+    """Run the step's script as the runner does, with ``gh`` replaced: the
+    job listing answers ``pages``. Returns the ``gh`` calls made after it."""
+    job = workflow["jobs"]["rerun"]
+    calls: list[list[str]] = []
+
+    def gh(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess:
+        calls.append(argv)
+        listing = json.dumps(pages) if argv[:2] == ["gh", "api"] else ""
+        return subprocess.CompletedProcess(argv, 0, listing, "")
+
+    monkeypatch.setattr(subprocess, "run", gh)
+    monkeypatch.setenv("REPO", _RETRY_REPO)
+    monkeypatch.setenv("RUN_ID", _RETRY_RUN)
+    monkeypatch.setenv("ATTEMPT", str(attempt))
+    monkeypatch.setenv("MAX_ATTEMPTS", job["env"]["MAX_ATTEMPTS"])
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "summary.md"))
+    exec(compile(job["steps"][0]["run"], "runner-retry.yml", "exec"), {})
+
+    listing, *later = calls
+    jobs_of_the_attempt = f"repos/{_RETRY_REPO}/actions/runs/{_RETRY_RUN}/attempts/{attempt}/jobs?per_page=100"
+    assert listing == ["gh", "api", "--paginate", "--slurp", jobs_of_the_attempt]
+    return later
+
+
+@pytest.mark.parametrize(
+    ("pages", "calls"),
+    [
+        pytest.param([{"jobs": [_PASSED, _NEVER_STARTED, _SKIPPED]}], _RERUN_FAILED_JOBS, id="a job got no runner"),
+        pytest.param([{"jobs": [_PASSED]}, {"jobs": [_NEVER_STARTED]}], _RERUN_FAILED_JOBS, id="that job is on a later page"),
+        pytest.param([{"jobs": [_NEVER_STARTED, _FAILED]}], [], id="another job failed after starting"),
+        pytest.param([{"jobs": [_NEVER_STARTED]}, {"jobs": [_FAILED]}], [], id="the failed job is on a later page"),
+        pytest.param([{"jobs": [_STOPPED]}], [], id="a job was cancelled after starting"),
+        pytest.param([{"jobs": [_STOPPED_EARLY]}], [], id="a job was cancelled on a runner before its first step"),
+        pytest.param([{"jobs": [_STOPPED_UNLISTED]}], [], id="a cancelled job ran steps but lists no runner"),
+        pytest.param([{"jobs": [_FAILED_UNSTARTED]}], [], id="a job failed, not cancelled, before it started"),
+        pytest.param([{"jobs": [_PASSED, _SKIPPED]}], [], id="no job failed"),
+    ],
+)
+def test_runner_retry_reruns_only_jobs_that_never_started(
+    runner_retry_yml: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    pages: list[dict],
+    calls: list[list[str]],
+):
+    """The step runs here as written in the workflow, on job listings shaped
+    like the API's. A job that never started ran nothing, so putting it back
+    in the queue repeats nothing. ``gh run rerun --failed`` re-runs every
+    failed job of the run, though, so one job that failed after starting (a
+    test failure, a timeout, a runner that died) leaves the whole run alone:
+    that failure is for a person to read. A skipped job is not a failed one
+    (the publish jobs behind a failed gate), and a job list longer than one
+    page is read to its end.
+    """
+    assert _run_retry_step(runner_retry_yml, monkeypatch, tmp_path, pages, attempt=1) == calls
+
+
+def test_runner_retry_stops_at_its_attempt_limit(
+    runner_retry_yml: dict, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """Each attempt that ends without a runner starts the workflow again, so
+    ``MAX_ATTEMPTS`` is what ends the loop when capacity does not come back."""
+    limit = int(runner_retry_yml["jobs"]["rerun"]["env"]["MAX_ATTEMPTS"])
+    pages = [{"jobs": [_NEVER_STARTED]}]
+    assert _run_retry_step(runner_retry_yml, monkeypatch, tmp_path, pages, limit - 1) == _RERUN_FAILED_JOBS
+    assert _run_retry_step(runner_retry_yml, monkeypatch, tmp_path, pages, limit) == []
 
 
 # ---------------------------------------------------------------------------

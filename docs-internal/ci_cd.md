@@ -2,7 +2,7 @@
 
 Internal reference for OpenCompany's GitHub Actions setup. Workflow inventory, release flow, and the composite setup action.
 
-The repo currently ships **six workflows** plus one composite action. Code scanning is live but has no workflow file: it runs through GitHub's **default CodeQL setup**, which is why alerts land in the Security tab with nothing in `.github/workflows/` to point at (see [Code scanning](#code-scanning)). The other hardening workflows described in earlier revisions of this doc (zizmor, rollback, reusable PyPI publish, cross-platform test-install) are **not yet implemented** — see [Planned (not yet implemented)](#planned-not-yet-implemented) at the end.
+The repo currently ships **seven workflows** plus one composite action. Code scanning is live but has no workflow file: it runs through GitHub's **default CodeQL setup**, which is why alerts land in the Security tab with nothing in `.github/workflows/` to point at (see [Code scanning](#code-scanning)). The other hardening workflows described in earlier revisions of this doc (zizmor, rollback, reusable PyPI publish, cross-platform test-install) are **not yet implemented** — see [Planned (not yet implemented)](#planned-not-yet-implemented) at the end.
 
 ---
 
@@ -29,6 +29,10 @@ The repo currently ships **six workflows** plus one composite action. Code scann
   PR / push to main touching ------> +------------------+  terraform, image-signatures,
   gateway/** or llm_defaults.json    |  gateway-ci.yml  |  dependencies, contract
                                      +------------------+
+
+  a CI, release, desktop or -------> +------------------+  re-runs the failed jobs when
+  gateway run ends in failure        | runner-retry.yml |  no runner picked any of them up
+                                     +------------------+
 ```
 
 > Documentation is NOT deployed from this repo: the Mintlify docs live in
@@ -46,6 +50,7 @@ The repo currently ships **six workflows** plus one composite action. Code scann
 | Desktop CI | `.github/workflows/desktop-ci.yml` | PR touching `desktop/**` or the backend host-contract files; push to main touching `desktop/**` | typecheck + unit + staged-tree invariants + `electron-vite build` + Playwright Electron smoke on ubuntu-22.04 (xvfb) and windows-latest |
 | Desktop release | `.github/workflows/desktop-release.yml` | `v*.*.*` tag, `workflow_dispatch` | `prepare` drafts the GitHub Release from the annotated tag's message (first line = title, rest = notes); a 3-runner matrix (windows-latest x64, macos-15 arm64, ubuntu-22.04 x64) checks the synced version against the tag, builds installers with electron-builder and uploads into that one **draft**; `finalize` undrafts once every leg and the predeploy checks (the same reusable workflow `release.yml` runs) are green. Artifacts-only on dispatch unless `publish` is ticked |
 | Gateway CI | `.github/workflows/gateway-ci.yml` | PR / push to main touching `gateway/**`, `server/config/llm_defaults.json`, `server/config/speech_defaults.json` or the workflow | The LiteLLM gateway ([LLM Gateway](./llm_gateway.md)): `terraform fmt`/`validate` with Terraform 1.14.8, cosign verification of the pinned LiteLLM images, `uv lock --check` and pip-audit for `gateway/uv.lock`, then the contract and pin tests against the local mock stack. Path-filtered, so it is not a required check |
+| Runner retry | `.github/workflows/runner-retry.yml` | `workflow_run` (`completed`) of CI, Release, Desktop release, Desktop CI and gateway-ci | When such a run fails and every job that did not pass was cancelled before a runner picked it up, re-runs the failed jobs, up to eight attempts in all. See [Runner retry](#runner-retry) |
 | Setup | `.github/actions/setup/action.yml` | (composite) | bun 1.4 + Node 22 (CI-only: bun runs vite / vitest / eslint on it) + Python 3.12 + uv v8 + editable CLI install |
 
 ### Toolchain pin
@@ -101,7 +106,7 @@ Reusable `workflow_call` workflow with four independent jobs (no plan/change-det
     search tests require it and run with automatic downloads disabled; the
     runner image is not assumed to supply it. The dependency setup and its
     ordering are covered by `test_pi_contracts_install_search_dependency_before_running`.
-- `backend-tests` — cross-OS matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`, `fail-fast: false`; RFC-0005 Phase 1) with two jobs on Linux and Windows (`shard`: `temporal` and `rest`) and one on macOS (`shard`: `all`), five in all, named `Backend tests (<os>, <shard>)`. A run lasts as long as its slowest job, and the suite in one job per OS was that job (13m52s on macOS in run 42781699983), so on Linux and Windows the two halves run side by side. macOS keeps the suite in one job because GitHub's macOS arm64 runners are at times short of capacity (the job then carries the notice "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times"): a waiting job gets a runner only every five minutes, and one still waiting after 15 minutes is cancelled with "The job was not acquired by Runner of type hosted even after multiple attempts". With two macOS jobs here and Build + start's, the third was cancelled that way on 2026-11-11 and 2026-11-13 (runs 43066079086 and 43457944901), each time with no step run; the other two got runners after 5 and 10 minutes. A job cancelled that way needs only a re-run. On Linux only, in the `rest` job, `uv lock --check` (the committed `server/uv.lock` must match `pyproject.toml`; the desktop app installs from it with `--frozen`) and a pinned `pip-audit` check of the locked Python dependencies including all extras. Then, on every OS:
+- `backend-tests` — cross-OS matrix (`ubuntu-latest`, `windows-latest`, `macos-latest`, `fail-fast: false`; RFC-0005 Phase 1) with two jobs on Linux and Windows (`shard`: `temporal` and `rest`) and one on macOS (`shard`: `all`), five in all, named `Backend tests (<os>, <shard>)`. A run lasts as long as its slowest job, and the suite in one job per OS was that job (13m52s on macOS in run 42781699983), so on Linux and Windows the two halves run side by side. macOS keeps the suite in one job because GitHub's macOS arm64 runners are at times short of capacity (the job then carries the notice "Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times"): a waiting job gets a runner only every five minutes, and one still waiting after 15 minutes is cancelled with "The job was not acquired by Runner of type hosted even after multiple attempts". With two macOS jobs here and Build + start's, the third was cancelled that way on 2026-11-11 and 2026-11-13 (runs 43066079086 and 43457944901), each time with no step run; the other two got runners after 5 and 10 minutes. Fewer waiting jobs lose fewer, but one job alone can be cancelled too: with two macOS jobs a run, one or both were cancelled on 2026-11-25, 2026-12-01 and 2026-12-07. [Runner retry](#runner-retry) puts a job cancelled that way back in the queue. On Linux only, in the `rest` job, `uv lock --check` (the committed `server/uv.lock` must match `pyproject.toml`; the desktop app installs from it with `--frozen`) and a pinned `pip-audit` check of the locked Python dependencies including all extras. Then, on every OS:
   - **Pinned Temporal CLI.** In every job, the app's own installer (`services.temporal._install.ensure_temporal_binaries`) puts the CLI pinned in `server/config/temporal_cli.json` into a throwaway `DATA_DIR`, and the step writes its path to `$GITHUB_ENV` as `TEMPORAL_TEST_CLI`. The real-server tests that skip without it then run. Today they all live in `tests/temporal`; the `rest` job installs the CLI too, so one added elsewhere still runs.
   - **Full history.** The checkout uses `fetch-depth: 0`, because two replay tests `git show` older commits.
   - **N-1 replay and identity gate.** In every job that runs `tests/temporal` (`temporal`, and macOS's `all`), before its tests, a step checks that `TEMPORAL_TEST_CLI` reports the pinned version (`_install.binary_versions`), then runs `test_replay_corpus.py`, `test_workflow_identity_golden.py` and `test_run_graph_replay.py`. The job sets `TEMPORAL_REQUIRE_NATIVE_REPLAY=1` (a missing CLI fails the gate instead of skipping it) and `DEBUG=false`. What the gate checks is in [TEMPORAL_ARCHITECTURE.md -> The replay safety net](./TEMPORAL_ARCHITECTURE.md#the-replay-safety-net-rfc-0005-phase-1).
@@ -110,6 +115,91 @@ Reusable `workflow_call` workflow with four independent jobs (no plan/change-det
   - **Lock.** `test_backend_tests_run_on_every_os_with_the_pinned_temporal_cli` locks this.
 - `cli-tests` — `uv pip install --system pytest pytest-asyncio pyyaml` + `python -m pytest cli/tests/ -v`. Runs on `ubuntu-latest`.
 - `test-build-start` — cross-OS matrix (`ubuntu-latest`, `macos-latest`, `windows-latest`, `fail-fast: false`). Runs `bun run build`, then `bun run tsc --version` (proves the per-platform TypeScript 7 Go binary delivered via `optionalDependencies` resolves on every OS — the type-check gate itself runs on ubuntu only; `bun run`, never `bunx`, so it resolves strictly from the root `node_modules/.bin`), then a start smoke test. On Unix it backgrounds `bun run start`, reads `PYTHON_BACKEND_PORT` out of `.env.template` and polls `http://localhost:${APP_PORT}/health` (`curl -sf -m 5`, every 2 s) for up to 90 s, giving up early if the start process exits. It always runs `bun run stop` afterwards, then fails unless `/health` answered. On Windows it starts the supervisor as a background job, waits 15 s, and fails if the job already exited.
+
+---
+
+## Runner retry
+
+**File:** [.github/workflows/runner-retry.yml](../.github/workflows/runner-retry.yml)
+
+A job can fail without running. GitHub's hosted macOS arm64 runners have been
+short of capacity since early November 2026
+([community discussion 211885](https://github.com/orgs/community/discussions/211885);
+the status page shows no incident). A waiting job then gets a runner at once,
+after five minutes or after ten, and one still waiting after 15 minutes is
+cancelled with the annotation "The job was not acquired by Runner of type
+hosted even after multiple attempts". The job lists `runner_id: 0` and no
+steps, it has no log, and its run concludes `failure`. On 2026-12-07 run
+47835742562 lost a macOS job that way in each of three attempts within an
+hour, two of them re-runs started by hand.
+
+Nothing in this repository changed when it began. Measured on 2026-12-08 over
+the CI runs since 2026-05-26: from May through October all 325 macOS jobs got
+a runner, and `macos-latest` already gave the `macos-26-arm64` image in
+September. The first job that got none was on 2026-11-11. In November 4 of
+148 got none and 18 waited five or ten minutes; in the first week of December
+6 of 21 got none and 6 waited. It follows the time of day: since 2026-11-03
+all 54 macOS jobs created between 05:00 and 11:00 UTC started within seconds,
+while of the 97 created later in the day 24 waited and 10 got no runner, all
+of those 10 created between 13:54 and 17:13 UTC.
+
+`runner-retry.yml` starts those re-runs itself. It follows CI, Release,
+Desktop release, Desktop CI and gateway-ci, and its one job runs when a run of
+theirs has failed. The job lists the jobs of the attempt that just ended:
+
+- **Every job that did not pass was cancelled with no runner and no step.** It
+  calls `gh run rerun <run id> --failed`. Those jobs go back in the queue for
+  another 15 minutes, and the jobs that passed are not run again. An attempt
+  that ends the same way starts the workflow again, until the run has had
+  `MAX_ATTEMPTS` attempts (eight, so two hours in the queue). Then the job
+  writes a warning and the run stays failed.
+- **Any job failed after it started** (a test failure, a timeout, a runner
+  that died). The run is left alone: `--failed` would run that job again too,
+  and its failure is for a person to read.
+
+A run that someone cancelled concludes `cancelled`, not `failure`, so
+cancelling a run stops its re-runs. On a release tag the rule covers the
+predeploy gate and the desktop legs as well: a job that got no runner is
+queued again, and the publish jobs behind it then run as they do after a
+re-run by hand. A job that already ran is never run a second time.
+
+Every completed run of a followed workflow leaves a Runner retry run in the
+Actions list, `skipped` unless the followed run failed. The job's summary says
+what it found and what it did. GitHub allows 50 re-runs of one run, within 30
+days of its first attempt.
+
+The job holds `actions: write` and no other permission, checks out nothing,
+uses no action, and reads the run id and attempt from its environment. A
+`workflow_run` workflow runs with this repository's token even when the run it
+follows came from a fork's pull request, so it must not run anything that
+comes from that run.
+
+GitHub's documentation says neither that "re-run failed jobs" includes
+cancelled jobs nor that an attempt started with a workflow's own token starts
+a `workflow_run` workflow again. Both hold, by the run histories of public
+repositories that re-run this way: in `ben-manes/caffeine` run 47731969106
+(2026-12-07) the one job that had not passed was cancelled, and the re-run
+`github-actions[bot]` started with `--failed` ran it; in
+`stalwartlabs/stalwart` run 45708263077 (2026-11-25) attempts 2 and 3 were
+each started by `github-actions[bot]` from that repository's own
+`workflow_run` workflow.
+
+Two other answers to the shortage were looked at and not taken:
+
+- **The Intel pool** (`macos-15-intel`), which other projects report as not
+  short. Both macOS jobs install the server's dependencies, and cryptography
+  and dependency-injector publish no Intel macOS wheels, so each run would
+  compile them; and the desktop app is built for Apple Silicon only
+  ([desktop_app.md](./desktop_app.md#building)), so the run would test a
+  machine nothing ships for.
+- **One macOS job a run**, by moving Build + start's steps into the macOS
+  backend job. It would halve the runners a run asks for, but the start smoke
+  test would then run in a checkout the test suite has already used.
+
+`test_runner_retry_*` in `cli/tests/test_release_pipeline_config.py` lock the
+list of followed workflows (every workflow with a trigger of its own) and the
+job's permissions, and run the step's script, as the workflow has it, on job
+listings shaped like the API's.
 
 ---
 
@@ -225,7 +315,9 @@ minor (0.1 -> 0.2), everything else the patch. There is no un-publish:
 `npm deprecate` has no bun equivalent, so a bad release is followed by a
 patch release. If a desktop leg or the desktop workflow's predeploy checks
 fail, the release stays a draft holding the notes and the successful legs'
-assets; re-run the failed jobs and `finalize` undrafts it.
+assets; re-run the failed jobs and `finalize` undrafts it. A job that failed
+only because no runner picked it up is re-run without anyone asking
+([Runner retry](#runner-retry)).
 
 ---
 
@@ -251,6 +343,7 @@ folder — both the folder and the workflow are gone.
 | `.github/workflows/desktop-ci.yml` | Desktop shell checks on PRs: typecheck, unit, invariants, build, Playwright smoke |
 | `.github/workflows/desktop-release.yml` | Tag-triggered desktop installers (NSIS / DMG+zip / AppImage+deb) into a draft release, then undraft. Separate from `release.yml` so npm publish is never blocked |
 | `.github/workflows/gateway-ci.yml` | LiteLLM gateway checks: Terraform, image signatures, locked and audited test dependencies, contract and pin tests |
+| `.github/workflows/runner-retry.yml` | Re-runs a failed run's failed jobs when no runner picked any of them up |
 | `.github/actions/setup/action.yml` | Composite: bun + Node + Python + uv + editable CLI install |
 | `.github/dependabot.yml` | **Manual dependency updates** — scheduled PRs suppressed; automatic security-update attempts also require the repository setting to be disabled; see below |
 | `.python-version` | Toolchain pin (`3.12`) — single source of truth |
