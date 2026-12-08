@@ -35,6 +35,11 @@ for the shared contract.
 
 - Same as `orchestrator_agent`: non-agent teammates are rejected by topology
   validation; durable assignments use the root-wide concurrency coordinator.
+- Wired straight to a trigger, with teammates and no employee job (the
+  editor's AI Employee example), it is the one lead of its generation: each
+  firing queues its own handoff, and it keeps its transcript between firings
+  until Reset. The chat's Clear does not clear that transcript.
+  [Agent Teams](../../agent_teams.md#identities-and-isolation)
 
 ## Related
 

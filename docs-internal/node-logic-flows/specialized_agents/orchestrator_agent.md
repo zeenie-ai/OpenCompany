@@ -62,6 +62,11 @@ expansion above.
   Additional durable assignments remain queued.
 - When a managed job needs a missing specialist, the owner can approve a
   staffing change through Builder, apply it and start fresh work.
+- A trigger wired straight into this lead, with teammates and no employee
+  job, makes it the one lead of its generation: each firing queues its own
+  handoff, and the lead keeps its transcript between firings until Reset.
+  The chat's Clear does not clear that transcript.
+  [Agent Teams](../../agent_teams.md#identities-and-isolation)
 
 ## Related
 

@@ -425,7 +425,11 @@ announce). The plugin also registers `on_chat_cleared` with
 a workflow's chat (`clear_chat_messages` → `clear_chat_session`), every
 conversation of that workflow goes too, so the agent starts over with the
 chat. A Reset forgets them through the node's `reset_execution_state`, and
-clears the chat thread through the chat nodes' own Reset hook. The node declares **no
+clears the chat thread through the chat nodes' own Reset hook. Neither
+touches agent instance transcripts (`agent_instance_conversations`): a lead
+with no employee job keeps its transcript across a Clear, and a Reset gives
+the next Start a new lead ([Agent Teams](./agent_teams.md#identities-and-isolation)).
+The node declares **no
 parameters**; the connection is the whole configuration.
 
 The node is optional and user-owned. `normalize_workflow_graph` never

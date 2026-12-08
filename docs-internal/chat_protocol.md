@@ -145,7 +145,7 @@ All are WebSocket request/response handlers with snake_case payloads. Failures a
 | `set_chat_feedback` | `{session_id, message_id, value: "up" \| "down" \| null}` | `{success, message_id, value, reaches: ["next_turn"]}` (`[]` when taken back) |
 | `get_chat_context` | `{session_id}` | `{success, session_id, commands: [{command, description, fill, suggest}], capabilities: {attachments, web, model_choice}, limits: {max_attachments, max_upload_bytes}}` |
 | `get_chat_models` | `{session_id}` (a workflow's chat; `invalid_request` for `default`) | `{success, session_id, auto: Model, models: [Model], efforts: [{id, label, hint}]}`; `Model` is `{id, name, short, description, provider, provider_name, effort, effort_note, available, reason}` (`provider` / `provider_name` null for Auto; see [Model and thinking](#model-and-thinking)) |
-| `clear_chat_messages` | `{session_id}` | `{success}`; also clears runs, parts, snapshots, notes and feedback, and makes the employee forget the conversation |
+| `clear_chat_messages` | `{session_id}` | `{success}`; also clears runs, parts, snapshots, notes and feedback, and makes the employee forget the conversation (its Context store; a lead with no employee job keeps its instance transcript, see [Agent Teams](./agent_teams.md#identities-and-isolation)) |
 
 `send_chat_message` with the same `client_message_id` (1 to 100 letters, digits or `_.:-`) returns the message
 and run the first call created, and dispatches nothing again.
