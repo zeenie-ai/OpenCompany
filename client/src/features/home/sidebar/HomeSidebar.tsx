@@ -2,8 +2,9 @@
  * Normal mode's sidebar (design handoff "Sidebar"): the logo, "New
  * employee", the team, and the owner's profile. Collapses to nothing
  * (width + opacity); the header then shows the logo and an open button.
- * Each employee's row shows their role and what they cost this month (the
- * cost panel's figure, `get_workflow_costs`), left out while it can't be read.
+ * Each employee's row shows their role and what they cost this month, or
+ * since their last Reset this month (`get_workflow_costs`, the figure their
+ * Usage shows), left out while it can't be read.
  */
 
 import { useLayoutEffect, useRef, useState } from 'react';
@@ -22,7 +23,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useWorkflowCostsQuery } from '@/hooks/useUsageQueries';
-import { usd } from '@/lib/format';
+import { monthDay, usd } from '@/lib/format';
 import { animate, finished } from '@/lib/motion';
 import { cn } from '@/lib/utils';
 import { getDefaultEmployeeAvatar } from '../data/avatars';
@@ -37,8 +38,19 @@ import { useWorkflowControlPending } from '@/stores/workflowControlStore';
 import { useAppStore } from '@/store/useAppStore';
 import { pillToast } from '../ui/pillToast';
 
-/** `cost` is this month's USD, or undefined while it can't be read. */
-function EmployeeRow({ employee, selected, cost }: { employee: EmployeeSummary; selected: boolean; cost: number | undefined }) {
+/** `cost` is this month's USD, counted from `resetOn` when the employee was
+ *  Reset this month, or undefined while it can't be read. */
+function EmployeeRow({
+  employee,
+  selected,
+  cost,
+  resetOn = null,
+}: {
+  employee: EmployeeSummary;
+  selected: boolean;
+  cost: number | undefined;
+  resetOn?: string | null;
+}) {
   const showEmployee = useHomeStore((s) => s.showEmployee);
   const glow = useHomeStore((s) => (s.glow?.workflowId === employee.workflow_id ? s.glow.nonce : 0));
   const pending = useWorkflowControlPending(employee.workflow_id);
@@ -130,8 +142,11 @@ function EmployeeRow({ employee, selected, cost }: { employee: EmployeeSummary; 
             {cost !== undefined && (
               <>
                 {employee.role && ' · '}
-                <span title="This month’s cost, an estimate" className="tabular-nums">
-                  <span className="sr-only">This month: </span>
+                <span
+                  title={resetOn ? `Cost since the reset on ${monthDay(resetOn)}, an estimate` : 'This month’s cost, an estimate'}
+                  className="tabular-nums"
+                >
+                  <span className="sr-only">{resetOn ? `Since the reset on ${monthDay(resetOn)}: ` : 'This month: '}</span>
                   {usd(cost)}
                 </span>
               </>
@@ -186,9 +201,10 @@ function TeamList() {
   const { data: costs } = useWorkflowCostsQuery();
   const view = useHomeStore((s) => s.view);
   const selectedId = view.kind === 'employee' ? view.workflowId : null;
-  // An employee with no row had nothing booked this month.
-  const costOf = (workflowId: string) =>
-    costs ? (costs.workflows.find((workflow) => workflow.workflowId === workflowId)?.totalCost ?? 0) : undefined;
+  // An employee with no row had nothing booked this month. The figure counts
+  // from the employee's last Reset, as their Usage does.
+  const costRow = (workflowId: string) => costs?.workflows.find((workflow) => workflow.workflowId === workflowId);
+  const costOf = (workflowId: string) => (costs ? (costRow(workflowId)?.costSinceReset ?? 0) : undefined);
 
   return (
     <>
@@ -221,6 +237,7 @@ function TeamList() {
             employee={employee}
             selected={employee.workflow_id === selectedId}
             cost={costOf(employee.workflow_id)}
+            resetOn={costRow(employee.workflow_id)?.resetOn ?? null}
           />
         ))}
       </nav>

@@ -48,6 +48,7 @@ from services.employees.graph_index import (
     GraphIndex,
     index_graph,
 )
+from services.usage.summaries import last_resets
 from services.employees.policy import asks_first
 from services.employees.talk import TalkState, talk_state
 
@@ -450,15 +451,29 @@ async def employee_usage(database: Any, *, now: Optional[datetime] = None, workf
     period in the owner's own terms. The whole team's for Settings > Billing,
     or one employee's when ``workflow_id`` is given, for its Usage.
 
+    One employee's also carries ``reset_on``, the day of its last Reset this
+    month (null when there was none), and ``tasks_since_reset``, the runs
+    since then (this month's when there was none). Its Usage counts from the
+    Reset; Settings > Billing keeps counting the month.
+
     Errors propagate, so the page shows that the count is unavailable
     rather than a zero.
     """
     zone = await _owner_zone(database)
     now = now or datetime.now(timezone.utc)
-    return {
-        "tasks_this_month": await runs.done_this_month(database, zone=zone, now=now, workflow_id=workflow_id),
-        "since": runs.start_of_month(now, zone).astimezone(zone).date().isoformat(),
+    start = runs.start_of_month(now, zone)
+    usage: Dict[str, Any] = {
+        "tasks_this_month": await runs.done_since(database, start, workflow_id=workflow_id),
+        "since": start.astimezone(zone).date().isoformat(),
     }
+    if workflow_id is None:
+        return usage
+    reset_at = (await last_resets(database, start, [workflow_id])).get(workflow_id)
+    usage["reset_on"] = reset_at.astimezone(zone).date().isoformat() if reset_at else None
+    usage["tasks_since_reset"] = (
+        await runs.done_since(database, reset_at, workflow_id=workflow_id) if reset_at else usage["tasks_this_month"]
+    )
+    return usage
 
 
 async def _latest_run(database: Any, workflow_id: str) -> Optional[Dict[str, Any]]:

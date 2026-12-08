@@ -2,18 +2,23 @@
 
 A cost is model calls plus paid tool calls: the rows of
 ``token_usage_metrics`` and of ``api_usage_metrics``.
+
+An employee's own figures (its Usage, the cost beside its name in Home's
+team list) count from its last Reset, read from the generation a Reset ended
+(``WORKFLOW_RESET_REASON``). Settings > Billing and the monthly budget count
+the whole month: a Reset starts the employee over, it does not unspend money.
 """
 
 from datetime import datetime, timezone
 from operator import itemgetter
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import func
 from sqlmodel import select
 
 from core.logging import get_logger
-from models.database import APIUsageMetric, TokenUsageMetric, Workflow
+from models.database import WORKFLOW_RESET_REASON, APIUsageMetric, TokenUsageMetric, Workflow, WorkflowControlExecution
 from models.employees import EmployeeJob
 
 logger = get_logger(__name__)
@@ -84,37 +89,79 @@ async def chat_run_costs(database: Any, workflow_id: str) -> Dict[str, float]:
     return {run_id: round(cost, 6) for run_id, cost in costs.items()}
 
 
+async def _usage_since(session: Any, workflow_id: str, since: datetime) -> Tuple[float, int]:
+    """One workflow's calls since ``since``: USD (model calls plus paid tool
+    calls) and the model calls' tokens."""
+    since_utc = since.astimezone(timezone.utc)
+    # token_usage_metrics.created_at holds UTC without a zone;
+    # api_usage_metrics.timestamp is declared with one.
+    model_calls = await session.execute(
+        select(func.sum(TokenUsageMetric.total_cost), func.sum(TokenUsageMetric.total_tokens)).where(
+            TokenUsageMetric.workflow_id == workflow_id,
+            TokenUsageMetric.created_at >= since_utc.replace(tzinfo=None),
+        )
+    )
+    tool_calls = await session.execute(
+        select(func.sum(APIUsageMetric.cost)).where(
+            APIUsageMetric.workflow_id == workflow_id,
+            APIUsageMetric.timestamp >= since_utc,
+        )
+    )
+    model_cost, tokens = model_calls.one()
+    return float(model_cost or 0) + float(tool_calls.scalar() or 0), int(tokens or 0)
+
+
 async def workflow_cost_since(database: Any, workflow_id: str, since: datetime) -> float:
     """USD one workflow has cost since ``since``: its model calls plus its
     paid tool calls. Errors propagate."""
-    since_utc = since.astimezone(timezone.utc)
     async with database.get_session() as session:
-        # token_usage_metrics.created_at holds UTC without a zone;
-        # api_usage_metrics.timestamp is declared with one.
-        model_calls = await session.execute(
-            select(func.sum(TokenUsageMetric.total_cost)).where(
-                TokenUsageMetric.workflow_id == workflow_id,
-                TokenUsageMetric.created_at >= since_utc.replace(tzinfo=None),
-            )
+        cost, _tokens = await _usage_since(session, workflow_id, since)
+    return cost
+
+
+async def _last_resets(session: Any, since: datetime, workflow_ids: Optional[Iterable[str]] = None) -> Dict[str, datetime]:
+    # completed_at holds UTC without a zone, like token_usage_metrics.created_at.
+    query = (
+        select(WorkflowControlExecution.workflow_id, func.max(WorkflowControlExecution.completed_at))
+        .where(
+            WorkflowControlExecution.terminal_reason == WORKFLOW_RESET_REASON,
+            WorkflowControlExecution.completed_at >= since.astimezone(timezone.utc).replace(tzinfo=None),
         )
-        tool_calls = await session.execute(
-            select(func.sum(APIUsageMetric.cost)).where(
-                APIUsageMetric.workflow_id == workflow_id,
-                APIUsageMetric.timestamp >= since_utc,
-            )
-        )
-        return float(model_calls.scalar() or 0) + float(tool_calls.scalar() or 0)
+        .group_by(WorkflowControlExecution.workflow_id)
+    )
+    if workflow_ids is not None:
+        query = query.where(WorkflowControlExecution.workflow_id.in_(list(workflow_ids)))
+    result = await session.execute(query)
+    return {
+        workflow_id: at.replace(tzinfo=timezone.utc) if at.tzinfo is None else at.astimezone(timezone.utc)
+        for workflow_id, at in result.all()
+        if at is not None
+    }
+
+
+async def last_resets(database: Any, since: datetime, workflow_ids: Optional[Iterable[str]] = None) -> Dict[str, datetime]:
+    """When each workflow was last Reset at or after ``since``, as a UTC
+    instant: the time the Reset finished. A workflow not Reset since then is
+    absent. ``workflow_ids`` limits the answer to those. Errors propagate."""
+    async with database.get_session() as session:
+        return await _last_resets(session, since, workflow_ids)
 
 
 async def workflow_costs(database: Any, since: datetime) -> List[Dict[str, Any]]:
-    """USD and tokens per workflow since ``since``:
-    ``[{workflow_id, name, total_cost, total_tokens}]``.
+    """USD and tokens per workflow since ``since``: ``[{workflow_id, name,
+    total_cost, total_tokens, reset_on, cost_since_reset, tokens_since_reset}]``.
 
     ``total_tokens`` is the model calls' tokens (``TokenUsageMetric.total_tokens``:
     input, cache and output); a paid tool call adds cost and no tokens.
     Workflows come highest cost first. Calls booked with no workflow (a hire
     screen's setup call), or for a workflow deleted since, add up in one last
-    row whose ``workflow_id`` and ``name`` are ``None``. Errors propagate.
+    row whose ``workflow_id`` and ``name`` are ``None``.
+
+    ``cost_since_reset`` and ``tokens_since_reset`` count the same calls from
+    the workflow's last Reset, the figures its own page shows. ``reset_on`` is
+    the day of that Reset in ``since``'s time zone (YYYY-MM-DD), or ``None``
+    when there was none since ``since``, and then they equal the totals.
+    Errors propagate.
     """
     since_utc = since.astimezone(timezone.utc)
     async with database.get_session() as session:
@@ -132,16 +179,32 @@ async def workflow_costs(database: Any, since: datetime) -> List[Dict[str, Any]]
         )
         rows = [*model_calls.all(), *((workflow_id, cost, 0) for workflow_id, cost in tool_calls.all())]
         names = dict((await session.execute(select(Workflow.id, Workflow.name))).all())
+        # Only an employee with calls this month has a row to split.
+        booked = {workflow_id for workflow_id, _cost, _tokens in rows if workflow_id in names}
+        since_reset: Dict[str, Tuple[datetime, float, int]] = {}
+        resets = await _last_resets(session, since, booked) if booked else {}
+        for workflow_id, reset_at in resets.items():
+            since_reset[workflow_id] = (reset_at, *await _usage_since(session, workflow_id, reset_at))
 
     totals: Dict[Optional[str], Dict[str, Any]] = {}
     for workflow_id, cost, tokens in rows:
         total = totals.setdefault(workflow_id if workflow_id in names else None, {"cost": 0.0, "tokens": 0})
         total["cost"] += float(cost or 0)
         total["tokens"] += int(tokens or 0)
+    zone = since.tzinfo or timezone.utc
 
     def row(workflow_id: Optional[str]) -> Dict[str, Any]:
         total = totals[workflow_id]
-        return {"workflow_id": workflow_id, "name": names.get(workflow_id), "total_cost": round(total["cost"], 6), "total_tokens": total["tokens"]}
+        reset_at, cost, tokens = since_reset.get(workflow_id, (None, total["cost"], total["tokens"]))
+        return {
+            "workflow_id": workflow_id,
+            "name": names.get(workflow_id),
+            "total_cost": round(total["cost"], 6),
+            "total_tokens": total["tokens"],
+            "reset_on": reset_at.astimezone(zone).date().isoformat() if reset_at else None,
+            "cost_since_reset": round(cost, 6),
+            "tokens_since_reset": tokens,
+        }
 
     workflows = [row(workflow_id) for workflow_id in totals if workflow_id is not None]
     workflows.sort(key=itemgetter("total_cost"), reverse=True)

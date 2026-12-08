@@ -13,7 +13,9 @@
  * hooks/useUsageQueries.ts) and are estimates: the configured prices applied
  * to the usage each provider reported. A total that cannot be read shows a
  * dash, never a zero. An employee's row opens to its usage this month
- * (`EmployeeUsage`, the same component Home's Usage button shows). Each limit
+ * (`EmployeeUsage` counting the month, the component Home's Usage button
+ * shows counting from the employee's last Reset): a Reset starts the
+ * employee's own figures over, and this panel keeps what was spent. Each limit
  * is one of the owner's settings (`chat_run_spend_limit_usd`,
  * `employee_monthly_budget_usd`, `review_auto_accept_percent`), and its Save
  * saves that one setting and nothing else.
@@ -174,7 +176,7 @@ function CostRow({ workflow }: { workflow: WorkflowCost }) {
           </span>
         </CollapsibleTrigger>
         <CollapsibleContent className="pb-3">
-          <EmployeeUsage workflowId={workflow.workflowId} />
+          <EmployeeUsage workflowId={workflow.workflowId} period="month" />
         </CollapsibleContent>
       </Collapsible>
     </li>

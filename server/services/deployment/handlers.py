@@ -32,6 +32,7 @@ from typing import Any, Dict, Optional
 from fastapi import WebSocket
 
 from core.logging import get_logger
+from models.database import WORKFLOW_RESET_REASON
 from services.ws_handler_registry import ws_handler
 from services.deployment.control import (
     ACTIVE_STATES,
@@ -2672,7 +2673,7 @@ async def _reset_workflow(data: Dict[str, Any], websocket: WebSocket) -> Dict[st
             current = await service.transition(
                 current, expected_revision=expected_revision,
                 from_statuses={"starting", "running", "pausing", "paused", "resuming", "failed"}, status="resetting",
-                values={"terminal_reason": "workflow_reset", "completed_at": datetime.now(timezone.utc)},
+                values={"terminal_reason": WORKFLOW_RESET_REASON, "completed_at": datetime.now(timezone.utc)},
             )
 
         # The durable Reset revision supersedes socket-independent Stop
@@ -2768,7 +2769,7 @@ async def _reset_workflow(data: Dict[str, Any], websocket: WebSocket) -> Dict[st
 
     current = await service.transition(
         current, expected_revision=current.revision, from_statuses={"resetting"}, status="reset",
-        values={"terminal_reason": "workflow_reset", "completed_at": datetime.now(timezone.utc)},
+        values={"terminal_reason": WORKFLOW_RESET_REASON, "completed_at": datetime.now(timezone.utc)},
     )
     await broadcaster.broadcast({
         "type": "workflow_runtime_reset",

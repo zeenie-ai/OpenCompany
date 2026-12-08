@@ -86,7 +86,40 @@ async def test_usage_counts_one_employees_successes(container, real_database, mo
 
     got = await handlers.handle_get_employee_usage({"workflow_id": "1"}, None)
 
-    assert got == {"success": True, "tasks_this_month": 1, "since": got["since"]}
+    assert got == {"success": True, "tasks_this_month": 1, "since": got["since"], "reset_on": None, "tasks_since_reset": 1}
+
+
+async def test_usage_of_one_employee_counts_from_its_last_reset(real_database, monkeypatch):
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+
+    from models.database import WORKFLOW_RESET_REASON, WorkflowControlExecution
+    from services.employees import events, runs, summaries
+
+    monkeypatch.setattr(events, "employee_changed", lambda _workflow_id: None)
+
+    async def no_prune(_database):
+        return None
+
+    async def utc(_database):
+        return ZoneInfo("UTC")
+
+    monkeypatch.setattr(runs, "_maybe_prune", no_prune)
+    monkeypatch.setattr(summaries, "_owner_zone", utc)
+    for run_id, day in (("before", 5), ("after-1", 15), ("after-2", 16)):
+        await runs.record_run(real_database, workflow_id="1", run_id=run_id, status="success", runtime="local",
+                              finished_at=datetime(2026, 11, day, 12, 0, tzinfo=timezone.utc))
+    async with real_database.get_session() as session:
+        session.add(WorkflowControlExecution(
+            id="g1", workflow_id="1", generation=1, execution_id="g1", root_execution_id="g1", graph_hash="h",
+            idempotency_key="g1", status="reset", terminal_reason=WORKFLOW_RESET_REASON,
+            completed_at=datetime(2026, 11, 10, 8, 0, tzinfo=timezone.utc)))
+        await session.commit()
+
+    got = await summaries.employee_usage(real_database, now=datetime(2026, 11, 20, tzinfo=timezone.utc), workflow_id="1")
+
+    # Its Usage counts from the Reset; the month's count keeps every run.
+    assert got == {"tasks_this_month": 3, "since": "2026-11-01", "reset_on": "2026-11-10", "tasks_since_reset": 2}
 
 
 async def test_usage_of_an_employee_not_found(container):

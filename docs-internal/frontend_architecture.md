@@ -127,7 +127,8 @@ client/src/
 │   │   ├── CostPanel.tsx    # This month's cost by employee + two limits (per reply, and a monthly budget per
 │   │   │                    # employee) + Skip reviews when sure (a percent). One component, mounted unchanged in
 │   │   │                    # Home's Settings > Billing and Dev's Settings panel. An employee's row opens to EmployeeUsage
-│   │   ├── EmployeeUsage.tsx # One employee's month: cost, model tokens, finished tasks
+│   │   ├── EmployeeUsage.tsx # One employee's cost, model tokens, finished tasks: since their last Reset
+│   │   │                    # this month (Usage), or the whole month (the cost panel, period="month")
 │   │   ├── UsageButton.tsx  # Usage: the same button in Home's header and the editor's top toolbar,
 │   │   │                    # opening EmployeeUsage
 │   │   ├── WakeRuleButton.tsx # Wake: the same button in Home's header and the editor's top toolbar, editing
@@ -211,8 +212,9 @@ client/src/
 │   ├── useUserSettingsQuery.ts     # user_settings row Query + save mutation
 │   ├── useUsageQueries.ts          # What calls cost, from the server's usage service: USD per chat run
 │   │                               # (the figure under a reply, in Home's chat and Dev's console chat),
-│   │                               # this month's cost and tokens by employee (the cost panel, the team
-│   │                               # list, Usage) and this month's finished tasks (Billing, Usage)
+│   │                               # this month's cost and tokens by employee (the cost panel) and since
+│   │                               # each one's last Reset (the team list, Usage), and finished tasks
+│   │                               # (Billing for the month, Usage since the Reset)
 │   ├── useApiKeys.ts               # WS-based API key CRUD
 │   ├── useApiKeyValidation.ts      # Provider-specific validation helpers
 │   ├── useComponentPalette.ts / useDragAndDrop.ts / useDragWorkspaceFile.ts

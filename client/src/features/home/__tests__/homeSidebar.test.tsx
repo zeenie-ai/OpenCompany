@@ -16,6 +16,7 @@ vi.mock('../ui/pillToast', () => ({ pillToast: vi.fn() }));
 import { normalizeWorkflowControlStatus } from '@/contexts/WebSocketContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { WORKFLOW_COSTS_QUERY_KEY } from '@/hooks/useUsageQueries';
+import { monthDay } from '@/lib/format';
 import { queryClient } from '@/lib/queryClient';
 import { workflowApi } from '@/services/workflowApi';
 import { useAppStore } from '@/store/useAppStore';
@@ -96,7 +97,9 @@ describe('HomeSidebar cost', () => {
     queryClient.setQueryData(WORKFLOW_COSTS_QUERY_KEY, {
       since: '2026-11-01',
       totalCost: 4.5,
-      workflows: [{ workflowId: 'a', name: 'Maya', totalCost: 4.5, totalTokens: 1000 }],
+      workflows: [
+        { workflowId: 'a', name: 'Maya', totalCost: 4.5, totalTokens: 1000, resetOn: null, costSinceReset: 4.5, tokensSinceReset: 1000 },
+      ],
     });
 
     const { container } = mountSidebar();
@@ -104,6 +107,20 @@ describe('HomeSidebar cost', () => {
     expect(row(container, 'a')).toHaveTextContent('Receptionist · This month: $4.50');
     // Nothing booked for Theo this month.
     expect(row(container, 'b')).toHaveTextContent('Researcher · This month: $0.00');
+  });
+
+  it('shows what an employee Reset this month cost since the reset', () => {
+    queryClient.setQueryData(WORKFLOW_COSTS_QUERY_KEY, {
+      since: '2026-11-01',
+      totalCost: 4.5,
+      workflows: [
+        { workflowId: 'a', name: 'Maya', totalCost: 4.5, totalTokens: 1000, resetOn: '2026-11-12', costSinceReset: 1.25, tokensSinceReset: 200 },
+      ],
+    });
+
+    const { container } = mountSidebar();
+
+    expect(row(container, 'a')).toHaveTextContent(`Receptionist · Since the reset on ${monthDay('2026-11-12')}: $1.25`);
   });
 
   it('leaves the cost out while it can’t be read', () => {

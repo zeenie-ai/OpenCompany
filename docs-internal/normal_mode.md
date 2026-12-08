@@ -83,7 +83,7 @@ Approval waiting is implemented; activation for ordinary new generations remains
 | Folder | Contents |
 |---|---|
 | `HomeShell.tsx` | Sidebar, header, the current view (hire or one employee), the Workspace dock, Settings, the Welcome guide, the AI models dialog, the Get started checklist (on the hire view only) and the orb's stage |
-| `sidebar/`, `header/` | The team list (each employee's role and what they cost this month), New employee, the profile row; the view title, on an employee's page New conversation, Usage (the shared `components/ui/UsageButton`, see [On the employee's page](#on-the-employees-page)), Wake for an employee an app event starts (the shared `components/ui/WakeRuleButton`) and the Get started pill (standing in for the checklist's card), the Guide pill (opens the Welcome guide), the Workspace button (opens and closes the dock), the mode toggle (on an employee's page, Dev opens their workflow) and the theme button |
+| `sidebar/`, `header/` | The team list (each employee's role and what they cost this month, from their last Reset when there was one), New employee, the profile row; the view title, on an employee's page New conversation, Usage (the shared `components/ui/UsageButton`, see [On the employee's page](#on-the-employees-page)), Wake for an employee an app event starts (the shared `components/ui/WakeRuleButton`) and the Get started pill (standing in for the checklist's card), the Guide pill (opens the Welcome guide), the Workspace button (opens and closes the dock), the mode toggle (on an employee's page, Dev opens their workflow) and the theme button |
 | `onboarding/` | The Welcome guide: three steps (Welcome, Connect an AI model, Your first hire) that open on first launch and again from Guide or Settings > Help; then the Get started checklist (connect a model, hire, say hello, approve a first draft) until it is hidden, as a card in the hire view's corner (at the Workspace dock's left edge while the dock is open) and a header pill on an employee's page; and the AI models dialog, which opens whenever Home needs an AI model ([onboarding.md](./onboarding.md)) |
 | `hire/` | The hero, the composer, the template chips, the hire notice (`HireNotice.tsx`), and the starter bundles (`starters.json`), which the chips and Settings > Plugins both read |
 | `genui/` | The setup draft under the composer, and the hire itself, from a setup or a starter (below) |
@@ -884,11 +884,13 @@ The header names the employee instead of the page (`HomeHeader`: avatar,
 name, role and apps, the status pill, New conversation, Usage and, for an
 employee an app event starts, Wake). Usage
 opens what the employee cost this month, the model tokens they used and the
-tasks they finished
+tasks they finished, counted from their last Reset when there was one this
+month
 ([components/ui/UsageButton.tsx](../client/src/components/ui/UsageButton.tsx)
 around `EmployeeUsage`): the same button the editor's top toolbar shows for
-the open workflow, and the same figures an employee's row in the cost panel
-opens to ([Pricing Service](./pricing_service.md#one-employees-usage)). Wake
+the open workflow. An employee's row in the cost panel opens to the same
+figures for the whole month, because the bill keeps what was spent
+([Pricing Service](./pricing_service.md#one-employees-usage)). Wake
 ([components/ui/WakeRuleButton.tsx](../client/src/components/ui/WakeRuleButton.tsx),
 also in the editor's top toolbar) edits which app events wake them ("Wake
 {name} when"): an event the rule says is not for them is dropped before any
@@ -896,8 +898,8 @@ model runs, and an empty rule means every event. Saving
 (`set_employee_wake_rule`) changes the saved team, so a running employee
 takes the rule on Apply. The summary's `wake_rule` is null for an employee no
 app event starts, which hides the button. The
-team list shows each employee's cost this month beside their role, left out
-while it can't be read. The pencil beside
+team list shows each employee's cost beside their role, counted as Usage
+counts it, left out while it can't be read. The pencil beside
 the name renames them, and the avatar's menu uploads a photo for a hired
 employee or takes it away ([data/identity.ts](../client/src/features/home/data/identity.ts));
 the photo then stands in for their initial in the sidebar, the header, the
@@ -1324,7 +1326,9 @@ Billing's count of this month's tasks (from the 1st, in the owner's timezone,
 across the whole team) is always complete, and so is one employee's
 (`get_employee_usage {workflow_id}`). `get_employee_usage` also returns that
 1st as `since` (YYYY-MM-DD), so the page names the period in the owner's own
-terms.
+terms. One employee's answer adds `reset_on`, the day of their last Reset
+this month (null when there was none), and `tasks_since_reset`, the runs
+since then, which their Usage shows.
 
 ## Settings
 
@@ -1354,7 +1358,8 @@ changing page clears it.
   ([components/ui/CostPanel.tsx](../client/src/components/ui/CostPanel.tsx)),
   the same component Dev's Settings panel mounts: an estimate of what model
   calls and paid tools cost this month (`get_workflow_costs`, from the usage
-  service), one row per employee, which opens to that employee's usage, and
+  service), one row per employee, which opens to that employee's usage this
+  month (a Reset starts the figures their Usage shows over, not these), and
   "Other" for calls that belong to none, "Spend limit per reply", whose Save
   limit writes only
   `chat_run_spend_limit_usd` (0 means no limit), and "Monthly budget per
@@ -1457,8 +1462,8 @@ WebSocket requests (snake_case; failures come back as `success: false` with an
 |---|---|---|
 | `list_employees` | `{}` | `{employees}`; each summary's `canvas_node_id` is its Canvas board: the one it was hired with, else the graph's first Canvas node, else null. `browser_request` is a browser waiting for the owner (`{node_id, reason, since}`), else null. `talk` is `{state: "on" \| "off" \| "unsupported", agent_node_id}` (the agent that answers the owner; not in `watch_node_ids`). `task` is `{label, text}`, or null when the page already says it (a running employee with Talk on whose only work is the owner's messages). `asks_first` is the hire's "ask me first" rule (built in Dev mode: whether it has an approval gate). `pending_changes` is true when the saved graph's structure differs from the live generation's snapshot. `photo_url` is the photo the owner gave them (the workspace file route, versioned), else null. `wake_rule` is the rule that decides which app events wake a team employee (`""` when none is set), null when no app event starts them. `activation_state` is how the hire's own start went (`saved`, `blocked`, `running` or `failed`), null for a workflow built in the editor |
 | `get_employee` | `{workflow_id}` | the summary plus `description`, `job`, `plan`, `rules`, `choices`, `trigger_text`, `last_run`, `latest_report` |
-| `get_employee_usage` | `{workflow_id?}` | `{tasks_this_month, since}` (successful runs since the 1st, owner's timezone; the whole team's, or one employee's with `workflow_id`, `not_found` when it is not the owner's; `since` is that 1st as YYYY-MM-DD) |
-| `get_workflow_costs` | `{}` | `{since, total_cost, workflows: [{workflow_id, name, total_cost, total_tokens}]}`: this month's estimated cost in USD and model tokens by employee, highest cost first, then one row with a null id and name for calls that belong to no employee. Answered by the usage service ([Pricing Service](./pricing_service.md)), read by the cost panel |
+| `get_employee_usage` | `{workflow_id?}` | `{tasks_this_month, since}` (successful runs since the 1st, owner's timezone; the whole team's, or one employee's with `workflow_id`, `not_found` when it is not the owner's; `since` is that 1st as YYYY-MM-DD). One employee's adds `{reset_on, tasks_since_reset}`: the day of their last Reset this month (null when there was none) and the runs since it |
+| `get_workflow_costs` | `{}` | `{since, total_cost, workflows: [{workflow_id, name, total_cost, total_tokens, reset_on, cost_since_reset, tokens_since_reset}]}`: this month's estimated cost in USD and model tokens by employee, highest cost first, then one row with a null id and name for calls that belong to no employee, and each employee's figures since their last Reset this month (`reset_on` null and the month's figures when there was none). Answered by the usage service ([Pricing Service](./pricing_service.md)): the cost panel reads the month, the team list and Usage the figures since the Reset |
 | `generate_employee_setup` | `{job, refine?, history?, draft_token, model?}` (`model`: the hire composer's pick, `provider::model`; none or `auto` is Auto) | `{draft_token, reply, provider, model, usage, retried, finish_reason, apps}`; `apps` maps each app the reply mentions to its AppRef plus `can_trigger`; `model_unavailable` with `detail` when the pick can't answer |
 | `cancel_employee_setup` | `{draft_token}` | `{cancelled}` |
 | `get_hire_models` | `{}` | `{auto, models, efforts}`: the hire composer's model picker, rows as `get_chat_models` sends them; Auto's `description` says which model a hire gets without a pick. The owner's choice is `hire_model` / `hire_effort` in `get_user_settings`, saved with `save_user_settings` (refused with `chat_choice_refused` and `detail`) |

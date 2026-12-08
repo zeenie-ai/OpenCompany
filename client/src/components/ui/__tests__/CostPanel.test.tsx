@@ -101,6 +101,24 @@ describe('CostPanel', () => {
     expect(socket.sendRequest).toHaveBeenCalledWith('get_employee_usage', { workflow_id: 'wf_1' });
   });
 
+  it('keeps the whole month for an employee Reset this month', async () => {
+    replies.get_workflow_costs = {
+      ...COSTS,
+      workflows: [{ ...COSTS.workflows[0], reset_on: '2026-11-12', cost_since_reset: 1.5, tokens_since_reset: 400 }, ...COSTS.workflows.slice(1)],
+    };
+    replies.get_employee_usage = { success: true, tasks_this_month: 7, since: '2026-11-01', reset_on: '2026-11-12', tasks_since_reset: 2 };
+    renderPanel();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Mira/ }));
+
+    // A Reset starts the employee's own figures over; the bill keeps what was spent.
+    const usage = await screen.findByLabelText('Usage this month');
+    expect(within(usage).getByText('$9.25')).toBeInTheDocument();
+    expect(within(usage).getByText((1840210).toLocaleString())).toBeInTheDocument();
+    expect(await within(usage).findByText('7')).toBeInTheDocument();
+    expect(screen.getByText(`Since ${monthDay('2026-11-01')}. The cost is an estimate.`)).toBeInTheDocument();
+  });
+
   it('has nothing to open for calls that belong to no employee', async () => {
     renderPanel();
     await screen.findByRole('list', { name: 'Cost by employee' });

@@ -5,7 +5,8 @@ the Home sidebar. ``get_employee {workflow_id}`` -> ``{employee}``: one
 summary plus what the employee card and its setup screen show.
 ``get_employee_usage {workflow_id?}`` -> ``{tasks_this_month, since}``: the
 whole team's for Settings > Billing, or one employee's (``not_found`` when it
-is not the owner's) for its Usage.
+is not the owner's) for its Usage, which adds ``reset_on`` and
+``tasks_since_reset`` (its Usage counts from its last Reset this month).
 Shapes are documented in services/employees/summaries.py.
 
 Two change the employee, and answer with its fresh summary

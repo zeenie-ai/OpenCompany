@@ -113,12 +113,40 @@ describe('useWorkflowCostsQuery', () => {
         since: '2026-11-01',
         totalCost: 3.5,
         workflows: [
-          { workflowId: 'wf_1', name: 'Mira', totalCost: 3, totalTokens: 120000 },
-          { workflowId: null, name: null, totalCost: 0.5, totalTokens: 0 },
+          // A server from before the Reset fields: the employee's own figures are the month's.
+          { workflowId: 'wf_1', name: 'Mira', totalCost: 3, totalTokens: 120000, resetOn: null, costSinceReset: 3, tokensSinceReset: 120000 },
+          { workflowId: null, name: null, totalCost: 0.5, totalTokens: 0, resetOn: null, costSinceReset: 0.5, tokensSinceReset: 0 },
         ],
       }),
     );
     expect(socket.sendRequest).toHaveBeenCalledWith('get_workflow_costs', {});
+  });
+
+  it('reads each employee’s cost and tokens since their last Reset', async () => {
+    socket.sendRequest.mockResolvedValue({
+      success: true,
+      since: '2026-11-01',
+      total_cost: 3,
+      workflows: [
+        {
+          workflow_id: 'wf_1',
+          name: 'Mira',
+          total_cost: 3,
+          total_tokens: 120000,
+          reset_on: '2026-11-12',
+          cost_since_reset: 0.75,
+          tokens_since_reset: 30000,
+        },
+      ],
+    });
+
+    const { result } = renderHook(() => useWorkflowCostsQuery(), { wrapper });
+
+    await waitFor(() =>
+      expect(result.current.data?.workflows).toEqual([
+        { workflowId: 'wf_1', name: 'Mira', totalCost: 3, totalTokens: 120000, resetOn: '2026-11-12', costSinceReset: 0.75, tokensSinceReset: 30000 },
+      ]),
+    );
   });
 
   it('fails when the server could not read them', async () => {
@@ -152,16 +180,26 @@ describe('useEmployeeUsageQuery', () => {
 
     const { result } = renderHook(() => useEmployeeUsageQuery(), { wrapper });
 
-    await waitFor(() => expect(result.current.data).toEqual({ tasksThisMonth: 12, since: '2026-11-01' }));
+    await waitFor(() =>
+      expect(result.current.data).toEqual({ tasksThisMonth: 12, since: '2026-11-01', resetOn: null, tasksSinceReset: 12 }),
+    );
     expect(socket.sendRequest).toHaveBeenCalledWith('get_employee_usage', {});
   });
 
-  it('reads one employee’s tasks this month', async () => {
-    socket.sendRequest.mockResolvedValue({ success: true, tasks_this_month: 3, since: '2026-11-01' });
+  it('reads one employee’s tasks this month and since their last Reset', async () => {
+    socket.sendRequest.mockResolvedValue({
+      success: true,
+      tasks_this_month: 3,
+      since: '2026-11-01',
+      reset_on: '2026-11-12',
+      tasks_since_reset: 1,
+    });
 
     const { result } = renderHook(() => useEmployeeUsageQuery('wf_1'), { wrapper });
 
-    await waitFor(() => expect(result.current.data).toEqual({ tasksThisMonth: 3, since: '2026-11-01' }));
+    await waitFor(() =>
+      expect(result.current.data).toEqual({ tasksThisMonth: 3, since: '2026-11-01', resetOn: '2026-11-12', tasksSinceReset: 1 }),
+    );
     expect(socket.sendRequest).toHaveBeenCalledWith('get_employee_usage', { workflow_id: 'wf_1' });
   });
 

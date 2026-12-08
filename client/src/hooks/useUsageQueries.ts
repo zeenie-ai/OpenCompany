@@ -11,13 +11,15 @@
  * also reads again on `agent.instance.updated` for its workflow.
  *
  * `useWorkflowCostsQuery()` is this month's cost and model tokens by
- * employee (`get_workflow_costs`), for the cost panel, the cost under each
- * name in Home's team list and an employee's usage. It is read again whenever
- * one of them opens, because calls are booked while it is closed.
+ * employee (`get_workflow_costs`), for the cost panel, and the same since each
+ * employee's last Reset this month, for the cost under each name in Home's
+ * team list and an employee's usage: a Reset starts an employee's own figures
+ * over, while the cost panel keeps counting the month. It is read again
+ * whenever one of them opens, because calls are booked while it is closed.
  *
  * `useEmployeeUsageQuery(workflowId?)` is this month's finished tasks
  * (`get_employee_usage`): the whole team's for Settings > Billing, one
- * employee's for its usage.
+ * employee's for its usage, with the count since its last Reset.
  *
  * `invalidateUsage(queryClient)` reads both again, once per burst; Home's
  * employee broadcasts call it, since a run that finishes, a rename and a
@@ -69,6 +71,11 @@ export interface WorkflowCost {
   totalCost: number;
   /** The model calls' tokens, cached ones included; paid tools add none. */
   totalTokens: number;
+  /** The day of the employee's last Reset this month, as YYYY-MM-DD, or null. */
+  resetOn: string | null;
+  /** Its cost and tokens since that Reset; the month's when there was none. */
+  costSinceReset: number;
+  tokensSinceReset: number;
 }
 
 export interface WorkflowCosts {
@@ -81,8 +88,12 @@ export interface WorkflowCosts {
 
 export const WORKFLOW_COSTS_QUERY_KEY = ['workflowCosts'] as const;
 
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+// The Reset fields are optional so a backend from before them (one not yet
+// restarted) still shows the month's figures instead of none.
 const workflowCostsSchema = z.object({
-  since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  since: z.string().regex(DAY),
   total_cost: z.number(),
   workflows: z.array(
     z.object({
@@ -90,6 +101,9 @@ const workflowCostsSchema = z.object({
       name: z.string().nullable(),
       total_cost: z.number(),
       total_tokens: z.number().int().min(0),
+      reset_on: z.string().regex(DAY).nullable().optional(),
+      cost_since_reset: z.number().optional(),
+      tokens_since_reset: z.number().int().min(0).optional(),
     }),
   ),
 });
@@ -113,6 +127,9 @@ export function useWorkflowCostsQuery() {
           name: workflow.name,
           totalCost: workflow.total_cost,
           totalTokens: workflow.total_tokens,
+          resetOn: workflow.reset_on ?? null,
+          costSinceReset: workflow.cost_since_reset ?? workflow.total_cost,
+          tokensSinceReset: workflow.tokens_since_reset ?? workflow.total_tokens,
         })),
       };
     },
@@ -123,6 +140,10 @@ export interface EmployeeUsage {
   tasksThisMonth: number;
   /** The first day of the counted month in the owner's time zone, as YYYY-MM-DD. */
   since: string;
+  /** One employee's last Reset this month, as YYYY-MM-DD, or null (always null for the team). */
+  resetOn: string | null;
+  /** Its finished tasks since that Reset; the month's when there was none. */
+  tasksSinceReset: number;
 }
 
 /** The team's count; one employee's is under its workflow id. */
@@ -130,13 +151,15 @@ export const EMPLOYEE_USAGE_QUERY_KEY = ['employeeUsage'] as const;
 
 const employeeUsageSchema = z.object({
   tasks_this_month: z.number().int().min(0),
-  since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  since: z.string().regex(DAY),
+  reset_on: z.string().regex(DAY).nullable().optional(),
+  tasks_since_reset: z.number().int().min(0).optional(),
 });
 
 /** Finished tasks this month, counted on the server from the run records in
- *  the owner's time zone: one employee's with a `workflowId`, else the whole
- *  team's. Read again whenever a reader opens, because runs finish while it
- *  is closed. */
+ *  the owner's time zone: one employee's with a `workflowId` (and the count
+ *  since its last Reset), else the whole team's. Read again whenever a
+ *  reader opens, because runs finish while it is closed. */
 export function useEmployeeUsageQuery(workflowId?: string) {
   const { sendRequest, isReady } = useWebSocketActions();
   return useQuery<EmployeeUsage, Error>({
@@ -148,7 +171,12 @@ export function useEmployeeUsageQuery(workflowId?: string) {
       if (reply?.success === false) throw new Error(reply.error || "Couldn't count this month's tasks");
       const parsed = employeeUsageSchema.safeParse(reply);
       if (!parsed.success) throw new Error("Couldn't count this month's tasks");
-      return { tasksThisMonth: parsed.data.tasks_this_month, since: parsed.data.since };
+      return {
+        tasksThisMonth: parsed.data.tasks_this_month,
+        since: parsed.data.since,
+        resetOn: parsed.data.reset_on ?? null,
+        tasksSinceReset: parsed.data.tasks_since_reset ?? parsed.data.tasks_this_month,
+      };
     },
   });
 }

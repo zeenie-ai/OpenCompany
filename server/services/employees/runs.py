@@ -128,7 +128,12 @@ async def done_this_month(
 ) -> int:
     """Successful runs since the 1st of the month in the owner's zone: one
     workflow's when ``workflow_id`` is given, else every workflow's."""
-    since = start_of_month(now or _utcnow(), zone)
+    return await done_since(database, start_of_month(now or _utcnow(), zone), workflow_id=workflow_id)
+
+
+async def done_since(database: Any, since: datetime, *, workflow_id: Optional[str] = None) -> int:
+    """Successful runs that finished at or after ``since``: one workflow's
+    when ``workflow_id`` is given, else every workflow's."""
     query = (
         select(func.count())
         .select_from(WorkflowRunRecord)

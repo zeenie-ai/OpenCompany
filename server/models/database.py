@@ -552,6 +552,11 @@ WORKFLOW_CONTROL_ACTIVE_STATES = frozenset(
     {"starting", "running", "pausing", "paused", "resuming", "resetting"}
 )
 
+# The ``terminal_reason`` a Reset gives the generation it ends, with the time
+# it finished in ``completed_at`` (services/deployment/handlers.py). An
+# employee's own usage figures count from the last one (services/usage).
+WORKFLOW_RESET_REASON = "workflow_reset"
+
 
 class WorkflowControlExecution(SQLModel, table=True):
     """Durable control generation for one saved workflow deployment."""

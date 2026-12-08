@@ -489,8 +489,14 @@ costs = await workflow_costs(database, since)
 
 The commands are `get_chat_run_costs {workflow_id}`, answering
 `{runs: {run_id: usd}}`, and `get_workflow_costs {}`, answering
-`{since, total_cost, workflows: [{workflow_id, name, total_cost, total_tokens}]}`
-with `since` as YYYY-MM-DD.
+`{since, total_cost, workflows: [{workflow_id, name, total_cost, total_tokens,
+reset_on, cost_since_reset, tokens_since_reset}]}` with `since` as YYYY-MM-DD.
+The last three are the employee's own figures (see "One employee's usage"
+below): the same calls counted from its last Reset this month, which
+`last_resets` reads from the generation the Reset ended
+(`terminal_reason` = `WORKFLOW_RESET_REASON`, finished at `completed_at`).
+`reset_on` is that day in the owner's time zone, or null when there was no
+Reset this month, and then they equal the month's figures.
 
 Not counted, because nothing books them: Claude Code and Codex agents, the
 RLM agent, standalone chat-model nodes, in-process agents without a memory
@@ -632,9 +638,8 @@ shows the refusal's code, as it does for its other control refusals.
 
 ### One employee's usage
 
-`client/src/components/ui/EmployeeUsage.tsx` shows one employee's month: the
-cost, the model tokens and the tasks finished, with "Since {Mon D}". One
-component, in three places:
+`client/src/components/ui/EmployeeUsage.tsx` shows one employee's cost, model
+tokens and finished tasks. One component, in three places, counted two ways:
 
 - **Home's header**, on an employee's page: the Usage button
   (`client/src/components/ui/UsageButton.tsx`), which opens a popover holding
@@ -643,21 +648,33 @@ component, in three places:
   `workflowId`): the same button in the toolbar's shape, the way the theme
   button is shared. The popover is modal in both, because the editor's canvas
   stops the press that would otherwise close it.
-- **The cost panel**: an employee's row opens to it.
+- **The cost panel**: an employee's row opens to it (`period="month"`).
+
+The Usage button counts from the employee's last Reset this month, or from
+the 1st when there was none, with "Since the reset on {Mon D}" or "Since
+{Mon D}" under the figures: a Reset starts the employee's own figures over,
+as it starts their chat over. The cost panel counts the whole month, Resets
+included, because it is the bill: a Reset does not unspend money. The monthly
+budget counts the month too (`workflow_cost_since` from `month_start`), so a
+Reset does not give an employee its budget back. Apply and Turn on Talk are
+not Resets and change neither.
 
 The cost and tokens are that employee's row of `get_workflow_costs`, the
-query the cost panel reads, so the figures always agree; an employee with no
-row had nothing booked and shows $0.00 and 0 tokens. Tokens are the model
-calls' `total_tokens`, cached ones included. The tasks are
-`get_employee_usage {workflow_id}`, that employee's successful runs since the
-1st (see [Normal Mode](./normal_mode.md#done-today)). Each figure that can't
-be read shows a dash. Both queries are read again whenever the usage opens,
-and Home's employee broadcasts read them again while it is open
-(`invalidateUsage`, once per burst), since a finished run, a rename and a
-removal change them.
+query the cost panel reads (`total_cost` / `total_tokens` for the month,
+`cost_since_reset` / `tokens_since_reset` since the Reset), so the figures
+always agree; an employee with no row had nothing booked and shows $0.00 and
+0 tokens. Tokens are the model calls' `total_tokens`, cached ones included.
+The tasks are `get_employee_usage {workflow_id}`, that employee's successful
+runs since the 1st (`tasks_this_month`) and since its last Reset
+(`tasks_since_reset`, with the Reset's day as `reset_on`; see
+[Normal Mode](./normal_mode.md#done-today)). Each figure that can't be read
+shows a dash. Both queries are read again whenever the usage opens, and Home's
+employee broadcasts read them again while it is open (`invalidateUsage`, once
+per burst), since a finished run, a rename and a removal change them.
 
-Home's team list shows each employee's cost this month beside their role, from
-the same query, and leaves it out while it can't be read.
+Home's team list shows each employee's cost beside their role, from the same
+query and counted as the Usage button counts it, and leaves it out while it
+can't be read.
 
 ### The cost under a reply
 
@@ -734,13 +751,13 @@ Nothing to add. `ApiUsageSection` renders whatever services come back from
 | `server/services/plugin/operation.py` | `@Operation` decorator + `OperationSpec.cost`, metadata nothing reads |
 | `server/models/database.py` | `APIUsageMetric`, `TokenUsageMetric` models |
 | `server/services/usage/recording.py` | `record_api_usage()` and `record_llm_usage()`: one usage row per call; neither raises |
-| `server/services/usage/summaries.py` | `api_usage_summary()`, `provider_usage_summary()`, `chat_run_costs()`, `workflow_costs()`, `month_start()` |
+| `server/services/usage/summaries.py` | `api_usage_summary()`, `provider_usage_summary()`, `chat_run_costs()`, `workflow_costs()` (the month, and each employee's figures since its last Reset), `last_resets()`, `month_start()` |
 | `server/services/usage/limit.py` | `resolve_spend_limit()`, `spend_limit_notice()`: the spend limit of a chat run. `monthly_budget_reached()`: the monthly budget of an employee |
 | `server/services/usage/handlers.py` | The `get_api_usage_summary` / `get_provider_usage_summary` / `get_chat_run_costs` / `get_workflow_costs` commands |
 | `client/src/components/credentials/sections/ApiUsageSection.tsx` | Per-service API usage + cost display |
 | `client/src/components/credentials/sections/LlmUsageSection.tsx` | Per-provider token usage + cost display |
 | `client/src/hooks/useApiKeys.ts` | `getAPIUsageSummary` / `getProviderUsageSummary` |
-| `client/src/hooks/useUsageQueries.ts` | `useChatRunCostsQuery` (a reply's cost), `useWorkflowCostsQuery` (this month's cost and tokens by employee), `useEmployeeUsageQuery` (this month's finished tasks, the team's or one employee's) and `invalidateUsage` |
-| `client/src/components/ui/CostPanel.tsx` | The cost panel: this month's cost by employee, each employee's row opening to their usage, the spend limit of a reply, the monthly budget of an employee and Skip reviews when sure, in Home's Billing and Dev's Settings |
-| `client/src/components/ui/EmployeeUsage.tsx` | One employee's usage this month: cost, tokens, finished tasks |
+| `client/src/hooks/useUsageQueries.ts` | `useChatRunCostsQuery` (a reply's cost), `useWorkflowCostsQuery` (this month's cost and tokens by employee, and each one's since its last Reset), `useEmployeeUsageQuery` (this month's finished tasks, the team's or one employee's, with one employee's since its last Reset) and `invalidateUsage` |
+| `client/src/components/ui/CostPanel.tsx` | The cost panel: this month's cost by employee, each employee's row opening to their month, the spend limit of a reply, the monthly budget of an employee and Skip reviews when sure, in Home's Billing and Dev's Settings |
+| `client/src/components/ui/EmployeeUsage.tsx` | One employee's usage: cost, tokens, finished tasks, since its last Reset this month (the Usage button) or for the whole month (`period="month"`, the cost panel) |
 | `client/src/components/ui/UsageButton.tsx` | The Usage button, in Home's header and the editor's top toolbar |
