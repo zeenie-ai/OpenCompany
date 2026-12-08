@@ -1,6 +1,7 @@
 # Private Pi SDK host
 
-This package pins the full Earendil Pi Coding Agent SDK to 1.1.0 and builds two
+This package pins the full Earendil Pi Coding Agent SDK (`package.json`; no
+other file names its version) and builds two
 hosts. The maintenance driver manages one assistant response and its tool batch;
 model requests and tool effects are performed by OpenCompany Temporal leaves,
 never by the driver process. The separate tool host executes SDK tools inside
@@ -21,7 +22,7 @@ Run `bun install --frozen-lockfile`, `bun test`, and `bun run typecheck` here.
   from `PI_PACKAGE_DIR`, and the Python driver points that at this folder.
 - `THIRD-PARTY-LICENSES.txt`: the licenses of the inlined packages.
 
-The build fails when the installed SDK differs from the pin in `src/types.ts`.
+The build fails when the installed SDK differs from the pin in `package.json`.
 It rebuilds `dist/` whole, so a file left by an earlier build never ships.
 `bun run test:distribution` runs the built bundle from a folder outside the
 repository. CLI, desktop and Docker ship these four files.
@@ -60,11 +61,14 @@ a 30-second default deadline (maximum 600 seconds), SDK process-tree
 cancellation and the Python leaf's independent bounded watchdog/cleanup.
 Truncated shell output is retained under `.pi-output/` in the workflow
 workspace; SDK result paths are rewritten so Pi Read File can retrieve it.
+The SDK names that file in progress updates while it still writes it. When a
+write or the close fails it removes the file and reports the reason
+(`fullOutputError`), and the runner then returns the SDK's result as it is.
 
 Search Text requires `rg` (ripgrep) on PATH. Find Files supplies the SDK's glob
 operation using `rg --files`, preserving `.gitignore` filtering without an `fd`
-dependency. `PI_OFFLINE=1` prevents automatic downloads. Windows Bash uses Git
-Bash or a configured Bash installation; PowerShell is Windows-only. Missing
+dependency. `PI_OFFLINE=1` prevents automatic downloads. Windows Bash is Git
+Bash, else another `bash.exe` on PATH; PowerShell is Windows-only. Missing
 executables are reported as tool errors.
 
 The leaf protocol accepts one LF-delimited `{protocol:1,tool,cwd,args}` request,
@@ -74,7 +78,7 @@ or `{ok:false,error}` response. Frames are bounded to 16 MiB, and the parent
 retains ownership of timeout, cancellation, approvals and result recording.
 
 Without a build, a source checkout resolves `src/index.ts` for the maintenance
-driver and `src/tool-host.ts` for tool activities against this folder's pinned
+driver and `src/tool-host.ts` for tool activities against this folder's installed
 `node_modules` (`server/services/pi_runtime.py`). A packaged install without
 `dist/tool-host.js` must be rebuilt.
 

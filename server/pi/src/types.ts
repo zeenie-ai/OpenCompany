@@ -1,7 +1,6 @@
 import type { SessionEntry, SessionHeader } from "@earendil-works/pi-coding-agent";
 
 export const PROTOCOL_VERSION = 1;
-export const SDK_VERSION = "1.1.0";
 export const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 export const INLINE_LIMIT_BYTES = 256 * 1024;
 
@@ -53,7 +52,8 @@ export interface ModelWire {
 }
 export interface Snapshot {
   version: 1;
-  sdk_version: "1.1.0";
+  /** The SDK that wrote the snapshot; another version rebuilds the session from Context. */
+  sdk_version: string;
   scope: Scope;
   turn: number;
   epoch: number;
@@ -115,7 +115,7 @@ export type OperationResult = ModelResult | ToolResult | MessageWire;
 export interface TurnCheckpoint {
   type: "turn_checkpoint";
   protocol: 1;
-  sdk_version: "1.1.0";
+  sdk_version: string;
   scope: Scope;
   turn: number;
   epoch: number;

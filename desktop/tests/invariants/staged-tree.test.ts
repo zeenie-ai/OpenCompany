@@ -87,7 +87,9 @@ describe.skipIf(!staged)("staged app-root", () => {
     expect(/from\s+["']@earendil-works\//.test(tools)).toBe(false);
     const sdk = JSON.parse(readFileSync(join(pi, "dist", "package.json"), "utf-8")) as { name: string; version: string };
     expect(sdk.name).toBe("@earendil-works/pi-coding-agent");
-    expect(sdk.version).toBe("1.1.0");
+    // The bundle holds the SDK the Pi host pins, whichever version that is.
+    const host = JSON.parse(readFileSync(join(DESKTOP, "..", "server", "pi", "package.json"), "utf-8")) as { dependencies: Record<string, string> };
+    expect(sdk.version).toBe(host.dependencies[sdk.name]);
     expect(readdirSync(join(pi, "dist")).sort()).toEqual(["THIRD-PARTY-LICENSES.txt", "index.js", "package.json", "tool-host.js"]);
     expect(readdirSync(pi)).toEqual(["dist"]);
   });
@@ -98,7 +100,9 @@ describe.skipIf(!staged)("staged app-root", () => {
     expect(stagedPkg.version).toBe(root.version);
     const manifest = JSON.parse(readFileSync(join(STAGE, "manifest.json"), "utf-8")) as { appVersion: string; runtimes: Record<string, string> };
     expect(manifest.appVersion).toBe(root.version);
-    expect(manifest.runtimes.python ?? "").toMatch(/^3\.12\./);
+    // runtimes.json's Python must be the repository's .python-version line.
+    const pythonLine = readFileSync(join(DESKTOP, "..", ".python-version"), "utf-8").trim();
+    expect((manifest.runtimes.python ?? "").startsWith(`${pythonLine}.`)).toBe(true);
     expect(manifest.runtimes.bun ?? "").toMatch(/^\d+\.\d+\.\d+$/);
     expect(manifest.runtimes.node).toBeUndefined();
   });

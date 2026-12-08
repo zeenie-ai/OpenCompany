@@ -5,7 +5,7 @@
 | Category | filesystem / tool |
 | Node | [`server/nodes/filesystem/pi_bash`](../../../server/nodes/filesystem/pi_bash/__init__.py) |
 | Agent tool | `pi_bash` |
-| SDK tool | Pi 1.1.0 `bash` |
+| SDK tool | Pi `bash` |
 | Approval class | send; unsafe to repeat after interruption |
 
 Runs a Bash command with the workflow workspace as its working directory.
@@ -19,7 +19,7 @@ open-world command runner, not a filesystem sandbox.
 | `command` | Required Bash command |
 | `timeout` | Seconds; default 30, minimum 1, maximum 600 |
 
-On Windows, Pi resolves Git Bash or another `bash.exe` on PATH. Linux and macOS
+On Windows, Pi uses Git Bash, else another `bash.exe` on PATH. Linux and macOS
 use `/bin/bash`, then Bash on PATH, then `sh`.
 The node runs through
 [`execute_pi_tool`](../../../server/services/pi_builtin_tools.py), which invokes
@@ -33,7 +33,9 @@ command timeout. Output and SDK exit/truncation details are returned through
 the standard node/tool path; a nonzero exit is a tool failure.
 Full output for truncated results is saved under `.pi-output/` in the workflow
 workspace. Returned paths can be read with [Pi Read File](./piRead.md); the
-terminal shows the SDK's bounded output tail.
+terminal shows the SDK's bounded output tail. When Pi cannot save that file (a
+full disk, a quota), the result still carries the truncated output, with the
+reason in place of a path.
 
 The normal command approval and interrupted-call guard remain active. Retrying
 an activity does not authorize rerunning an uncertain command. The maintenance

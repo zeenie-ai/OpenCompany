@@ -1,4 +1,5 @@
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
+import {WriteStream} from "node:fs";
 import {mkdir, readFile, realpath, rm, symlink, writeFile} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
 import {join, resolve, sep} from "node:path";
@@ -79,6 +80,21 @@ describe("Pi built-in leaf tools", () => {
     expect(matches).toContain("match.txt:1: needle");
     expect(matches).not.toContain("ignored.txt");
   });
+  test("grep takes a glob with a folder part relative to the searched directory", async () => {
+    const directory = join(workspace, "globbed");
+    await mkdir(join(directory, "src"), {recursive: true});
+    await mkdir(join(directory, "pkg", "src"), {recursive: true});
+    await writeFile(join(directory, "src", "near.ts"), "needle\n");
+    await writeFile(join(directory, "pkg", "src", "far.ts"), "needle\n");
+    const matches = text(await call("grep", {path: "globbed", pattern: "needle", literal: true, glob: "src/*.ts"}));
+    expect(matches).toContain("src/near.ts:1: needle");
+    expect(matches).not.toContain("far.ts");
+  });
+  test("edit keeps the line endings of the lines it leaves alone", async () => {
+    await writeFile(join(workspace, "mixed.txt"), "one\r\ntwo\nthree\r\nfour\n");
+    await call("edit", {path: "mixed.txt", edits: [{oldText: "two", newText: "2a\n2b"}]});
+    expect(await readFile(join(workspace, "mixed.txt"), "utf8")).toBe("one\r\n2a\n2b\nthree\r\nfour\n");
+  });
   test("requires a bounded shell deadline even for raw protocol callers", () => {
     expect(validateBuiltinRequest({protocol: 1, tool: "bash", cwd: workspace, args: {command: "echo ok"}}).args.timeout).toBe(30);
     for (const timeout of [0, Infinity, 601]) expect(() => validateBuiltinRequest({protocol: 1, tool: "bash", cwd: workspace, args: {command: "echo ok", timeout}})).toThrow("timeout");
@@ -98,6 +114,25 @@ describe("Pi built-in leaf tools", () => {
     expect(text(result)).toContain(outputPath);
     expect(text(await call("read", {path: outputPath}))).toContain("exceeds");
   });
+  test("returns Pi's own result when Pi could not save the full output", async () => {
+    // A full disk or a quota can fail the file only when it is closed. Pi has named the
+    // file in a progress update by then; it removes the file and gives the reason instead.
+    const stream = WriteStream.prototype as unknown as {_destroy(error: Error | null, done: (error?: Error | null) => void): void};
+    const destroy = stream._destroy;
+    stream._destroy = function (this: WriteStream, error, done) {
+      const quota = /pi-bash-[a-f0-9]{16}\.log$/.test(String(this.path)) ? new Error("disk quota exceeded") : null;
+      destroy.call(this, error, failure => done(failure ?? quota));
+    };
+    try {
+      const result = await call("bash", {command: "printf '%060000d' 0", timeout: 5});
+      expect(result.isError).toBeUndefined();
+      expect(result.details?.fullOutputPath).toBeUndefined();
+      expect(result.details?.fullOutputError).toBe("disk quota exceeded");
+      expect(text(result)).toContain("Could not save the full output: disk quota exceeded");
+      await expect(call("bash", {command: "printf '%060000d' 0; sleep 8", timeout: 1}))
+        .rejects.toThrow("Could not save the full output: disk quota exceeded");
+    } finally {stream._destroy = destroy;}
+  }, 20000);
   test("bash timeout stops its child and retains partial output", async () => {
     const started = performance.now();
     // Windows process-tree termination has variable overhead. A child whose

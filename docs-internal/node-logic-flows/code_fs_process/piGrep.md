@@ -5,7 +5,7 @@
 | Category | filesystem / tool |
 | Node | [`server/nodes/filesystem/pi_grep`](../../../server/nodes/filesystem/pi_grep/__init__.py) |
 | Agent tool | `pi_grep` |
-| SDK tool | Pi 1.1.0 `grep` |
+| SDK tool | Pi `grep` |
 | Approval class | read; safe to repeat |
 
 Searches file contents in the workflow workspace using Pi's built-in grep
@@ -17,7 +17,7 @@ New [Coding Agents](../specialized_agents/coding_agent.md) include this connecti
 |---|---|
 | `pattern` | Required regular expression, or literal text when `literal` is true |
 | `path` | Optional file or directory within the workspace |
-| `glob` | Optional filename glob |
+| `glob` | Optional file glob, relative to `path` (`src/**/*.ts`); without a `/` it matches file names at any depth (`*.ts`) |
 | `ignoreCase` | Optional case-insensitive matching |
 | `literal` | Optional fixed-string matching |
 | `context` | Optional surrounding line count |

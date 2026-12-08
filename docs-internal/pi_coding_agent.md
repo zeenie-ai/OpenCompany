@@ -1,7 +1,8 @@
 # Pi Coding Agent
 
 New Coding Agent (`coding_agent`) executions use
-`@earendil-works/pi-coding-agent@1.1.0`. The full SDK session owns an
+`@earendil-works/pi-coding-agent`, at the version `server/pi/package.json`
+pins ([Moving the SDK pin](#moving-the-sdk-pin)). The full SDK session owns an
 assistant response and its tool batch. `PiCodingAgentWorkflow` owns durable
 admission, effects, results and recovery. OpenCompany's current provider
 transport, gateway, credentials, tool policies and Context remain authoritative.
@@ -48,7 +49,9 @@ open-world and have a 30-second default command timeout, capped at 600 seconds.
 SDK process-tree termination and bounded Python host cleanup handle timeout
 and cancellation; startup and cleanup add time beyond the command timeout.
 Truncated shell output is saved under the workflow's `.pi-output/` directory
-and can be retrieved with Pi Read File. Image reads retain durable media
+and can be retrieved with Pi Read File. When Pi cannot save it (a full disk, a
+quota), the result carries the truncated output and the reason, and names no
+file. Image reads retain durable media
 references, rather than base64 image bodies, in tool results and history.
 PowerShell requires a native Windows worker, and Bash on Windows requires an
 available Bash installation such as Git Bash. The host performs no implicit
@@ -60,7 +63,7 @@ shell's syntax. The legacy Windows inherited-pipe timeout limitation is
 documented in [Shell](node-logic-flows/code_fs_process/shell.md#edge-cases--known-limits).
 
 For checklists, connect OpenCompany's [Write Todos](node-logic-flows/ai_tools/writeTodos.md)
-node (`writeTodos`, tool `write_todos`). Pi 1.1.0 has no core todo tool; its
+node (`writeTodos`, tool `write_todos`). Pi has no core todo tool; its
 `examples/extensions/todo.ts` is an optional example extension, and this host
 does not load ambient extensions. Our node already works through Pi's connected
 tool bridge and provides the editable Current Todos panel. It is not included
@@ -146,7 +149,11 @@ logical ID fails explicitly; stale epochs cannot insert new operations. SDK
 validation/unknown/truncated calls are non-effect receipts, reconciled against
 the canonical assistant before checkpoint acceptance. Host validation uses
 the original arguments, preserving malformed raw arguments and omitted
-defaults rather than trusting SDK coercion.
+defaults rather than trusting SDK coercion. The pre-check is Pi's own
+validator, which coerces some values before it checks them (a numeric string
+for a number, for example), so its verdicts follow the pinned SDK. A call it
+passes is an effect: it runs with its recorded arguments, and the tool node's
+own validation accepts or rejects them.
 
 ## Control and recovery
 
@@ -228,8 +235,30 @@ derived session. Rebuild from retained MessageWire and frozen bindings. Keep
 OpenCompany's existing pressure relief, summary under the user role, original
 byte-stable system prompt and unread latest tool turn. Never let Pi and native
 automatic compaction run independently.
-An unsupported snapshot format or SDK version fails terminally; it cannot enter
-the ordinary canonical/configuration/binding rebuild path.
+An unsupported snapshot format fails terminally. A snapshot written by another
+SDK version takes the ordinary rebuild path, like a changed canonical context,
+configuration or binding: the host never reads it.
+
+## Moving the SDK pin
+
+`server/pi/package.json` pins the SDK and `server/pi/bun.lock` records the
+install; nothing else names its version. The host takes the version from the
+SDK it runs, the build refuses an install that differs from the pin, and the
+desktop invariant test checks the staged bundle against the pin. To move it, change
+the pin, run `bun install` in `server/pi`, and keep or drop entries in that
+file's `overrides` by what the new release pins.
+
+Runs in flight carry on. A snapshot records the SDK that wrote it, and a host
+on another version rebuilds the session from Context instead. A round the move
+interrupts is reconstructed from its recorded receipts; if the new SDK would
+judge one of its recorded calls differently, the round fails as a protocol
+conflict rather than run that call twice.
+
+What the SDK decides can change from one release to the next: which calls the
+pre-check passes, and what the eight tool nodes do. Before moving the pin, read
+the SDK's changelog for its tools and for `validateToolArguments`, and compare
+it with what the node descriptions tell the model. The host's own promises are
+in `server/pi/tests/builtin-tools.test.ts`.
 
 ## Distribution and validation
 
@@ -259,7 +288,7 @@ compatibility independently of histories produced by current source.
 Public-boundary regressions exercise actual AIService/RLM/Claude plugin
 dispatch, Task Manager, EmployeeJob admission, scoped polling, locked schemas
 and approvals. Standalone bootstrap tests run the native compaction Activity
-before any queue polls. Distribution smoke tests launch the archive offline
+before any queue polls. Distribution smoke tests launch the bundle offline
 without the root dependency tree.
 
 Temporal durability scenarios use fixture model/blob/permit Activities. They
@@ -268,8 +297,8 @@ Context branches, clear, Reset and every public feature do not yet have combined
 Pi end-to-end coverage. Cross-platform packaged startup is configured in CI;
 Linux/macOS/Docker execution still requires that release validation to run.
 
-Primary references: [Pi SDK](https://github.com/earendil-works/pi/blob/v1.1.0/packages/coding-agent/docs/sdk.md),
-[Pi agent loop](https://github.com/earendil-works/pi/blob/v1.1.0/packages/agent/src/agent-loop.ts),
-[Pi session manager](https://github.com/earendil-works/pi/blob/v1.1.0/packages/coding-agent/src/core/session-manager.ts),
+Primary references: [Pi SDK](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/sdk.md),
+[Pi agent loop](https://github.com/earendil-works/pi/blob/main/packages/agent/src/agent-loop.ts),
+[Pi session manager](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/src/core/session-manager.ts),
 [Temporal parallel execution](https://docs.temporal.io/design-patterns/parallel-execution),
 [Temporal versioning](https://docs.temporal.io/develop/python/workflows/versioning).

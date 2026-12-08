@@ -12,7 +12,6 @@ way.
 from typing import Any, Mapping
 
 PI_HARNESS_VERSION = 1
-PI_PACKAGE_VERSION = "1.1.0"
 PI_HARNESS_KEY = "pi_harness_version"
 PI_WORKFLOW_NAME = "PiCodingAgentWorkflow"
 APPROVAL_WAIT_KEY = "approval_wait_version"

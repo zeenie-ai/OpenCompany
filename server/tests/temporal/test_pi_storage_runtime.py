@@ -50,13 +50,14 @@ def _pi(tmp_path, monkeypatch):
     return root / "pi"
 
 
-def _source_checkout(pi, manifest):
+def _source_checkout(pi, installed=True):
     (pi / "src").mkdir()
     (pi / "src" / "index.ts").write_text("export {};", encoding="utf-8")
     package = pi / "node_modules" / "@earendil-works" / "pi-coding-agent"
     package.mkdir(parents=True)
-    if manifest is not None:
-        (package / "package.json").write_text(manifest, encoding="utf-8")
+    if installed:
+        # Whichever SDK version bun installed: the host reports its own.
+        (package / "package.json").write_text('{"version":"0.0.0"}', encoding="utf-8")
     return package
 
 
@@ -65,7 +66,7 @@ def test_the_built_bundle_is_the_host_and_its_folder_holds_the_sdk_manifest(tmp_
     (pi / "dist").mkdir()
     (pi / "dist" / "index.js").write_text("export {};", encoding="utf-8")
     # A built bundle wins over the source tree beside it.
-    _source_checkout(pi, '{"version":"1.1.0"}')
+    _source_checkout(pi)
     host = pi_runtime.resolve_pi_host()
     assert host == pi / "dist" / "index.js"
     assert pi_runtime.pi_package_dir(host) == pi / "dist"
@@ -73,15 +74,14 @@ def test_the_built_bundle_is_the_host_and_its_folder_holds_the_sdk_manifest(tmp_
 
 def test_an_unbuilt_source_checkout_runs_the_host_from_source(tmp_path, monkeypatch):
     pi = _pi(tmp_path, monkeypatch)
-    package = _source_checkout(pi, '{"version":"1.1.0"}')
+    package = _source_checkout(pi)
     host = pi_runtime.resolve_pi_host()
     assert host == pi / "src" / "index.ts"
     assert pi_runtime.pi_package_dir(host) == package
 
 
-@pytest.mark.parametrize("manifest", ['{"version":"1.2.0"}', "invalid JSON", None])
-def test_a_source_checkout_without_the_pinned_sdk_is_terminal(tmp_path, monkeypatch, manifest):
-    _source_checkout(_pi(tmp_path, monkeypatch), manifest)
+def test_a_source_checkout_without_the_sdk_installed_is_terminal(tmp_path, monkeypatch):
+    _source_checkout(_pi(tmp_path, monkeypatch), installed=False)
     with pytest.raises(ApplicationError) as error:
         pi_runtime.resolve_pi_host()
     assert error.value.type == "PiRuntimeMissing" and error.value.non_retryable

@@ -5,7 +5,7 @@
 | Category | filesystem / tool |
 | Node | [`server/nodes/filesystem/pi_read`](../../../server/nodes/filesystem/pi_read/__init__.py) |
 | Agent tool | `pi_read` |
-| SDK tool | Pi 1.1.0 `read` |
+| SDK tool | Pi `read` |
 | Approval class | read; safe to repeat |
 
 Reads a file in the workflow workspace through Pi's built-in read tool.

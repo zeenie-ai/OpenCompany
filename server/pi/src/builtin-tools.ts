@@ -163,9 +163,16 @@ async function findFiles(workspace: Workspace, pattern: string, path: string, li
 }
 
 /** Move SDK overflow output into the workspace so Pi Read File can retrieve it. */
-async function persistShellOutput(root: string, source: string): Promise<string> {
+async function persistShellOutput(root: string, source: string): Promise<string | undefined> {
   const temporaryRoot = await realpath(tmpdir());
-  const original = await realpath(source);
+  // Pi names the file in progress updates while it still writes it. When a write or the
+  // close fails, Pi removes the file and gives the reason in its result: nothing to move.
+  let original: string;
+  try {original = await realpath(source);}
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
   const sourceInfo = await lstat(source);
   if (!sourceInfo.isFile() || sourceInfo.isSymbolicLink() || dirname(original) !== temporaryRoot
       || !/^pi-(bash|powershell)-[a-f0-9]{16}\.log$/.test(basename(original))) {
@@ -241,11 +248,11 @@ export async function executeBuiltinTool(input: unknown, signal: AbortSignal): P
   } catch (error) {
     if (overflowPath) {
       const stored = await persistShellOutput(root, overflowPath);
-      if (error instanceof Error) error.message = error.message.replaceAll(overflowPath, stored);
+      if (stored && error instanceof Error) error.message = error.message.replaceAll(overflowPath, stored);
     }
     throw error;
   }
   if (!overflowPath) return result;
   const stored = await persistShellOutput(root, overflowPath);
-  return replaceOutputPath(result, overflowPath, stored);
+  return stored ? replaceOutputPath(result, overflowPath, stored) : result;
 }

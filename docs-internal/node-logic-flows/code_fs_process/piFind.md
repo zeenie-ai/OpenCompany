@@ -5,7 +5,7 @@
 | Category | filesystem / tool |
 | Node | [`server/nodes/filesystem/pi_find`](../../../server/nodes/filesystem/pi_find/__init__.py) |
 | Agent tool | `pi_find` |
-| SDK tool | Pi 1.1.0 `find` |
+| SDK tool | Pi `find` |
 | Approval class | read; safe to repeat |
 
 Finds workspace files by glob pattern through Pi's built-in find tool.

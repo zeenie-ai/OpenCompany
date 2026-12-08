@@ -5,7 +5,7 @@
 | Category | filesystem / tool |
 | Node | [`server/nodes/filesystem/pi_write`](../../../server/nodes/filesystem/pi_write/__init__.py) |
 | Agent tool | `pi_write` |
-| SDK tool | Pi 1.1.0 `write` |
+| SDK tool | Pi `write` |
 | Approval class | write; safe to repeat the same full-content write |
 
 Creates or replaces a text file in the workflow workspace using Pi's built-in

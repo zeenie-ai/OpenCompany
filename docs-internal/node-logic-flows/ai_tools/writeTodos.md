@@ -25,7 +25,7 @@ handle to expose `write_todos` to Pi. It uses OpenCompany's existing tool
 execution, approval and result-recording path, just like other connected
 tools. The node remains **Write Todos** (`writeTodos`), not a Pi-prefixed node.
 
-The pinned Pi SDK 1.1.0 does not include a built-in todo tool. It supplies an
+The pinned Pi SDK does not include a built-in todo tool. It supplies an
 optional `examples/extensions/todo.ts` example that registers a different
 `todo` tool and stores its state in SDK session entries. OpenCompany's Pi
 host disables ambient extensions, so that example is not loaded. Its

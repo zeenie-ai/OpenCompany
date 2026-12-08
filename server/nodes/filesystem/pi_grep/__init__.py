@@ -8,7 +8,10 @@ from .._pi_tools import PiParams, PiToolNode
 class PiGrepParams(PiParams):
     pattern: str = Field(..., min_length=1, description="Search pattern, interpreted as a regex unless literal is enabled.")
     path: str = Field(default=".", min_length=1, description="Workspace file or directory to search.")
-    glob: str | None = Field(default=None, description="Optional file glob, such as *.py.")
+    glob: str | None = Field(
+        default=None,
+        description="Optional file glob relative to path, such as src/**/*.py. Without a slash, such as *.py, it matches file names at any depth.",
+    )
     ignoreCase: bool = False
     literal: bool = False
     context: int = Field(default=0, ge=0, description="Lines of context around each match.")

@@ -11,7 +11,6 @@ from typing import Any
 from temporalio.exceptions import ApplicationError
 
 PROTOCOL_VERSION = 1
-SDK_VERSION = "1.1.0"
 DRIVER_QUEUE = "coding-pi-driver"
 INLINE_LIMIT = 256 * 1024
 FRAME_LIMIT = 16 * 1024 * 1024

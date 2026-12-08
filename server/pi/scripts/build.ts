@@ -1,12 +1,13 @@
 import {copyFile,readdir,readFile,rm,writeFile} from "node:fs/promises";
 import {dirname,join,resolve,sep} from "node:path";
 import {fileURLToPath} from "node:url";
-import {SDK_VERSION} from "../src/types.ts";
 
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
 const dist=join(root,"dist");
 const sdkManifest=join(root,"node_modules","@earendil-works","pi-coding-agent","package.json");
-if (JSON.parse(await readFile(sdkManifest,"utf8")).version!==SDK_VERSION) throw new Error("Pi distribution SDK version differs from its pin");
+// package.json pins the SDK; a stale install would ship another one.
+const pin=JSON.parse(await readFile(join(root,"package.json"),"utf8")).dependencies["@earendil-works/pi-coding-agent"];
+if (JSON.parse(await readFile(sdkManifest,"utf8")).version!==pin) throw new Error("The installed Pi SDK differs from its pin in package.json; run bun install --frozen-lockfile");
 
 // Each entry is self-contained. Tool effects run in their own durable leaf,
 // never in the model driver. Neither bundle needs node_modules at runtime.

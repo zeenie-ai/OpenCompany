@@ -5,7 +5,7 @@
 | Category | filesystem / tool |
 | Node | [`server/nodes/filesystem/pi_ls`](../../../server/nodes/filesystem/pi_ls/__init__.py) |
 | Agent tool | `pi_ls` |
-| SDK tool | Pi 1.1.0 `ls` |
+| SDK tool | Pi `ls` |
 | Approval class | read; safe to repeat |
 
 Lists entries in a workflow directory using Pi's built-in list tool. Connect

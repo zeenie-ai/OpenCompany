@@ -1,5 +1,5 @@
 import {
-  createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager,
+  createAgentSession, createExtensionRuntime, ModelRuntime, SessionManager, SettingsManager, VERSION as SDK_VERSION,
   type ResourceLoader, type ToolDefinition, type SessionHeader,
 } from "@earendil-works/pi-coding-agent";
 import { type AssistantMessage, type Message, type ToolResultMessage } from "@earendil-works/pi-ai";
@@ -8,7 +8,7 @@ import { validateToolArguments } from "@earendil-works/pi-ai/utils/validation";
 import { applyCanonicalToolResult, assertMessageWire, projectCanonical, sdkValidationNumbers, wireToPi } from "./codec.ts";
 import { canonicalDigest } from "./protocol.ts";
 import {
-  DriverInterrupted, ProtocolError, SDK_VERSION, type HostOutput, type ModelResult, type Operation,
+  DriverInterrupted, ProtocolError, type HostOutput, type ModelResult, type Operation,
   type OperationPayload, type OperationResult, type RunTurn, type ToolResult, type MessageWire, type TurnCheckpoint,
 } from "./types.ts";
 
@@ -108,11 +108,12 @@ export class TurnDriver {
     const snapshot = this.run.snapshot;
     let manager: SessionManager;
     if (snapshot && canonicalDigest(snapshot.scope)!==canonicalDigest(this.run.scope)) throw new ProtocolError("snapshot_scope_mismatch", "Pi snapshot belongs to another execution scope");
-    if (snapshot && (snapshot.version !== 1 || snapshot.sdk_version !== SDK_VERSION)) {
-      throw new ProtocolError("snapshot_incompatible", "Pi snapshot format or SDK version is incompatible with this runtime");
+    if (snapshot && snapshot.version !== 1) {
+      throw new ProtocolError("snapshot_incompatible", "Pi snapshot format is incompatible with this runtime");
     }
-    // The snapshot is a derived cache: canonical context/bindings/config decide reuse.
-    if (snapshot && snapshot.context_digest === this.run.context_digest
+    // The snapshot is a derived cache: canonical context/bindings/config and the SDK that
+    // wrote it decide reuse. One from another SDK version is rebuilt, never read.
+    if (snapshot && snapshot.sdk_version === SDK_VERSION && snapshot.context_digest === this.run.context_digest
       && snapshot.binding_digest === this.run.binding_digest && snapshot.config_digest === this.run.config_digest) {
       // A reusable SDK snapshot bypasses wireToPi, including its input validation.
       this.run.messages.forEach(assertMessageWire);

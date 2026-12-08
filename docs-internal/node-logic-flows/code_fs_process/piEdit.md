@@ -5,7 +5,7 @@
 | Category | filesystem / tool |
 | Node | [`server/nodes/filesystem/pi_edit`](../../../server/nodes/filesystem/pi_edit/__init__.py) |
 | Agent tool | `pi_edit` |
-| SDK tool | Pi 1.1.0 `edit` |
+| SDK tool | Pi `edit` |
 | Approval class | write; unsafe to repeat after interruption |
 
 Applies Pi's text edits to a workflow file and retains the SDK's diff details.
@@ -17,9 +17,10 @@ Connect its tool output to an agent's Tools input, or execute it as a graph node
 | `path` | Required workspace file path |
 | `edits` | Required array of `{oldText, newText}` replacements |
 
-Pi evaluates disjoint replacements against the original content and preserves
-the file's BOM and line-ending style. The canonical Pi 1.1.0 input is the
-`edits` array, rather than top-level `oldText` and `newText` fields. Missing,
+Pi evaluates disjoint replacements against the original content and keeps the
+file's BOM and the line endings of the lines it does not change. The canonical
+input is the `edits` array, rather than top-level `oldText` and `newText`
+fields. Missing,
 ambiguous or overlapping matches return the SDK error for correction.
 
 The node and leaf host enforce the trusted workflow workspace. A shared Python

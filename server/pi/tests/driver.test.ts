@@ -259,16 +259,27 @@ test("corrupt, stale-scope and unrecorded snapshot content cannot become Context
   await expect(new TurnDriver(next,async()=>({assistant_message:message("assistant","done")})).execute()).rejects.toMatchObject({code:"invalid_snapshot"});
 });
 
-test.each(["version","sdk_version"])("incompatible snapshot %s is terminal even when canonical state needs rebuilding",async(field)=>{
+test("an unknown snapshot format is terminal even when canonical state needs rebuilding",async()=>{
   const input=run();
   const first=await new TurnDriver(input,async()=>({assistant_message:message("assistant","done")})).execute();
   const next=run([...input.messages,first.assistant_message]);next.turn=1;next.snapshot=structuredClone(first.snapshot);
-  (next.snapshot as unknown as Record<string,unknown>)[field]=field==="version" ? 999 : "999.0.0";
+  (next.snapshot as unknown as Record<string,unknown>).version=999;
   next.config_digest=canonicalDigest({model:"changed"});
   let requests=0;
   await expect(new TurnDriver(next,async()=>{requests++;return {assistant_message:message("assistant","done")};}).execute())
     .rejects.toMatchObject({code:"snapshot_incompatible"});
   expect(requests).toBe(0);
+});
+
+test("a snapshot written by another SDK version is rebuilt from canonical Context, never read",async()=>{
+  const input=run();
+  const first=await new TurnDriver(input,async()=>({assistant_message:message("assistant","first")})).execute();
+  const next=run([...input.messages,first.assistant_message]);next.turn=1;next.snapshot=structuredClone(first.snapshot);
+  // Entries this SDK could not read: reading them would fail the round as an invalid snapshot.
+  next.snapshot.sdk_version="0.0.0";next.snapshot.entries=[{type:"written-by-another-sdk"}] as never;
+  const output=await new TurnDriver(next,async()=>({assistant_message:message("assistant","next")})).execute();
+  expect(output.projection_digest).toBe(canonicalDigest([...next.messages,output.assistant_message]));
+  expect(output.snapshot.sdk_version).toBe(first.snapshot.sdk_version);
 });
 
 test.each(["context_digest","binding_digest","config_digest"])("supported snapshots rebuild on changed %s",async(field)=>{

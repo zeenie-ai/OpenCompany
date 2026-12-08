@@ -5,7 +5,7 @@
 | Category | filesystem / tool |
 | Node | [`server/nodes/filesystem/pi_powershell`](../../../server/nodes/filesystem/pi_powershell/__init__.py) |
 | Agent tool | `pi_powershell` |
-| SDK tool | Pi 1.1.0 `powershell` |
+| SDK tool | Pi `powershell` |
 | Approval class | send; unsafe to repeat after interruption |
 
 Runs PowerShell on a **native Windows worker**, using the workflow workspace
@@ -32,7 +32,8 @@ and cleanup. The node's 660-second Temporal deadline leaves headroom above the
 maximum command timeout. SDK output, exit and truncation information flow
 through the standard node result, with nonzero exits reported as tool failures.
 Full output for truncated results is retained under the workflow's `.pi-output/`
-directory; returned paths can be read with [Pi Read File](./piRead.md).
+directory; returned paths can be read with [Pi Read File](./piRead.md). When Pi
+cannot save that file, the result carries the reason in place of a path.
 
 An interrupted command is not automatically run again. Pi's maintenance driver
 keeps built-in effects disabled; this effect belongs to the node activity.

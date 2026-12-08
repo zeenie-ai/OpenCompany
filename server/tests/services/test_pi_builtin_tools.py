@@ -243,7 +243,7 @@ def test_missing_new_bundle_can_use_pinned_source_next_to_old_bundle(pi_tree):
     source.write_text("export {};", encoding="utf-8")
     package = pi_tree / "node_modules" / "@earendil-works" / "pi-coding-agent"
     package.mkdir(parents=True)
-    (package / "package.json").write_text('{"version":"1.1.0"}', encoding="utf-8")
+    (package / "package.json").write_text('{"version":"0.0.0"}', encoding="utf-8")
     assert pi_runtime.resolve_pi_tool_host() == source
     assert pi_runtime.pi_package_dir(source) == package
 
