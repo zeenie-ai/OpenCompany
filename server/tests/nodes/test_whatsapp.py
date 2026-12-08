@@ -459,7 +459,7 @@ class TestPrepareDeployment:
 
 
 # ============================================================================
-# markdown_formatter table alignment with combining marks (Tashkeel)
+# markdown_formatter table alignment: columns are sized in display cells
 # ============================================================================
 
 
@@ -478,23 +478,46 @@ class TestMarkdownFormatterTableAlignment:
         "سارة  | جاهز  ",
     ]
 
+    # One cell in each table is miscounted by character length.
+    DISPLAY_WIDTH_CASES = [
+        pytest.param(
+            "| a | b |\n| --- | --- |\n| कुछ | 1 |\n| abcd | 2 |\n",
+            ["a    | b", "-----+--", "कुछ   | 1", "abcd | 2"],
+            id="hindi_vowel_sign_takes_no_cell",
+        ),
+        pytest.param(
+            "| a | b |\n| --- | --- |\n| x‌y | 1 |\n| wxyz | 2 |\n",
+            ["a    | b", "-----+--", "x‌y   | 1", "wxyz | 2"],
+            id="zero_width_non_joiner_takes_no_cell",
+        ),
+        pytest.param(
+            "| 名前 | n |\n| --- | --- |\n| 日本語 | 1 |\n| abc | 2 |\n",
+            ["名前   | n", "-------+--", "日本語 | 1", "abc    | 2"],
+            id="cjk_character_takes_two_cells",
+        ),
+        pytest.param(
+            "| task | ok |\n| --- | --- |\n| build | ✅ |\n| deploy | ⚠️ |\n| docs | - |\n",
+            ["task   | ok", "-------+---", "build  | ✅", "deploy | ⚠️", "docs   | - "],
+            id="emoji_takes_two_cells",
+        ),
+    ]
+
     def test_telegram_pre_table_aligns_cells_with_tashkeel(self):
-        from services.markdown_formatter import _visual_width, to_telegram_html
+        from services.markdown_formatter import to_telegram_html
 
         rendered = to_telegram_html(self.TABLE_WITH_TASHKEEL)
         assert rendered == "<pre>" + "\n".join(self.EXPECTED_LINES) + "</pre>"
-        body_lines = rendered.removeprefix("<pre>").removesuffix("</pre>").splitlines()
-        for row_line in (body_lines[0], body_lines[2], body_lines[3]):
-            cols = row_line.split(" | ")
-            assert [_visual_width(c) for c in cols] == [5, 6]
 
     def test_whatsapp_monospace_table_aligns_cells_with_tashkeel(self):
-        from services.markdown_formatter import _visual_width, to_whatsapp
+        from services.markdown_formatter import to_whatsapp
 
         rendered = to_whatsapp(self.TABLE_WITH_TASHKEEL)
         assert rendered == "```" + "\n".join(self.EXPECTED_LINES) + "```"
-        body_lines = rendered.removeprefix("```").removesuffix("```").splitlines()
-        for row_line in (body_lines[0], body_lines[2], body_lines[3]):
-            cols = row_line.split(" | ")
-            assert [_visual_width(c) for c in cols] == [5, 6]
 
+    @pytest.mark.parametrize("table, expected_lines", DISPLAY_WIDTH_CASES)
+    def test_table_columns_are_sized_in_display_cells(self, table, expected_lines):
+        from services.markdown_formatter import to_telegram_html, to_whatsapp
+
+        expected = "\n".join(expected_lines)
+        assert to_telegram_html(table) == "<pre>" + expected + "</pre>"
+        assert to_whatsapp(table) == "```" + expected + "```"

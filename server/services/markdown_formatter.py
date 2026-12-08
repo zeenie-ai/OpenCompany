@@ -7,26 +7,14 @@ Converts GFM-style markdown (as produced by LLMs) to platform-native formats:
 """
 
 import re
-import unicodedata
 from markdown_it import MarkdownIt
+
+# Table columns are sized in display cells, not characters: a combining mark
+# takes no cell, and a CJK character or an emoji takes two.
+from rich.cells import cell_len, set_cell_size
 
 
 _md = MarkdownIt("commonmark", {"breaks": True, "html": False}).enable(["strikethrough", "table"])
-_ZERO_WIDTH_CHARS = frozenset({"\u200b", "\u200c", "\u200d", "\u200e", "\u200f", "\u061c", "\ufeff"})
-
-
-def _visual_width(text: str) -> int:
-    """Compute monospace visual width, ignoring zero-width combining marks (e.g. Arabic Tashkeel)."""
-    return sum(
-        0 if (unicodedata.combining(ch) or ch in _ZERO_WIDTH_CHARS) else 1
-        for ch in text
-    )
-
-
-def _visual_ljust(text: str, width: int) -> str:
-    """Pad ``text`` with trailing spaces so its visual width equals ``width``."""
-    pad = max(0, width - _visual_width(text))
-    return text + (" " * pad)
 
 
 def _table_to_pre(match: re.Match) -> str:
@@ -42,10 +30,10 @@ def _table_to_pre(match: re.Match) -> str:
     widths = [0] * max(len(r) for r in rows)
     for row in rows:
         for i, cell in enumerate(row):
-            widths[i] = max(widths[i], _visual_width(cell))
+            widths[i] = max(widths[i], cell_len(cell))
     lines = []
     for idx, row in enumerate(rows):
-        line = " | ".join(_visual_ljust(cell, widths[i]) for i, cell in enumerate(row))
+        line = " | ".join(set_cell_size(cell, widths[i]) for i, cell in enumerate(row))
         lines.append(line)
         if idx == 0:
             lines.append("-+-".join("-" * w for w in widths))
@@ -246,10 +234,10 @@ def _format_table_whatsapp(rows: list, result: list) -> None:
     widths = [0] * max(len(r) for r in rows)
     for row in rows:
         for i, cell in enumerate(row):
-            widths[i] = max(widths[i], _visual_width(cell))
+            widths[i] = max(widths[i], cell_len(cell))
     lines = []
     for idx, row in enumerate(rows):
-        line = " | ".join(_visual_ljust(cell, widths[i]) for i, cell in enumerate(row))
+        line = " | ".join(set_cell_size(cell, widths[i]) for i, cell in enumerate(row))
         lines.append(line)
         if idx == 0:
             lines.append("-+-".join("-" * w for w in widths))

@@ -179,6 +179,10 @@ dependencies = [
 
     # Markdown formatting (GFM to platform-native)
     "markdown-it-py>=3.0.0",
+    # Display width of table cells (services/markdown_formatter.py uses
+    # rich.cells). Already present transitively via typer and rlms; declared
+    # explicitly so it survives those dependencies changing.
+    "rich>=15.0.0",
 
     # Workflow naming — production-grade slugify with Unicode
     # transliteration (60M dl/mo, MIT). Used by
