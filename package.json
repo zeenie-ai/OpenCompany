@@ -130,7 +130,7 @@
     "version:sync": "python -m cli version sync",
     "typecheck": "tsc --noEmit -p client/tsconfig.json",
     "genui:prompts": "bun client/scripts/genui-prompts.ts",
-    "audit:deps": "bun audit",
+    "audit:deps": "bun scripts/audit_deps.ts",
     "prepublishOnly": "python -m cli version sync && bun -e \"const p=require('./package.json'); if(!p.bin||!p.version){process.exit(1)}\"",
     "preinstall": "bun scripts/preinstall.js",
     "postinstall": "bun scripts/postinstall.js",

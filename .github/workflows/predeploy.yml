@@ -48,10 +48,14 @@ jobs:
       # GitHub's dependency graph cannot read bun.lock, so no Dependabot alert
       # covers the JS trees. Each lockfile is audited: the root, desktop/
       # (with its own Bun security patch) and server/pi, whose production
-      # tree is inlined into the Pi host bundle. The ignored advisories, and
-      # why each one is ignored, are in docs-internal/ci_cd.md. Test the
-      # desktop patch after a frozen install because the audit cannot inspect
-      # its behavior.
+      # tree is inlined into the Pi host bundle. Each tree's audit:deps runs
+      # scripts/audit_deps.ts, which fails on every advisory except one
+      # against a package scripts/audit_accepted.json accepts for that tree,
+      # and only while no fixed release can be installed and the tree does
+      # not ship the package (docs-internal/ci_cd.md). Test the desktop patch
+      # after a frozen install because the audit cannot inspect its behavior.
+      - name: Audit check tests
+        run: bun test ./scripts/audit_deps.test.ts
       - name: Audit JS dependencies
         run: bun run audit:deps
       - name: Verify desktop cache security patch

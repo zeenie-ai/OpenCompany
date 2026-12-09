@@ -1,0 +1,7 @@
+{
+  "desktop": {
+    "glob": "Only Electron Builder's packages need it, on the build machine, to list the files the build packs. The packaged app does not contain it.",
+    "minimatch": "Only Electron Builder's packages need it, on the build machine, to match the build's own file patterns. The packaged app does not contain it.",
+    "tar": "Only Electron Builder's packages need it, on the build machine, to unpack the tool archives the build downloads and, when a native module is rebuilt, Node headers. The packaged app does not contain it."
+  }
+}

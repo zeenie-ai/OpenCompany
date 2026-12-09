@@ -8,7 +8,7 @@
     "typecheck": "tsc --noEmit",
     "build": "bun run scripts/build.ts",
     "test:distribution": "bun test tests/distribution.test.ts",
-    "audit:deps": "bun audit"
+    "audit:deps": "bun ../../scripts/audit_deps.ts"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.8.0"
