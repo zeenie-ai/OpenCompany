@@ -963,3 +963,38 @@ The window is a run's first steps (it saves the trigger's output and claims its 
 **Workaround**: press Stop and then Resume once more. The second walk reaches the child and the run continues.
 
 **Fix (not built)**: take the control keys from `carry()` again after the admission wait, in `MachinaWorkflow` and where `AgentWorkflow` starts delegated children, and have `AgentInstanceSessionWorkflow` put its own `carry()` over the turn's context. A child's input is not compared on replay, so this needs no patch marker.
+
+## 43. An HTTP Request that gets a server error logs a `RuntimeError` traceback and is never tried again
+
+**Status**: fixed (2026-12-09). Any earlier checkout is affected.
+
+**Symptom**: an `httpRequest` call, often an agent's `http_request` tool call, gets an error status from the server it calls and fails with a traceback logged at ERROR:
+
+```
+[httpRequest] operation request failed node_id=<node> node_type=httpRequest ...
+Traceback (most recent call last):
+  ...
+  File "...\server\nodes\utility\http_request\__init__.py", line ..., in request
+    raise RuntimeError(f"HTTP {response.status_code}: {response_data!r}")
+RuntimeError: HTTP 502: '<html>\r\n<head><title>502 Bad Gateway</title></head>...'
+```
+
+The traceback appears twice (entry 44). A 502, 503 or 429 that would clear within seconds still fails the call at once, and a 4xx caused by the request itself (a wrong URL, a missing key) is logged as if it were a bug in OpenCompany.
+
+**Root cause**: the remote server's own error (here an nginx gateway answering 502) is the trigger; the node's handling of it is the bug. The node turned every status of 400 or more into a bare `RuntimeError`, which carries no status. `BaseNode._execute_body` (`server/services/plugin/base.py`) tells a refusal that clears by itself from a bug by the HTTP status on the exception (`_transient_failure`, which reads `exc.response.status_code` through `LLMError.from_exception`; RFC-0004 Q9). Without a status the 502 counted as an unexpected exception: `logger.exception` with its traceback, and no transient report, so the activity wrapper never planned the retry that its policy allows for a `GET`, `PUT` or `DELETE` (`server/services/approvals/repeats.py`).
+
+**Fix**: the node now follows the plugin contract in `server/nodes/README.md` (`server/nodes/utility/http_request/__init__.py`). A 408, 429 or 5xx escapes as `httpx.HTTPStatusError` carrying the response: one WARN line, and when it runs as a Temporal activity a `GET`, `PUT` or `DELETE` runs again under the node's retry policy, after the wait a `Retry-After` header asks for when the policy allows it. Any other 4xx is a `NodeUserError`: one WARN line, never run again. The error text is unchanged (`HTTP <status>: <body>`), and an empty URL is a `NodeUserError` too. Locked by `server/tests/nodes/test_http_request_errors.py`.
+
+**Recovery**: restart the backend to load the fix. Nothing needs Reset.
+
+## 44. Every logged exception shows its traceback twice, and a JSON log line is followed by plain traceback lines
+
+**Status**: fixed (2026-12-09). Affects any earlier checkout with structlog 24.1 or later installed.
+
+**Symptom**: each `logger.exception(...)` in the server prints its traceback twice in a row, the second copy with no header line. With `LOG_FORMAT=json` the record's JSON line, which already holds the traceback in `exception`, is followed by the same traceback as plain text, so whatever reads the log as JSON lines meets lines that do not parse. The Terminal panel shows it once.
+
+**Root cause**: `configure_logging` (`server/core/logging.py`) renders inside structlog: `format_exc_info` puts the traceback into the message, and the stdlib handler prints the message with `"%(message)s"`. Since structlog 24.1, `structlog.stdlib.BoundLogger.exception()` calls `logging.Logger.exception()` instead of `error()` ([structlog#571](https://github.com/hynek/structlog/issues/571)), so the stdlib record carries `exc_info` as well, and `logging.Formatter` appends the traceback to the message a second time. The Terminal panel's handler reads only `record.getMessage()`, which is why it showed one.
+
+**Fix**: `configure_logging` installs its own wrapper class (`_BoundLogger`), whose `exception()` logs at ERROR with `exc_info=True`, as `error(..., exc_info=True)` already did. Only the processors render the traceback. Records from other libraries (Temporal, uvicorn) keep the stdlib's own rendering. Locked by `server/tests/core_config/test_exception_logging.py`.
+
+**Recovery**: restart the backend to load the fix.

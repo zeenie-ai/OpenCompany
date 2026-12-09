@@ -146,27 +146,32 @@ Pass a complete `url`; this node does not declare a `base_url` argument.
 
 ### Error Responses
 
+A failed call returns `success: false` with the reason in `error`.
+
 **Timeout:**
 ```json
 {
-  "error": "Request timed out"
+  "success": false,
+  "error": "Request to https://api.example.com/data timed out after 30s (timed out).",
+  "error_type": "NodeUserError"
 }
 ```
 
 **Connection failed:**
 ```json
 {
-  "error": "Connection failed: Unable to reach host"
+  "success": false,
+  "error": "Could not connect to https://api.example.com/data (All connection attempts failed) — is the server running and the URL reachable?",
+  "error_type": "NodeUserError"
 }
 ```
 
-**HTTP error:**
+**HTTP error** (any 4xx or 5xx status). The error holds the status and the body the server sent:
 ```json
 {
-  "status": 404,
-  "data": "Not Found",
-  "url": "https://api.example.com/missing",
-  "method": "GET"
+  "success": false,
+  "error": "HTTP 404: {'message': 'No such city'}",
+  "error_type": "NodeUserError"
 }
 ```
 
@@ -179,8 +184,10 @@ Pass a complete `url`; this node does not declare a `base_url` argument.
 | 401 | Unauthorized | Check API key/authentication |
 | 403 | Forbidden | Insufficient permissions |
 | 404 | Not Found | Check URL path |
-| 429 | Too Many Requests | Rate limited, wait and retry |
-| 500-599 | Server Error | External service issue |
+| 408, 429 | Request Timeout, Too Many Requests | The service is busy; wait, or use another source |
+| 500-599 | Server Error | The service failed on its side; use another source or try later |
+
+A GET, PUT or DELETE that gets a 408, 429 or 5xx is normally tried again before the error reaches you, so sending the same request again at once rarely helps.
 
 ## Use Cases
 

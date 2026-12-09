@@ -400,6 +400,14 @@ Helpers that print pre-logger init (`_startup_log` in `main.py`,
 `_clog` in `core/container.py`) emit raw `print()` so the CLI prefix
 is the single timing source.
 
+**A traceback is rendered once, by structlog.** The processors put it
+into the message (`format_exc_info`), and the wrapper class
+`configure_logging` installs (`_BoundLogger`) logs `exception()` at
+ERROR without giving the stdlib record `exc_info`. structlog's own
+`exception()` calls `logging.Logger.exception`, and the `"%(message)s"`
+formatter then printed the traceback a second time
+([errors.md](./docs-internal/errors.md) #44).
+
 **Context propagation via `structlog.contextvars`.** Bind once at the
 entry point; every log record inside that async context picks the
 fields up automatically. Stdlib `contextvars` rides `asyncio.gather`

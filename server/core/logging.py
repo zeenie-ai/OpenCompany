@@ -286,6 +286,22 @@ class ExpectedLLMRetryFilter(logging.Filter):
         return True
 
 
+class _BoundLogger(structlog.stdlib.BoundLogger):
+    """structlog's stdlib logger, with ``exception()`` logging at ERROR.
+
+    The processors render the traceback into the message
+    (``format_exc_info``). Since structlog 24.1 the stock ``exception()``
+    calls ``logging.Logger.exception``, which gives the record ``exc_info``
+    as well, so the handler's ``"%(message)s"`` formatter printed the
+    traceback a second time: under the console line, and after the line in
+    JSON mode, which then no longer parses as JSON lines.
+    """
+
+    def exception(self, event: Optional[str] = None, *args: Any, **kw: Any) -> Any:
+        kw.setdefault("exc_info", True)
+        return self.error(event, *args, **kw)
+
+
 class WorkflowTaskFailureFilter(logging.Filter):
     """Log a failed workflow task at ERROR.
 
@@ -388,7 +404,7 @@ def configure_logging(settings: Settings) -> None:
         processors=processors,
         context_class=dict,
         logger_factory=structlog.stdlib.LoggerFactory(),
-        wrapper_class=structlog.stdlib.BoundLogger,
+        wrapper_class=_BoundLogger,
         cache_logger_on_first_use=True,
     )
 

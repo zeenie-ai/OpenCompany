@@ -100,7 +100,7 @@ class HttpRequestNode(ActionNode):
 
         log = get_logger(__name__)
         if not params.url:
-            raise RuntimeError("URL is required")
+            raise NodeUserError("URL is required")
         # Before the proxy choice: a failed proxy falls back to a direct request.
         from services.netpolicy import fetch_policy, resolved_url_block_reason
 
@@ -142,7 +142,16 @@ class HttpRequestNode(ActionNode):
             except Exception:
                 response_data = response.text
 
-        result = {
+        if response.is_error:
+            message = f"HTTP {response.status_code}: {response_data!r}"
+            # A refusal that clears by itself (a request timeout, a rate limit,
+            # a server error) escapes with its status: the framework logs one
+            # line, and on Temporal a GET, PUT or DELETE runs again (RFC-0004 Q9).
+            if response.is_server_error or response.status_code in (httpx.codes.REQUEST_TIMEOUT, httpx.codes.TOO_MANY_REQUESTS):
+                raise httpx.HTTPStatusError(message, request=response.request, response=response)
+            # Any other refusal answers the request as it was made.
+            raise NodeUserError(message)
+        return {
             "status": response.status_code,
             "data": response_data,
             "headers": dict(response.headers),
@@ -150,9 +159,6 @@ class HttpRequestNode(ActionNode):
             "method": params.method,
             "proxied": proxy_url is not None,
         }
-        if response.status_code >= 400:
-            raise RuntimeError(f"HTTP {response.status_code}: {response_data!r}")
-        return result
 
 
 async def _resolve_proxy_url(url: str, use_proxy: bool, parameters: dict) -> Any:
