@@ -489,55 +489,60 @@ the latest checks instead.
 GitHub's dependency graph does not read `bun.lock`; it sees only the ranges
 in each `package.json`, so no Dependabot alert ever covers a resolved JS
 version. `bun run audit:deps` is the check: `predeploy.yml` runs it at the
-root, in `desktop/` and in `server/pi/`. `server/pi/` is not a root
-workspace, so the root audit never read its lockfile until it got its own
-step on 2026-11-09; its production tree ships inlined in the Pi host bundle.
+root, in `desktop/` and in `server/pi/` (`bun audit` reads the lockfile).
+`server/pi/` is not a root workspace, so the root audit never read its
+lockfile until it got its own step on 2026-11-09; its production tree ships
+inlined in the Pi host bundle. The root and `server/pi/` scripts are a plain
+`bun audit`: any advisory fails them. The `desktop/` script fails on any
+advisory but the three below, which are fixed only in a major that Electron
+Builder's packages cannot take:
 
-In each tree `audit:deps` runs
-[`scripts/audit_deps.ts`](../scripts/audit_deps.ts). It runs
-`bun audit --json` and fails on every advisory, as `bun audit` does, except
-one against a package that
-[`scripts/audit_accepted.json`](../scripts/audit_accepted.json) accepts for
-that tree, and that one only while two things hold, both read from the
-tree's `bun.lock`:
+- **minimatch**:
+  [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249),
+  a glob-pattern denial of service (ignored since 2026-11-02), and
+  [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4),
+  `minimatch.escape()` returning a pattern that matches more or less than its
+  input (since 2026-12-07). `app-builder-lib` matches the build's `files`
+  patterns with minimatch, and the fixed major matches some paths
+  differently, so forcing it could change what the app packs.
+  `@electron/universal` uses it only for universal macOS builds, which this
+  app does not make. The first advisory needs an attacker-supplied pattern;
+  the second needs a caller of `escape()`, and neither package calls it.
+- **glob**, since 2026-12-07:
+  [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g),
+  an absolute `ignore` pattern that is skipped when the root or working
+  directory path contains braces. `@electron/asar` lists the files it packs
+  with glob's old callback API, which the fixed major removed, from patterns
+  that come from the build. The other holder, `rimraf`, comes in only through
+  the Squirrel.Windows target, which this app does not build.
 
-- **No fix can be installed.** Every installed copy the advisory affects is
-  required by packages whose ranges exclude every release that fixes it. The
-  tree's own ranges do not count, since they can move.
-- **The tree does not ship it.** No production dependency of the tree
-  reaches those copies.
+`tar` is not ignored. `app-builder-lib` asks for tar's old major, but its
+only two tar calls, `create({ file, ... }, paths)` for `tar.*` targets and
+`extract({ file, cwd, strip })` for the tool archives it downloads, are the
+promise API the fixed major keeps, and they behave the same under it. The
+third holder, `node-gyp` under `@electron/rebuild`, uses the old stream API,
+and moved to the fixed major itself in a later major whose only breaking
+change is its supported Node versions; `@electron/rebuild` runs it only to
+rebuild a native module, and the app has none. The `tar` and `node-gyp`
+overrides in `desktop/package.json` move both to those releases. Checked on
+2026-12-09 with a Windows installer build from an empty Electron Builder
+cache: tar unpacked the 7-Zip and icon toolsets it downloads, and the
+installer built. Drop the overrides once Electron Builder's stable releases
+and `@electron/rebuild` require them.
 
-An acceptance names a package and why it is safe to keep, never an advisory
-id or a version, so a new advisory against an accepted package needs no edit
-while both conditions hold. The check fails it as soon as one breaks: when a
-release that fits the requiring ranges fixes it (then move the package's
-override, or the packages that hold it, to that release), or when something
-the tree ships comes to require the package. The log lists every accepted advisory with the
-copies it affects and the ranges that hold them. The check reads only the
-lockfile, so it cannot see a newer release of a holding package that would
-take the fix; look for one when dependencies are moved (below).
-`bun test ./scripts/audit_deps.test.ts` covers the rules, and `predeploy.yml`
-runs it before the audits.
+Drop an `--ignore` from the desktop script once the packages that hold the
+old major accept the fixed one. `bun why minimatch` and `bun why glob` in
+`desktop/` name them; check the newest releases of each, and of what requires
+them in turn. The ignores name advisories, not packages, so a new advisory
+against either still fails the audit until someone has looked at it.
 
-`desktop/` accepts `tar`, `minimatch` and `glob`. Only Electron Builder's
-packages need them, on the build machine: `tar` to unpack the tool archives
-Electron Builder downloads and, when a native module is rebuilt, Node headers
-(through `@electron/rebuild` and `node-gyp`); `minimatch` and `glob` to match
-and list the build's own files. Each of their advisories is fixed only in a
-major those packages' ranges exclude, and the fixed major of `tar` is a new
-API, so no override can force it on them. The `tar` override in
-`desktop/package.json` lifts tar to the release that fixed the one advisory
-that got a backport
-([GHSA-ph3c-p786-j4rp](https://github.com/advisories/GHSA-ph3c-p786-j4rp)).
-
-Delete an entry once its package has left the tree or its fix is installed;
-the check names any entry no advisory names. When dependencies are moved,
-and before an entry is added, check whether a fix can be installed by moving
-the packages that hold the old version: `bun why <package>` names them,
-`bun audit fix --dry-run` says which of them blocks the fixed release, and
-the registry says whether a newer release of that package takes it. Until
-2026-12-08 the root and `server/pi/` ignored the two minimatch advisories by
-id, although a fix had been installable for weeks:
+Before an id is added to that list, check whether a fix can be installed:
+`bun why <package>` names the packages that hold the old version,
+`bun audit fix --dry-run` says which of them blocks the fixed one, the
+registry says whether a newer release of that package takes it, and the
+holding package's source says whether it can run on the fixed version. The
+other two trees had ignored the two minimatch advisories as well, until
+2026-12-08, although the fix had been installable for weeks:
 
 - **Root.** eslint and typescript-eslint had released versions that take
   minimatch 11, within the client's ranges; updating them took minimatch 10
