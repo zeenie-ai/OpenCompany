@@ -10,16 +10,22 @@
 
 ## Purpose
 
-AI agent pre-configured for web automation. Typical tool connections:
-`httpRequest`, `browser`, `crawleeScraper`, `apifyActor`, `proxyRequest`,
-and any of the search nodes (`braveSearch`, `serperSearch`,
+AI agent for finding and fetching information on the web; its role says so.
+Typical tool connections: `httpRequest`, `crawleeScraper`, `apifyActor`,
+`proxyRequest`, and any of the search nodes (`braveSearch`, `serperSearch`,
 `perplexitySearch`, `duckduckgoSearch`).
+
+The `browser` tool is not one of them. It binds only to a
+[Browser AI Agent](./browser_agent.md) (`agent_can_bind_tool` in
+[`services/agent_bindings.py`](../../../server/services/agent_bindings.py)),
+and it is not for web data
+([what the browser is for](../web_automation/browser.md#what-the-browser-is-for)).
 
 ## What is unique to this node
 
-- **Intended tool set**: HTTP, browser, scrapers, proxies, search.
+- **Intended tool set**: HTTP, scrapers, proxies, search.
 - **Intended skills**: `server/skills/web_agent/` (http-request-skill,
-  browser-skill, crawlee-scraper-skill, apify-skill, proxy-config-skill,
+  crawlee-scraper-skill, apify-skill, proxy-config-skill,
   duckduckgo/brave/serper/perplexity search skills).
 - **Frontend theming**: pink dracula accent.
 

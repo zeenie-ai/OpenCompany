@@ -10,6 +10,28 @@ profile, policy and output contracts. [Node creation](../../node_creation.md#bro
 documents the shared atomic recipe, and [deployment](../../browser_agent_deployment.md)
 documents native Workspace tasks and distributed ownership.
 
+## What the browser is for
+
+The Browser tool is for work that needs a real browser: signing in and working
+in a signed-in session, filling in forms, clicking through a site or app,
+checking how a page renders. It is not for looking things up or fetching data
+from public web pages. A site answers an automated browser with a bot check,
+which blocks the whole profile until the owner takes over and hands it back
+([`_session.py`](../../../server/nodes/browser/_session.py)), and a page read
+through the browser costs far more tokens than the same data from a search or
+HTTP tool.
+
+The rule is the tool's own. An agent reads it in `BrowserNode.tool_description`
+and in the shipped browser skill (`SKILL.md` and `SKILL.v1.md` under
+[`skills/web_agent/browser-skill/`](../../../server/skills/web_agent/browser-skill/));
+a lead reads it in its teammate roster, which shows the first 160 characters of
+the node's `description` and of the skill's description. No agent's System
+Message carries it: the Browser AI Agent's role and a saved System Message are
+left as they are. A Master Skill node keeps the copy of the skill body it
+saved, so an agent made before the rule reads it in the tool's description
+only. [`test_browser_scope.py`](../../../server/tests/nodes/browser/test_browser_scope.py)
+holds these texts to it.
+
 ## Execution result limitation
 
 `BrowserNode` is a `ToolNode`: a successful operation returns a flat tool

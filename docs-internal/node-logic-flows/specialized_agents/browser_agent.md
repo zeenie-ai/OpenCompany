@@ -17,6 +17,13 @@ and verification before repeating an uncertain action. The creation-only
 `runtime_behavior_version` is server controlled; editing/importing a node is
 not permission to change its runtime identity.
 
+What the browser may be used for is said by the Browser tool, not by this
+agent: its description and the browser skill limit it to work that needs a
+real browser and send web lookups to search and HTTP tools
+([what the browser is for](../web_automation/browser.md#what-the-browser-is-for)).
+The agent's default system message and a saved System Message are not changed
+for that rule.
+
 The standard agent handles accept main input, skills, Context, tools and task
 results. `validate_graph` refuses zero or multiple connected Browser tools
 with `BROWSER_TOOL_REQUIRED`; a model credential alone is insufficient.

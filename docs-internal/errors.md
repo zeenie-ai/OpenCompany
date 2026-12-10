@@ -998,3 +998,27 @@ The traceback appears twice (entry 44). A 502, 503 or 429 that would clear withi
 **Fix**: `configure_logging` installs its own wrapper class (`_BoundLogger`), whose `exception()` logs at ERROR with `exc_info=True`, as `error(..., exc_info=True)` already did. Only the processors render the traceback. Records from other libraries (Temporal, uvicorn) keep the stdlib's own rendering. Locked by `server/tests/core_config/test_exception_logging.py`.
 
 **Recovery**: restart the backend to load the fix.
+
+## 45. An employee waits at the browser and nothing moves: `This browser is paused for a site challenge`
+
+**Status**: the usual cause is fixed (2026-12-10). The block itself is unchanged and stays open.
+
+**Symptom**: a Browser AI Agent keeps calling `request_user` and waits, up to eight minutes a call, while every other browser call is refused at once:
+
+```
+{"success": false, "error_type": "challenge_required", "error": "This browser is paused for a site challenge. The owner must take control and explicitly hand it back.", "next_action": "request_user", ...}
+```
+
+The `url` and `title` in that answer are the profile's active tab, which can be an old tab with nothing to solve. The lead and its Orchestrator wake every five minutes with nothing to do, and Stop takes minutes to complete. A Reset, a new Start and a backend restart change nothing: the next browser task is refused on its first call. Nothing fails in Temporal.
+
+**Root cause**: three things together.
+
+1. Web research was given to the browser. A site answered the automated Chrome with a bot check (a Cloudflare "Just a moment..." page or a Google `/sorry` page), which `_oc_check_challenge` (`server/nodes/browser/_scripts.py`) reports as `challenge_required`.
+2. `ProfileController.pause_for_challenge` (`server/nodes/browser/_session.py`) then blocks the whole profile, by design: only the owner taking control and handing it back clears it. The block is kept on the profile's row (`browser_profile_owners.challenge_required`) and restored when the next task claims the profile (`claim_browser_task` in `server/services/browser_owners.py`), so it outlives the task that met the challenge, a Reset, the Chrome process and the backend process.
+3. The refusal names the active tab (`_fill_page`), not the page that was challenged, and `request_user` waits up to 480 seconds a call. Stop waits for a call in flight, and that call is the wait.
+
+**Fix (the first cause)**: the Browser tool says what it is for. `BrowserNode.tool_description`, the node's `description` (the line a lead reads in its teammate roster) and the shipped browser skill limit the browser to work that needs one, and send web lookups to search and HTTP tools. No agent's System Message is changed. See [what the browser is for](node-logic-flows/web_automation/browser.md#what-the-browser-is-for). Locked by `server/tests/nodes/browser/test_browser_scope.py`.
+
+**Not fixed**: the block still outlives a Reset and a restart, its message still names the active tab, and Stop still waits for a `request_user` call.
+
+**Recovery**: open the employee's Workspace, go to the Browser tab, press Take over and then Hand back. There may be nothing on the page to solve. Press Resume if the employee was stopped. Restart the backend to load the new tool description. A Browser AI Agent made earlier keeps the copy of the skill body that its Master Skill node saved; Reset to Default in that node takes the new one.

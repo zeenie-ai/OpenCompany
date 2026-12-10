@@ -52,6 +52,11 @@ separate private Browser tool/profile, as described below.
 Intentionally deleted companion nodes are not recreated. The viewer stays
 attached to the Browser tool; only that tool has `isBrowserPanel`.
 
+The Browser tool is not for looking things up or fetching data from public web
+pages; search and HTTP tools do that. The tool's description and the browser
+skill say so, and the agent's System Message is left alone. See
+[what the browser is for](node-logic-flows/web_automation/browser.md#what-the-browser-is-for).
+
 Direct tasks use the existing Workspace controller and native agent workflow.
 They have independent conversation/history, submission UUIDs and cancellation,
 and do not deploy their prompt into saved Context or employee chat. See
