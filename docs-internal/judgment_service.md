@@ -201,28 +201,39 @@ finder sends the phone's screenshot.
   only on clear probabilities. `visuals.json` pairs it with the node, so
   connecting the node to an agent's Tools adds the skill.
 - **Triage of app events** (`services/employees/triage.py`). It answers
-  whether an app, webhook or polling event is worth a job for a team
-  employee (recipe v3), before any model runs.
-  - **The rule.** It is the "Wake me when" text kept as the team plan's
-    `wake_rule`:
+  whether an app, webhook or polling event is worth the employee's work,
+  before any model runs. It applies to a new hire, built as the editor builds
+  a team, and to a team employee hired with a version-3 plan.
+  - **The rule.** It is the "Wake me when" text:
     - drafted at hire for an employee an app event starts (the setup card's
       field, the hire button's `wakeRule`, the request's `wake_rule`);
     - edited from the Wake button in Home's header and the editor's toolbar
       (`set_employee_wake_rule`; the summary's `wake_rule` is `null` for an
       employee no app event starts).
 
-    `admit_team_plan` copies the plan into each generation at Start and
-    Apply, so a running employee takes an edited rule on Apply.
-  - **The judgment.** The agent's prepare step asks one noul right before it
-    would admit the event as a job: "This event calls for the employee's
+    `wake_source(employee)` says where it is kept. A new hire has no team
+    plan and keeps it with its trigger on the employee row
+    (`Employee.trigger["wake_rule"]`), read when an event arrives, so an
+    edited rule applies from the next event. A version-3 employee keeps it as
+    the team plan's `wake_rule`; `admit_team_plan` copies the plan into each
+    generation at Start and Apply, so a running employee takes an edited rule
+    on Apply.
+  - **The judgment.** The lead's prepare step asks one noul right before it
+    would take the event up (as a job on a version-3 plan, as the AI
+    Employee's handoff on a new hire): "This event calls for the employee's
     work. The employee works on: <rule>". The state is the rendered intake
-    mission, and the limit is 15 s.
+    mission (on a new hire, the event in its trigger's words,
+    `TriggerNode.event_message`), and the limit is 15 s. Only the events of
+    the trigger that starts the work are judged: a run holds only the trigger
+    that started it, so the owner's Talk messages to the same AI Employee are
+    never judged.
   - **A drop.** Below `DROP_BELOW` (0.2) the event is dropped. The instance
     bootstrap ends the run as `event_not_matched` (success), with no job, no
-    instance and no model run. The ending reuses the existing review-event
-    return, so no Temporal patch is needed.
+    new instance or handoff and no model run. The ending reuses the existing
+    review-event return, so no Temporal patch is needed.
   - **Every doubt admits the event:**
     - no rule;
+    - an event of another trigger, such as the owner's Talk message;
     - not the bootstrap of the lead for a fresh event;
     - a job already admitted for this run, so a retried prepare never drops
       what it admitted;
@@ -261,7 +272,8 @@ finder sends the phone's screenshot.
     Temporal patch is needed. The Work view shows the task as "Accepted
     automatically".
   - **Never applies to:**
-    - Chat's review of the final answer (the lead's runs are never settled);
+    - the lead's review of the final answer, by Chat or by a new hire's AI
+      Employee (the lead's runs are never settled);
     - a batch with anything else in it;
     - no judgment available;
     - any task judged below the setting.
@@ -307,7 +319,7 @@ finder sends the phone's screenshot.
 - `server/tests/services/employees/test_triage.py`,
   `server/tests/services/employees/test_wake_rule.py` and
   `server/tests/temporal/test_employee_app_hierarchy.py`: the wake rule and
-  triage at job admission.
+  triage, on a new hire's trigger and on a version-3 team plan.
 - `server/tests/services/agent_instances/test_auto_review.py`: review
   auto-accept.
 - `server/tests/test_mobile_locate.py`: the element finder's gates, the

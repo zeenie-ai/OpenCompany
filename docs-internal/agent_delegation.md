@@ -10,11 +10,41 @@ version 0 path documented later in this file.
 
 The lifecycle marker `agent_lifecycle_version=1` is separate from the managed
 team recipe's `delegation_runtime_version=1`. The latter enables the
-event-driven wait and progress behavior below for newly admitted recipe-v3
-teams. It does not rewrite an existing generation's protocol or any agent,
-specialized-agent, or connected-skill prompt.
+event-driven wait and progress behavior below for recipe-v3 teams admitted
+with it (employees hired with a team plan). It does not rewrite an existing
+generation's protocol or any agent, specialized-agent, or connected-skill
+prompt. A new Home hire records no team plan, so it has no
+`delegation_runtime_version` and its managers use `wait_for_agents`.
 
 ## Version 1 execution path
+
+A lead with no employee job, such as an AI Employee built in the editor or a
+new Home hire's AI Employee, takes every firing of its trigger(s) itself:
+
+```mermaid
+sequenceDiagram
+    participant Trigger as Trigger (Talk or an app)
+    participant Store as Durable inbox store
+    participant Lead as AI Employee instance owner
+    participant Orch as Orchestrator instance owner
+    participant Worker as Specialist instance owner
+    Trigger->>Store: ensure_lead queues this firing's handoff (Talk's carries its chat run)
+    Store->>Lead: a turn of its own reads this handoff
+    Lead->>Store: spawn_<orchestrator>(instructions)
+    Store-->>Lead: agent ID and current task_ref
+    Lead->>Store: wait_for_agents, pending while the task is open
+    Store->>Orch: task and inbox delivery
+    Orch->>Store: spawn_<specialist>(instructions)
+    Store->>Worker: task and inbox delivery
+    Worker->>Store: submit result and enqueue the Orchestrator's review
+    Orch->>Store: accept_task, then submit its own task
+    Store->>Lead: the wait returns with the review input
+    Lead->>Store: get_task, then accept_task or request_changes
+    Lead-->>Trigger: reply through Reply in Chat or the app's approval gate
+```
+
+`dispatch_wait` answers each firing from the run that read its handoff. A
+hire with a team plan (recipe v2 or v3) runs a job instead:
 
 ```mermaid
 sequenceDiagram
@@ -29,7 +59,7 @@ sequenceDiagram
     Lead->>Store: Lead Task Manager calls spawn_<teammate>(instructions, after?)
     Note over Store: Commit instance, task, attempt and input together
     Store-->>Lead: agent ID and current task_ref
-    Store->>Worker: wake hint; inbox remains authoritative
+    Store->>Worker: wake hint, the inbox remains authoritative
     opt Owner asks for progress
         Talk->>Store: get_job_status(job_id)
         Store-->>Talk: saved job state and task counts
@@ -39,7 +69,7 @@ sequenceDiagram
     Runtime->>Store: checkpoint transcript and consumed receipts
     Worker->>Store: submit result and enqueue owning-lead review atomically
     Store->>Lead: review input through the same owner
-    Lead->>Store: inspect_task; accept_task or request_changes
+    Lead->>Store: inspect_task, then accept_task or request_changes
     Lead->>Store: final result through reviewed delivery gates
     Store-->>Talk: append final result using original delivery identity
 ```
@@ -48,11 +78,14 @@ sequenceDiagram
 
 `AgentWorkflow.run` bootstraps a version 1 `ai_employee` or
 `orchestrator_agent` lead into `AgentInstanceSessionWorkflow`. Hire uses the
-`ai_employee` as its lead. Its top output connects to the `aiAgent` Talk
-contact's Team input. This edge identifies the destination for a job.
-Talk keeps its chat execution and uses its own Task Manager for
-`submit_job` and `get_job_status`. The lead's separate Task Manager binds a
-spawn operation for each specialist connected to its `input-teammates`.
+`ai_employee` as its lead. A new hire's AI Employee is fed by its triggers
+directly and has no job; its Orchestrator is wired to its `input-teammates`.
+In a recipe v2 hire the AI Employee's top output connects to the `aiAgent`
+Talk contact's Team input; this edge identifies the destination for a job,
+and Talk keeps its chat execution and uses its own Task Manager for
+`submit_job` and `get_job_status`. A lead's Task Manager binds a spawn
+operation for each agent connected to its `input-teammates`, and so does the
+Task Manager of a teammate with agents on its own Team input.
 `bootstrap_instance` captures the admitted graph and configuration, and
 `turn_context` projects each claimed run from that durable snapshot.
 
@@ -102,7 +135,11 @@ the binding's `runtime_context` keeps neither the scope's keys nor the graph. Be
 graph twice in every such input (495 KB in the measured run, about 185 KB
 after).
 
-Instance turns strip Talk's live chat run scope. Their output/session IDs are
+An instance turn drops the chat run scope saved with its configuration, which
+is the latest firing's, and takes only the one on the handoff it read
+(`claim_run` returns it, `turn_context` sets it): a standing lead's turn that
+reads a Talk message's handoff answers that chat run, and every other turn
+carries none. Their output/session IDs are
 `agent-instance:<id>`, while generation control and original delivery provenance
 retain their admitted identities. Reviews return to the original lead
 instance. A duplicate version 1 `taskTrigger` event validates the persisted
@@ -135,8 +172,9 @@ after the committed Task Manager assignment batch. They checkpoint the turn,
 release the active permit and Pi driver resources, and return to idle; only a
 matching inbox submission, failure or blocking-decision answer resumes them.
 No model call or Task Manager poll runs while they are parked. Their resumed
-turn obtains a fresh physical lease. Older and non-managed workflows retain
-the explicit `wait_for_agents` behavior. Lease records are attached to the
+turn obtains a fresh physical lease. Older and non-managed workflows, editor
+teams and new Home hires among them, use the explicit `wait_for_agents`
+behavior. Lease records are attached to the
 durable run, so a confirmed terminated owner can be cleaned up without freeing
 a live sibling's capacity. Transport failure alone cannot authorize release.
 
@@ -149,7 +187,11 @@ sends a `wake` Signal to the instance's running turn. A change that wakes
 nobody ends the wait on the timer: a teammate turn that had no task,
 `stop_agent`, a result whose reviewer is closed, an agent another manager
 assigned, a held delivery. One longer wait is therefore better than repeated
-short ones. A history recorded before the `agent-instance-wait-signal-v1`
+short ones. The wait answers `pending` while a waited-on agent has an open
+task (queued, blocked or running), also between the turns of a manager that
+is waiting for its own team, so a lead does not read a manager's work as done
+before the manager has reviewed its reports and submitted. A history recorded
+before the `agent-instance-wait-signal-v1`
 marker keeps its one-second polls. Opaque adapters that cannot yield their
 execution lease return a current `pending` snapshot immediately. A wait or
 idle state says nothing about task acceptance.
@@ -158,7 +200,8 @@ idle state says nothing about task acceptance.
 
 [Workflow overview](../docs/diagrams/managed-delegation-flow.svg) · [editable sequence source](../docs/diagrams/managed-delegation-flow.mmd)
 
-For a newly admitted recipe-v3 team with `delegation_runtime_version=1`, the
+For a recipe-v3 team (an employee hired with a team plan) admitted with
+`delegation_runtime_version=1`, the
 Task Manager binding omits `wait_for_agents`. Successful assignments and
 retries are committed with their receipts before the runtime returns an
 internal parked disposition. The parent task and attempt stay open while the

@@ -19,13 +19,22 @@ not replace its tool contract. Employee recipe version, graph version and
 | Task | A reviewed work item, retained through changes, retries and reassignment |
 | Task attempt | One execution contract, including instructions, feedback, dependencies and configuration |
 
-Recipe v3 creates a Chat Employee (`ai_employee`) with a dedicated
-Orchestrator (`orchestrator_agent`) as its direct report. Each role's
-`output-top` connects to its immediate manager's `input-teammates`. The
-admitted team plan records role IDs and reporting lines. Earlier recipe v2
-graphs identify the lead through the Talk contact's `input-employee-team`.
+A new Home hire (builder version 11) is built as the editor builds an AI
+Employee team and records no team plan. Its triggers feed an AI Employee
+(`ai_employee`); an Orchestrator (`orchestrator_agent`) connects its
+`output-top` to the AI Employee's `input-teammates`, and each specialist
+connects to the Orchestrator's, or to that of a member AI Employee that
+manages it. The AI Employee is a lead with no employee job (below).
+[Managed team workflow](employee_teams.md#new-hires-built-as-the-editor-builds-a-team)
 
-Chat retains the owner conversation. Its Task Manager's
+An employee hired before that keeps its team plan. Recipe v3 creates a Chat
+Employee (`ai_employee`) with a dedicated Orchestrator (`orchestrator_agent`)
+as its direct report. Each role's `output-top` connects to its immediate
+manager's `input-teammates`. The admitted team plan records role IDs and
+reporting lines. Earlier recipe v2 graphs identify the lead through the Talk
+contact's `input-employee-team`.
+
+In a recipe v3 team, Chat retains the owner conversation. Its Task Manager's
 `submit_job(instructions)` admits a durable job for substantive work. In v3
 the outer task appears on Chat's board with the Orchestrator as assignee.
 `get_job_status(job_id)` returns the saved job state and task counts. Omitting
@@ -43,20 +52,29 @@ captured destination and approval gate. [Managed team workflow](employee_teams.m
 
 A lead with no employee job is different: a trigger wired straight into an
 `ai_employee` or `orchestrator_agent` that has teammates, as in the editor's
-AI Employee example. Its team is found by the generation's `execution_id`,
-which every firing of the generation carries, so it has one lead instance for
-the whole generation. `AgentInstanceService.ensure_lead` queues one `handoff`
-for each firing, named by the run that asks (`_firing_key` in
-`agent_instance_workflow.py`), so a retried attempt queues nothing. When the
-lead's final answer leaves no open task, the team is marked `completed` and the
-lead and its teammates are closed with `job_delivered`. The next firing opens
-the lead and the team again, replaces the lead's captured inputs with its own,
-and the lead continues its transcript. Teammates of an earlier firing stay
-closed, so the lead spawns new ones. A firing that arrives while the lead is
-working joins that turn, or becomes the next turn when it arrives after the
-turn's last inbox read; the runs that overlap all return the lead's last
-answer. A halted lead, and one closed by Reset, take no new firing: the run
-fails with `Agent execution is halted (<reason>).`
+AI Employee example and in every new Home hire's AI Employee. Its team is
+found by the generation's `execution_id`, which every firing of the
+generation carries, so it has one lead instance for the whole generation.
+`AgentInstanceService.ensure_lead` queues one `handoff` for each firing, named
+by the run that asks (`_firing_key` in `agent_instance_workflow.py`), so a
+retried attempt queues nothing. Each handoff is read by a turn of its own: a
+run reads at most one handoff, when it is claimed, and a running turn never
+reads another firing's (`_admit_deliveries`), so no two firings share an
+answer. A firing that arrives while the lead is working waits for its own
+turn. When the lead's final answer leaves no open task, the team is marked
+`completed` and the lead and its teammates are closed with `job_delivered`.
+The next firing opens the lead and the team again, replaces the lead's
+captured inputs with its own, and the lead continues its transcript.
+Teammates of an earlier firing stay closed, so the lead spawns new ones. A
+halted lead, and one closed by Reset, take no new firing: the run fails with
+`Agent execution is halted (<reason>).`
+
+A firing that started a chat run (the owner's Talk message) keeps it on its
+handoff (`run_scope`). `claim_run` hands it to the turn that reads that
+handoff, and `turn_context` puts it in that turn's context, so the turn
+answers that chat run: its text streams into the chat, Stop and the owner's
+spend limit apply, and so do the owner's model pick, Generated UI, attached
+images and the chat guide. No other turn of the lead carries that chat run.
 
 What keeps this lead's conversation and what ends it:
 
@@ -66,9 +84,13 @@ What keeps this lead's conversation and what ends it:
   open: a run stopped before it starts its agent stays paused after Resume
   ([errors.md](./errors.md) entry 42).
 - Each firing's run waits in `agent.instance.dispatch_wait` for the turn that
-  reads its handoff. An attempt that runs again after a worker restart, and
-  finds the lead already finished, answers from that turn
-  (`AgentInstanceService.input_outcome`).
+  reads its handoff, and answers from the run that read it
+  (`AgentInstanceService.input_outcome`), never from the session's last turn,
+  which may be a later firing's. A session that ends before it reaches this
+  firing's handoff is woken again; after three wakes with the handoff still
+  unread the run fails with `The agent did not read this message.` An attempt
+  that runs again after a worker restart, and finds the lead already
+  finished, answers from that run the same way.
 - Reset ends it. The lead of the next Start is a new instance, because the
   generation is part of its id, and it starts with an empty transcript.
 - The chat's Clear does not clear it. Clear deletes the chat thread and the
@@ -83,6 +105,11 @@ history even without a Context connection. They retain captured upstream
 outputs for input resolution. Peer messages stay inside the job and generation
 and are marked as agent input, never owner approval.
 
+A team edge is configuration, never main flow: a run that starts at a
+teammate (its own Task Completed, say) does not run its lead or what the lead
+feeds, such as the lead's Reply in Chat (`collect_downstream_node_ids` in
+`services/run_graph.py`).
+
 ### Model-facing tools
 
 The shared typed manifest is `services/agent_instances/tools.py`. It supplies
@@ -93,10 +120,10 @@ the transcript.
 
 | Available to | Tools |
 |---|---|
-| Chat intake (Talk) | `submit_job(instructions)`, `get_job_status(job_id?)` |
-| Manager with connected reports | Bound `spawn_<teammate>` and `reassign_<teammate>`, assignment, review and peer tools |
-| Chat's job reviewer | Peer tools, `request_changes`, `accept_task`, `retry_task`, `cancel_task`, `finish_team` |
-| Job lead in earlier recipes | Manager tools, `stop_agent`, `resume_agent`, `close_agent`, `finish_team` |
+| Chat intake (Talk) of a recipe v3 team | `submit_job(instructions)`, `get_job_status(job_id?)` |
+| Manager with connected reports (any teammate with agents on its own `input-teammates`) | Bound `spawn_<teammate>` and `reassign_<teammate>`, assignment, review and peer tools |
+| Chat's job reviewer in a recipe v3 team | Peer tools, `request_changes`, `accept_task`, `retry_task`, `cancel_task`, `finish_team` |
+| Lead with no employee job (an editor-built AI Employee, a new hire's AI Employee), and the job lead in earlier recipes | Manager tools, `stop_agent`, `resume_agent`, `close_agent`, `finish_team` |
 | All job roles | `send_message`, `list_agents`, `get_agent`, `wait_for_agents`, `list_tasks`, `get_task`, `inspect_task` |
 
 Recipe-v3 managed teams with `delegation_runtime_version=1` omit
@@ -170,7 +197,8 @@ does not bypass those gates.
 `agent.instance.claim` activity may settle a reviewer's run before any model
 turn (`services/agent_instances/auto_review.py`). It applies only to a run
 woken by fresh review notices of submitted teammate work, never to the lead's
-runs, so Chat always reviews the final answer. Each task is judged with the
+runs, so the lead (Chat in a recipe v3 team, the AI Employee in a new hire)
+always reviews the final answer. Each task is judged with the
 calibrated noul "The result fully completes these instructions"
 ([Judgment Service](./judgment_service.md#where-it-is-used)). When every task
 is judged at least as sure as the setting, `settle_auto_review` accepts each
@@ -188,9 +216,21 @@ so no Temporal patch is involved.
 `AgentInstanceSessionWorkflow` owns the instance's turns. Assignments, peer
 messages, review notices and follow-ups enter its inbox. One active run owns
 the transcript; revision and run-fence checks prevent concurrent or late writes.
-The outcome and its assigner's inbox notification commit together. In recipe
-v3 the task's assigning run identifies the parent instance and upstream attempt.
-A manager with pending children checkpoints its turn, releases its slot and
+The outcome and its assigner's inbox notification commit together.
+
+In every team, a teammate with agents on its own `input-teammates` manages
+them: it spawns, assigns and reviews them through the same tools as a lead
+(the runtime checks its spawn binding against the agents wired to its team
+handle in the admitted graph), and its own task submits only after the work
+it assigned is reviewed (the review gate applies to any task whose attempt
+assigned work). Teams may be three teammate layers deep beneath a root lead,
+for example an AI Employee, its Orchestrator, a manager and that manager's
+workers (`TEAM_DEPTH_LIMIT` and `team_descendants` in
+`services/plugin/edge_walker.py`); a lead's execution team lists every agent
+down to that depth.
+
+In recipe v3 the task's assigning run identifies the parent instance and
+upstream attempt. A manager with pending children checkpoints its turn, releases its slot and
 waits without model calls or Task Manager polling. A matching child submission,
 failure or decision request wakes that manager; a manager parked for its own
 decision resumes only on its matching answer. If an owner decision is needed,
@@ -233,7 +273,10 @@ teammates' state, waits on one durable timer for up to `timeout_seconds`
 (0 to 300, default 30) and reads once more; a teammate's task result or a
 message to the waiting agent wakes it early through a `wake` Signal to its
 running turn (see [Temporal Architecture](TEMPORAL_ARCHITECTURE.md)). Stop is
-not held while it waits. Recipe-v3 managed runtime v1
+not held while it waits. The wait answers `pending` while a waited-on agent
+has an open task (queued, blocked or running), also between the turns of a
+manager that is waiting for its own team, so a lead keeps waiting until that
+work is submitted. Recipe-v3 managed runtime v1
 parks after a committed child assignment instead; it does not expose the wait
 tool. Opaque adapters that cannot yield their execution lease return `pending`
 immediately. A wait or parked state never implies task acceptance.
@@ -379,9 +422,12 @@ reusable instances and is not the lifecycle version 1 ownership diagram.
                                                 └── output-main -> Team Monitor
 ```
 
-Only `aiAgent` may repeat within one team. Specialized agent types are unique.
-Validation rejects invalid endpoints, ambiguous delegate names, cycles, and
-delegation depth beyond two child layers.
+A lead may have several teammates of one type; `build_teammate_descriptors`
+tells them apart by their labels, as it does every `aiAgent`, with a node-id
+suffix when labels collide. Validation rejects invalid endpoints, ambiguous
+delegate names (`DUPLICATE_DELEGATE_NAME`), cycles, and teams more than three
+teammate layers deep beneath a root lead (`TEAM_DEPTH_EXCEEDED`, checked
+against `TEAM_DEPTH_LIMIT`).
 
 ## Durable task lifecycle
 

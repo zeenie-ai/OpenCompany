@@ -5,23 +5,45 @@
 | **Category** | specialized_agents |
 | **Plugin** | [`server/nodes/agent/ai_employee/__init__.py`](../../../server/nodes/agent/ai_employee/__init__.py) -> [`_specialized.py::SpecializedAgentBase.execute_op`](../../../server/nodes/agent/_specialized.py) (dispatch via `BaseNode.execute()`) |
 | **Team lead** | **yes** -- `input-teammates` handle enabled (`team_lead_agent_handles()`) |
-| **Tests** | [Shared agent behavior](../../../server/tests/nodes/test_specialized_agents.py) and [managed Talk, job admission and specialist assignment](../../../server/tests/services/employees/test_team_plan_admission.py) |
+| **Tests** | [Shared agent behavior](../../../server/tests/nodes/test_specialized_agents.py), [a new hire's graph](../../../server/tests/services/employees/test_team_recipe.py), [nested teams](../../../server/tests/services/agent_instances/test_nested_team.py) and [managed Talk, job admission and specialist assignment](../../../server/tests/services/employees/test_team_plan_admission.py) |
 
 ## Purpose
 
-In recipe v3 the Chat Employee uses this node to converse with the owner,
-assign work to its Orchestrator and review the outer task. The same node
-type can serve as a nested manager. The admitted role and reporting lines
-determine which tools its instance receives. In recipe v2 the AI Employee
-is the job lead identified by the Talk contact's `input-employee-team`.
+A new Home hire is built as the editor builds an AI Employee team: this node
+is its AI Employee, fed by its trigger(s) (an app or schedule trigger and
+Talk's chat trigger, or a chat hire's one chat trigger), with an Orchestrator
+on its Team input. It answers through Reply in Chat or an app reply's
+approval gate. The hire records no team plan, so it runs as an AI Employee
+built in the editor runs. The same node type can serve as a nested manager
+under an Orchestrator. In an employee hired with a version 3 team plan, the
+Chat Employee uses this node to converse with the owner, assign work to its
+Orchestrator and review the outer task; the admitted role and reporting
+lines determine which tools its instance receives. In recipe v2 the AI
+Employee is the job lead identified by the Talk contact's
+`input-employee-team`.
 
 ## Staffing and assignment
 
-Chat and the Orchestrator own separate Context, instructions, Task Managers
-and Task Completed triggers. Chat's board displays its assignment to the
-Orchestrator. The Orchestrator and nested managers assign work to connected
-reports and review each returned submission. Only the outer submission
-returns to Chat for review and the user-facing answer. [Managed team workflow](../../employee_teams.md)
+The AI Employee and its Orchestrator each own their Context, instructions,
+Task Manager and Task Completed trigger, made by the editor's bundle
+(`agent_additions` in `services/employee_team_connection.py`). The AI
+Employee's Skills node holds the owner's library skills plus
+`team-delegation`. A new hire's AI Employee follows `employee_handoff_prompt`
+(`services/agent_role.py`): a `[handoff]` input is the new message or event
+that started the run; a request that needs work goes to its Orchestrator
+with the Orchestrator's spawn tool, it waits with `wait_for_agents` in the
+same turn, reads the submitted task, accepts it or requests changes, and
+replies. Greetings, thanks and status questions it answers itself. With no
+team lead among its teammates the handoff text is empty, and it delegates as
+any lead does. The Orchestrator and nested managers assign work to connected reports
+and review each returned submission. In a version 3 team, Chat's board
+displays its assignment to the Orchestrator and only the outer submission
+returns to Chat for review and the user-facing answer.
+[Managed team workflow](../../employee_teams.md)
+
+Only a new hire's AI Employee carries the employee's job, routine, rules and
+owner profile in its System Message. A member AI Employee (a manager) gets
+"Your responsibility is: {responsibility}." and no prompt.
 
 ## Behaviour
 
@@ -36,10 +58,16 @@ for the shared contract.
 - Same as `orchestrator_agent`: non-agent teammates are rejected by topology
   validation; durable assignments use the root-wide concurrency coordinator.
 - Wired straight to a trigger, with teammates and no employee job (the
-  editor's AI Employee example), it is the one lead of its generation: each
-  firing queues its own handoff, and it keeps its transcript between firings
-  until Reset. The chat's Clear does not clear that transcript.
+  editor's AI Employee example, and every new Home hire), it is the one lead
+  of its generation: each firing queues its own handoff, read by a turn of
+  its own and answered from the run that read it, and it keeps its
+  transcript between firings until Reset. The handoff of a Talk message
+  carries its chat run, so that turn streams its answer and honours Stop and
+  the spend limit. The chat's Clear does not clear that transcript.
   [Agent Teams](../../agent_teams.md#identities-and-isolation)
+- A run that starts at one of its teammates (the Orchestrator's own Task
+  Completed, say) does not run it or its replies: a team edge is never main
+  flow.
 
 ## Related
 

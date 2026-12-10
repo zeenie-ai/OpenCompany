@@ -10,12 +10,20 @@
 
 ## Purpose
 
-Task Completed observes a submitted or failed Task Manager assignment. In
-recipe v3, a connection from `output-main` to an employee's `input-task`
-scopes the trigger to work that employee assigned. A worker finishing under
-the Orchestrator wakes the Orchestrator. Chat receives the event for its own
-outer assignment when the Orchestrator submits or fails it. A standalone
-automation receives events matching its configured filters.
+Task Completed observes a submitted or failed Task Manager assignment. Every
+team lead the editor's bundle creates (`manager_review_additions`, used by
+`agent_additions`) gets its own Task Completed wired from `output-main` to
+its `input-task`, with `parent_node_id` set to that lead and `status_filter`
+`all`. A new Home hire has one for its AI Employee, its Orchestrator and any
+member AI Employee: a worker finishing under the Orchestrator wakes the
+Orchestrator's review, and the Orchestrator's submission wakes the AI
+Employee's. A run that starts at a teammate's Task Completed runs that
+teammate and never its lead or the lead's replies, since a team edge is
+never main flow. In recipe v3, a connection from `output-main` to an
+employee's `input-task` scopes the trigger to work that employee assigned,
+and Chat receives the event for its own outer assignment when the
+Orchestrator submits or fails it. A standalone automation receives events
+matching its configured filters.
 
 The instance service commits the task outcome and review notice together, and
 records pending event delivery on the mutation receipt. The controller uses

@@ -11,7 +11,7 @@
 
 OpenCompany is an open-source operating system for AI employees. It gives employees browsers, apps, tools, integrations, and access to your computer to complete work. Hire them to build and ship software, grow your business, answer customers, run operations, or research a topic.
 
-Describe a job in plain words and connect the tools it needs. You work with a Chat Employee, who knows your request and brings you the result. Its Orchestrator assigns work to the team and reviews what comes back. You choose their access and ground rules and can follow their progress in the employee's workspace.
+Describe a job in plain words and connect the tools it needs. You work with the employee, who hands each request to its Orchestrator and brings you the checked result. The Orchestrator assigns work to the team and reviews what comes back. You choose their access and ground rules and can follow their progress in the employee's workspace.
 
 **[Get started](#for-everyone)** · **[For technical readers](#for-technical-readers)** · **[Documentation](https://docs.opencompany.sh)** · **[Discord](https://discord.gg/c9pCJ7d8Ce)**
 
@@ -60,7 +60,7 @@ The builds are not signed with an Apple or Microsoft developer certificate yet, 
 
 Jobs can arrive through Home chat, email (Gmail, Outlook, or IMAP), WhatsApp, Telegram, or Discord, or start on a schedule. Dev mode also supports webhook inputs.
 
-A status question stays in chat. When you ask for work, Chat opens a Task Manager assignment for its Orchestrator. Each worker returns its result to the employee who assigned it. That employee can accept it or request changes on the same task. After Chat accepts the Orchestrator's submission, it writes the final answer in the conversation where you asked. [Follow an assignment through a team](docs/employee-teams.md#follow-an-assignment)
+A greeting or a status question gets an answer straight away. When you ask for work, the employee hands it to its Orchestrator and waits for the result. Each worker returns its result to whoever assigned it, who can accept it or ask for changes on the same task. When the Orchestrator's work comes back, the employee checks it and answers in the conversation where you asked. An employee that works from an app, such as your new emails, handles those messages the same way, and its page lists the team's tasks while they work. [Follow an assignment through a team](docs/employee-teams.md#follow-an-assignment)
 
 **You set the ground rules.** New hires ask before sending by default. Supported send actions appear as drafts for approval; browser use is restricted to reading while Ask first is on. You can review app-access requests, change access, and stop or resume the employee from Home. Keep the app running and your computer awake for background work.
 
@@ -151,9 +151,9 @@ Compose builds one container from source, persists state in the `opencompany-sel
 
 ### How the employee OS is built
 
-The React interface offers Home for hiring and daily work, plus a React Flow editor for configuring teams. The Python backend saves a new managed hire as one workflow containing Chat, its Orchestrator, the reviewed reporting lines, and each role's tools and context.
+The React interface offers Home for hiring and daily work, plus a React Flow editor for configuring teams. The Python backend saves a new hire as one workflow, built as the editor builds an AI Employee team: the AI Employee, its Orchestrator, the reviewed reporting lines, and each role's tools and context.
 
-- **Delegation.** The Chat Employee (`ai_employee`) and Orchestrator (`orchestrator_agent`) have separate Task Managers and Task Completed triggers. A completion reaches the assigning employee's instance and task attempt, including when two jobs use the same canvas. Standalone triggers can still observe events that match their filters. [Managed employee runtime](docs-internal/employee_teams.md)
+- **Delegation.** The AI Employee (`ai_employee`), its Orchestrator (`orchestrator_agent`) and any manager below it each have their own Task Manager and Task Completed trigger. The AI Employee hands each request to the Orchestrator and waits for the reviewed result in the same turn. A completion reaches the instance and task attempt that assigned it. Standalone triggers can still observe events that match their filters. Employees hired earlier keep their Chat Employee and job-based team. [Managed employee runtime](docs-internal/employee_teams.md)
 - **Context and memory:** Stored conversations preserve working context; a separate memory tool holds facts an agent chooses to save. Team members have their own context and memory. See [agent context](docs-internal/agent_context_flow.md) and [compaction](docs-internal/memory_compaction.md).
 - **Execution:** Temporal supports durable background work, event handling, and schedules. Stop allows admitted work to finish; Resume releases pending work. See [Temporal architecture](docs-internal/TEMPORAL_ARCHITECTURE.md) and [Stop / Resume semantics](docs-internal/temporal-workflow-control.md).
 - **Models:** Native provider adapters support cloud services and local models, with named OpenAI-compatible endpoints for other servers. See the [LLM SDK](docs-internal/native_llm_sdk.md).

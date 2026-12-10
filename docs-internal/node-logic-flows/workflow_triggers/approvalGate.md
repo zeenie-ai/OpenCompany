@@ -101,8 +101,15 @@ flowchart TD
   `extra="ignore"`.
 - **Branches**: an empty draft, or exactly `NO_REPLY`, returns
   `status: "skipped"` and creates no row. The agent answers `NO_REPLY` when
-  nothing should go out; the gate's own incoming edge also carries
-  `result.response != NO_REPLY`.
+  nothing should go out; the gate's own incoming edge from a single agent or
+  an older hire's worker also carries `result.response != NO_REPLY`. On a
+  new app hire (one AI Employee fed by the app trigger and Talk's chat
+  trigger) the AI Employee's edge into the gate carries no condition, because
+  any one edge condition that holds lets a node run. An edge from Talk's
+  chat trigger with the condition `{"field": "result.not_triggered",
+  "operator": "eq", "value": true}` stops the gate in Talk's runs, and this
+  empty-or-NO_REPLY check keeps nothing from going out in the app's runs. A
+  new schedule hire's report gate stops in Talk's runs the same way.
 - **Identity**: `t:{workflow_id}:{run_id}:{activity_id}` inside a Temporal
   activity, so a retry after a restart re-attaches to the same draft;
   `p:{execution}:{node}:{sha256(outputs)[:16]}` in-process, where one

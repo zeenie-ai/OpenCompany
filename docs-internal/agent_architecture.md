@@ -26,8 +26,11 @@ Activity. A durable inbox carries peer input and review notifications.
 The model receives narrow typed tools from `services/agent_instances/tools.py`:
 `spawn_<teammate>` requires only `instructions`; runtime scope and tracking data
 come from the authorized binding. Reads return current task references, and
-review mutations preserve requirements and accumulated feedback. Talk exposes
-`submit_job` and retains its own history. See [Agent Teams](./agent_teams.md)
+review mutations preserve requirements and accumulated feedback. On an
+employee hired with a team plan, Talk exposes `submit_job` and retains its
+own history. A new Home hire's AI Employee, like one built in the editor, is a
+lead with no job: it reads each firing in a turn of its own and hands work to
+its Orchestrator with a spawn tool. See [Agent Teams](./agent_teams.md)
 for the complete contract and [validation](./agent_lifecycle_validation.md)
 for coverage. The direct delegation and legacy generation paths below remain
 compatibility behavior, not the version 1 team lifecycle.
@@ -292,11 +295,15 @@ its next iteration. If the deployed generation's
 snapshot predates an existing tool, `add_tool` can return that binding again.
 An `add_skill` merge updates the Skills node for the next run.
 
-When an owner asks Talk to add a Coding Agent, Builder connects the specialist
-to the employee lead and the coding tools to the specialist. Talk continues to
-use its own Task Manager. After Safe Apply activates the saved team, a new job
-gives the lead a `spawn_<teammate>` binding for that Coding Agent on the lead's
-Task Manager. [Managed AI employee teams](employee_teams.md)
+When an owner asks a new hire's AI Employee in Talk to add a Coding Agent,
+Builder connects the specialist to the selected manager (the Orchestrator
+unless another manager is named) with the editor's Coding Agent bundle, its
+coding tools included. After Safe Apply activates the saved team, that
+manager's Task Manager has a `spawn_<teammate>` binding for the Coding Agent.
+On an employee hired with a team plan, Builder connects the specialist to
+the plan's lead (in version 3, the Orchestrator or the selected manager),
+Talk continues to use its own Task Manager, and a new job gives that manager
+the binding. [Managed AI employee teams](employee_teams.md)
 
 Closure responsibilities:
 

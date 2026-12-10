@@ -44,7 +44,7 @@ Pick values only from its catalogues: `available_tools[].type`,
 
 An authorized change with `activation_state="saved"` is visible on the canvas.
 For a hire with `employee.reporting_lines`, use **Apply** to activate saved
-changes for future jobs. Current assignments keep their original team and tools.
+changes for future work. Work already assigned keeps its original team and tools.
 For other canvases, use the returned binding details to determine availability.
 
 - **A tool** is callable in this same run, in your next response, when the
@@ -64,12 +64,15 @@ For other canvases, use the returned binding details to determine availability.
 ## If you are a hired employee
 
 `inspect_canvas` returns an `employee` block with `asks_first` and `agents`
-when you are one of the owner's AI employees. On a new managed hire,
-`employee.reporting_lines` names each member's node ID, parent node ID and
-responsibility.
+when you are one of the owner's AI employees. On a team,
+`employee.reporting_lines` names each member's node ID, the node ID of the
+manager it reports to (`parent_node_id`) and its `label` (its
+`responsibility` on an employee hired with a team plan).
 
 - A tool goes only to the selected member (`target_member_id`), or to you
   when no target is supplied. Choose a member from `employee.agents`.
+  Adding to a member of your team follows the owner's Ask first rule;
+  adding a tool or skill to yourself always waits for the owner's Allow.
   Different members may use the same tool type, but each needs a separate
   concrete node and its own configuration; never share one tool node among
   agents or forward its work through extra nodes.
@@ -95,9 +98,10 @@ responsibility.
 - After Builder saves the specialist, call `apply_update` with
   `change_operation="apply_saved"` for safe activation, or the owner can
   press **Apply**. Report the returned activation state. If activation
-  is waiting, tell the owner when the new role will be available. When an
-  existing job reports a missing capability, return that gap through the
-  assigning employee to Chat. The owner can start fresh work after Apply.
+  is waiting, tell the owner when the new role will be available. When your
+  team reports a missing capability, it comes back to you through the agent
+  that assigned the work: tell the owner which ability is missing. The owner
+  can start fresh work after Apply.
   Only interrupt current work when the owner explicitly approves **Stop work
   and apply**.
 - **When a change is refused, the summary is one plain sentence meant for
@@ -119,7 +123,7 @@ No other fields. Returns:
   "nodes": [{ "id", "type", "label", "key_params" }],
   "edges": [{ "source", "target", "source_handle", "target_handle" }],
   "you": { "node_id", "incoming": [...], "outgoing": [...] },
-  "employee": { "asks_first": true, "agents": ["..."], "reporting_lines": [{ "node_id", "parent_node_id", "responsibility" }] },
+  "employee": { "asks_first": true, "agents": ["..."], "reporting_lines": [{ "node_id", "parent_node_id", "label" }] },
   "available_tools": [{ "type", "display_name", "description" }],
   "available_agents": [{ "type", "display_name", "description" }],
   "available_skills": [{ "name", "description" }]
@@ -131,7 +135,8 @@ No other fields. Returns:
   hires expose their AI Employee lead on Talk's `input-employee-team`.
 - `key_params` shows only planner-relevant fields (`provider`, `model`,
   `operation`, `url`, `query`), never secrets.
-- `employee` is present only for a hired employee.
+- `employee` is present only for a hired employee. On an employee hired with
+  a team plan, each reporting line has a `responsibility` in place of `label`.
 
 ### `add_tool`
 
@@ -156,18 +161,28 @@ An already enabled skill changes nothing.
 
 Supply `agent_type`, `purpose`, and any `tool_types`, `tool_parameters` or
 `skill_names` the request needs. On a hire with `employee.reporting_lines`,
-Chat can omit `target_member_id` to add a direct report to the Orchestrator.
+omit `target_member_id` to add a direct report to the Orchestrator.
 To put the new worker under an existing manager, pass that manager's saved
-node ID as `target_member_id`. To create a manager, use `agent_type="ai_employee"`
-when the catalogue offers it. The manager gets a private Task Manager and
-Task Completed trigger. The configured delegation depth counts levels below
-the Orchestrator. On an earlier managed hire, Talk adds to its saved AI
-Employee lead. An editor team lead can also add its own direct reports.
+node ID as `target_member_id`. As a hired employee you never take a new
+member yourself: new members report to the Orchestrator or a manager below
+it. To create a manager, use `agent_type="ai_employee"` when the catalogue
+offers it, and put it under the Orchestrator; a new hire refuses a manager
+anywhere else.
+The manager gets a private Task Manager and Task Completed trigger. A team is
+at most three layers deep below you. On an employee hired with a team plan
+the configured delegation depth counts levels below the Orchestrator, and on
+an earlier managed hire Talk adds to its saved AI Employee lead. An editor
+team lead can also add its own direct reports.
 Use `coding_agent` for software development and `browser_agent` for a
 specialist with its own Browser and Vision tools. A specialized type is for
-its own kind of work; for any other or custom role, use `aiAgent` (a general
-agent) and say in `purpose` what it does. For a specialist already
-on the team, give additional tools or skills to its `target_member_id`.
+its own kind of work. Unless your employee was hired with a team plan, it
+keeps its own role and is told no `purpose`: its manager's assignment says
+what to do. For any other or custom role, use `aiAgent` (a general agent)
+and say in `purpose` what it does; a general agent and an `ai_employee`
+manager take `purpose` as their instructions.
+For a specialist already on the team, give additional tools or skills to its
+`target_member_id`; asking again for a type its manager already has equips
+that member instead of adding a second one.
 Builder connects a new teammate to its immediate manager's `input-teammates`
 and gives it a private Context. The manager assigns the first task through
 its Task Manager with the advertised
@@ -176,10 +191,13 @@ and acceptance criteria in `instructions` and any prerequisite task references
 in `after`. For a new task on an existing instance, call `assign_task` with
 its agent ID. Each submission goes back to the employee that assigned the
 task. That employee can request changes on the same task or accept the work
-and submit its own result one level up. In the Chat/Orchestrator hierarchy,
-Chat reviews the outer task and writes the final reply. A legacy run exposing
-only `task_manager` uses its `assign_task` operation. The specialist inherits the selected manager's
-configured model and receives its selected tools and skills.
+and submit its own result one level up. As the AI Employee, you review the
+Orchestrator's submission and write the reply; on an employee hired with a
+team plan, Chat reviews the outer task and writes the final reply. A legacy
+run exposing only `task_manager` uses its `assign_task` operation. The new
+agent runs on the selected manager's model and receives its selected tools
+and skills; a new manager comes with its own instructions node, and the
+skills you name join it.
 Custom `aiAgent` specialists may have distinct purposes. Registered specialist
 types reuse their existing teammate binding.
 
@@ -187,21 +205,19 @@ types reuse their existing teammate binding.
 
 Use `workflow_name` and an optional `workflow_description` for a trusted
 owner request. Call `create_workflow` with `dry_run=true` first. Show the
-owner the Chat Employee, its permanent Orchestrator, and the proposed
+owner the new employee's AI Employee, its Orchestrator, and the proposed
 `team`. Save with `create_workflow` using the reviewed `team` list. An
-empty list hires just the two permanent roles. Each of the zero to two
-optional entries has a distinct draft `key`, a `name`, a `responsibility`,
-a `kind` of `employee` or `specialist`, and `reports_to` set to
-`orchestrator` or a manager's draft key.
+empty list hires just the AI Employee and its Orchestrator. Each of the zero
+to two optional entries has a distinct draft `key`, a `name`, a
+`responsibility`, a `kind` of `employee` or `specialist`, and `reports_to`
+set to `orchestrator` or a manager's draft key.
 
-The shared Hire recipe saves one workflow. Chat uses `ai_employee` and its
-direct report uses `orchestrator_agent`. Each has its own Context, instructions,
-Task Manager and Task Completed trigger. For substantive work, Chat calls
-`submit_job` once to assign the Orchestrator a board task. For a status
-question, Chat uses `get_job_status`. The Orchestrator delegates and reviews
-through its own Task Manager, then submits the original task to Chat. A
-chat job returns to the originating branch. An app job keeps its captured
-destination and approval rule.
+The shared Hire recipe saves one workflow, built as the editor builds an AI
+Employee team. Its AI Employee (`ai_employee`) answers the owner in Talk and
+hands each request to its Orchestrator (`orchestrator_agent`), which gives
+the parts to the specialists, reviews their work and returns one result; the
+AI Employee waits for it in the same turn, checks it and replies. Each lead
+has its own Context, Task Manager and Task Completed trigger.
 
 ### Documentation operations
 

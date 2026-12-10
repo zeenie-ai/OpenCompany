@@ -9,12 +9,27 @@
 
 ## Purpose
 
-The Orchestrator coordinates agents wired through `input-teammates`. In a
-recipe v3 hire it receives the outer task on the Chat Employee's board. Its
-own Task Manager assigns work to its connected reports. A nested manager
-can delegate again under the same recorded assignment and review rules.
-The Orchestrator reviews its children's results before returning its own
-submission to Chat. [Managed team workflow](../../employee_teams.md)
+The Orchestrator coordinates agents wired through `input-teammates`. Its
+role (`agent_role`) reads: "You are the Orchestrator. You split an
+assignment into parts, give each part to the connected specialist whose
+tools fit it, review what comes back, and return one reviewed result to
+whoever assigned you. Choose the specialist by the tools listed for each
+one. If no connected specialist can do a part, do it with your own tools
+when you have them; otherwise say which ability is missing. Never leave a
+part out."
+
+In a new Home hire it connects its `output-top` to the AI Employee's Team
+input, and the AI Employee hands it each request with its spawn tool. The
+hire builds it with the editor's bundle (`agent_additions`: its Context,
+Task Manager, Task Completed trigger and "Lead instructions" with
+`team-delegation`) and writes it no System Message, so it keeps its role;
+the employee's checklist and Canvas are its tools. In a recipe v3 hire it
+receives the outer task on the Chat Employee's board. Its own Task Manager
+assigns work to its connected reports. A nested manager can delegate again
+under the same assignment and review rules. The Orchestrator reviews its
+children's results before returning its own submission to whoever assigned
+it: the AI Employee, or Chat in a v3 team.
+[Managed team workflow](../../employee_teams.md)
 
 ## What is unique to this node
 
@@ -48,6 +63,13 @@ capability descriptions. Lifecycle version 1 exposes a bound
 `spawn_<teammate>` for each connected template and `assign_task` for existing
 instances. Version 0 uses `task_manager(operation="assign_task", ...)`.
 
+Several teammates of one type are allowed; `build_teammate_descriptors`
+tells them apart by their labels. A teammate that has agents on its own
+`input-teammates` (an AI Employee manager) manages them, and its task
+submits only after the work it assigned is reviewed. A team is at most three
+teammate layers deep beneath its root lead (`TEAM_DEPTH_LIMIT`); the lead's
+execution team lists every agent down to that depth (`team_descendants`).
+
 ## Behaviour
 
 Inputs, parameters, outputs, logic flow -- see **[Generic Specialized
@@ -64,9 +86,11 @@ expansion above.
   staffing change through Builder, apply it and start fresh work.
 - A trigger wired straight into this lead, with teammates and no employee
   job, makes it the one lead of its generation: each firing queues its own
-  handoff, and the lead keeps its transcript between firings until Reset.
-  The chat's Clear does not clear that transcript.
-  [Agent Teams](../../agent_teams.md#identities-and-isolation)
+  handoff, read by a turn of its own, and the lead keeps its transcript
+  between firings until Reset. The chat's Clear does not clear that
+  transcript. [Agent Teams](../../agent_teams.md#identities-and-isolation)
+- A run that starts at its own Task Completed does not run the lead it is a
+  teammate of, or that lead's replies: a team edge is never main flow.
 
 ## Related
 

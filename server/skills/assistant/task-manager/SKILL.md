@@ -51,9 +51,19 @@ An explicitly halted agent needs recovery; automatic messages cannot restart it.
 
 ## Employee contact
 
-Talk calls `submit_job(instructions)` for work its current team can perform.
-When the owner asks to add a specialist, or the job requires a missing
-specialist, use the connected Agent Builder to change the team first.
+If you lead your team directly and have no `submit_job` (an AI Employee
+built in the editor, or a new hire's), hand each request that needs work to
+your team lead with its spawn tool, then call `wait_for_agents` in the same
+turn and again while it answers `pending`: a teammate with open work is not
+finished. When its task is submitted, review it with `get_task`, accept it
+or request changes, and answer from the reviewed result. When the owner asks
+to add a specialist, or the work needs a missing one, use the connected
+Agent Builder.
+
+If you have `submit_job`, you are the contact of an employee hired with a
+team plan. Call `submit_job(instructions)` for work its current team can
+perform. When the owner asks to add a specialist, or the job requires a
+missing specialist, use the connected Agent Builder to change the team first.
 Submit the original job after the specialist becomes available. Keep its job ID.
 When the owner asks for progress,
 call `get_job_status(job_id)` and report the saved state. A queued job with zero

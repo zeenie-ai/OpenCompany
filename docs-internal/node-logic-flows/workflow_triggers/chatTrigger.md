@@ -34,7 +34,14 @@ workflow (`EventWorkflowId`), so only that workflow's listeners receive it.
 The trigger of a talk line (a chat hire's "Chat" trigger, or the "Talk"
 trigger that Hire and Turn on Talk add beside another worker) has
 `session_id` set to the workflow id, and its agent answers through
-[`chatReply`](../chat_utility/chatReply.md) into the same thread. See
+[`chatReply`](../chat_utility/chatReply.md) into the same thread. On a new
+app or schedule hire the "Talk" trigger feeds the same AI Employee as the
+app or schedule trigger. A run holds only the trigger that started it, and
+the Talk trigger's edge into the app reply's approval gate (or a schedule
+hire's report gate) carries the condition `{"field": "result.not_triggered",
+"operator": "eq", "value": true}`, so that gate stops in Talk's runs (in the
+app's runs the edge is not in the run at all). The AI Employee's turn that
+reads a Talk message carries its chat run. See
 [Normal mode → Talk](../../normal_mode.md#talk).
 
 ## Inputs (handles)

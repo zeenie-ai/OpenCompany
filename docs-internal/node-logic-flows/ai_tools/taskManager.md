@@ -19,11 +19,15 @@ Lifecycle version is separate from employee recipe version and graph version.
 | **Skill (if any)** | [`server/skills/assistant/task-manager/SKILL.md`](../../../server/skills/assistant/task-manager/SKILL.md) |
 | **Tool surface** | Version 1: typed bound tools below; version 0: `task_manager` |
 
-Recipe v3 gives Chat and its Orchestrator separate Task Managers. Chat's board
-shows the outer job task assigned to the Orchestrator. The Orchestrator's board
-shows the subtasks it assigns to its direct reports. A nested manager has its
-own board and reviews its children's submissions before submitting its own.
-Recipe v2 retains the Talk and lead boards selected by its admitted graph.
+Every team lead the editor's bundle creates (`agent_additions`) has its own
+Task Manager. In a new Home hire, the AI Employee's board shows the requests
+it hands its Orchestrator, the Orchestrator's board the subtasks it assigns
+to its direct reports, and a member AI Employee's board its own workers'
+tasks. Recipe v3 gives Chat and its Orchestrator separate Task Managers:
+Chat's board shows the outer job task assigned to the Orchestrator. In every
+team a nested manager has its own board and reviews its children's
+submissions before submitting its own. Recipe v2 retains the Talk and lead
+boards selected by its admitted graph.
 [Managed team workflow](../../employee_teams.md)
 
 ## Inputs (handles)
@@ -45,11 +49,13 @@ reject unknown fields. Saved node settings or a custom tool schema cannot fill
 missing model arguments. Execution scope, template selection, provider settings
 and sender identity are supplied by the runtime.
 
-Chat intake receives `submit_job` and `get_job_status`. Chat's reviewer can
-inspect, accept, retry, cancel or request changes to its outer assignment and
-finish the job. Managers have assignment, review, messaging and observation
-tools for their reports. Leaf workers have messaging and observation tools.
-Full lead instances also receive instance controls. The actual bound
+Chat intake of a recipe v3 team receives `submit_job` and `get_job_status`.
+Chat's reviewer can inspect, accept, retry, cancel or request changes to its
+outer assignment and finish the job. Managers have assignment, review,
+messaging and observation tools for their reports; any teammate with agents
+on its own `input-teammates` is a manager. Leaf workers have messaging and
+observation tools. Full lead instances, a new hire's AI Employee among them,
+also receive instance controls. The actual bound
 `<teammate>` suffix combines node type and a stable node-ID hash. Use the
 published tool name; there is no model-supplied template argument.
 
@@ -62,7 +68,7 @@ published tool name; there is no model-supplied template argument.
 | `send_message` | `agent`, `message` | — | Same-job coordination; return a delivery receipt |
 | `list_agents` | — | — | Instances, capabilities and execution state |
 | `get_agent` | `agent` | — | Instance and recent runs/results |
-| `wait_for_agents` | — | `agents`, `timeout_seconds` | Wait for other instances for up to `timeout_seconds`; returns early when a teammate reports or a message arrives. Default selection excludes caller |
+| `wait_for_agents` | — | `agents`, `timeout_seconds` | Wait for other instances for up to `timeout_seconds`; returns early when a teammate reports or a message arrives. Stays `pending` while a waited-on agent has an open (queued, blocked or running) task. Default selection excludes caller |
 | `list_tasks` | — | `status` | This job's tasks, current references and allowed actions |
 | `get_task` | `task_ref` | — | Read task and attempts; reads also accept a task ID in this field |
 | `inspect_task` | `task_ref` | `detail`, `query`, `cursor`, `limit` | Bounded stored result and Temporal trace evidence |
@@ -89,7 +95,11 @@ runtime parks the manager and resumes it from a matching durable inbox event.
 belong to the same job/generation. `reason` is at most 2,000 characters.
 `wait_for_agents.timeout_seconds` is an integer from zero to 300, default 30;
 zero only reads the current state. The result says `pending` when the time
-runs out, and repeats the validated `timeout_seconds`.
+runs out, and repeats the validated `timeout_seconds`. It also says `pending`
+while a waited-on agent has an open task (queued, blocked or running),
+including between the turns of a manager that is waiting for its own team,
+so a lead does not read a manager's work as finished before that manager has
+reviewed its reports and submitted.
 
 `list_tasks.status` is one of `blocked`, `queued`, `running`, `submitted`,
 `accepted`, `failed`, `cancelled`. `inspect_task.detail` is `summary` (default),
@@ -188,10 +198,15 @@ opaque runtimes that cannot yield their lease return `pending` immediately.
 Instance history and output/session namespaces isolate repeated spawns of the
 same template and separate jobs.
 
-Submission and the owning lead's review notice commit together. A version 1
-`taskTrigger` notification only wakes the exact persisted lead; it cannot
-create a second review executor. Signals are hints, with fair database-backed
-reconciliation recovering missed starts, wakeups, stops and permit cleanup.
+Submission and the owning lead's review notice commit together. A submission
+goes back to the instance that assigned that attempt (the task's assigning
+run), so a manager below the Orchestrator reviews its own workers and the
+Orchestrator reviews the manager. A task whose attempt assigned work submits
+only after that work is reviewed, whoever assigned the task itself. A
+version 1 `taskTrigger` notification only wakes the exact persisted lead; it
+cannot create a second review executor. Signals are hints, with fair
+database-backed reconciliation recovering missed starts, wakeups, stops and
+permit cleanup.
 
 After three classified invalid orchestration requests, the logical turn halts.
 The counter survives continuation/retries and does not reset after unrelated
@@ -399,6 +414,11 @@ progress. Native LLM-step deadlines and retry status are documented in
 [Native LLM SDK](../../native_llm_sdk.md#local-llm-providers-ollama-lm-studio).
 
 ## Employee job admission and delivery
+
+This section applies to employees hired with a team plan. A new Home hire
+records none, so it has no jobs: its AI Employee spawns, waits for and
+reviews its Orchestrator's work in the turn that read the request, and
+replies itself.
 
 `submit_job` is available only to the employee's configured Talk agent. The
 server resolves the lead and delivery destinations from the plan captured in

@@ -655,8 +655,12 @@ the card is laid out), the footer holds one `Input` bound to `/wakeRule`
 (`setup_form.py`). An input the model bound there itself is removed. The rule
 says which events are worth the employee's work, and an empty one means every
 event. The hire payload sends it as `wake_rule` (at most 200 characters) only
-while the trigger is an app event. Hire keeps it as the team plan's
-`wake_rule`, which Start and Apply copy into the generation, and the agent's
+while the trigger is an app event. Hire keeps it with the trigger on the
+employee's row (`Employee.trigger["wake_rule"]`), and it is read when an event
+arrives (`triage.wake_source`): only the events of that app trigger are
+judged, never the owner's Talk messages to the same AI Employee. An employee
+hired with a version-3 team plan keeps the rule as the plan's `wake_rule`,
+which Start and Apply copy into the generation. Either way the agent's
 prepare step drops an event the rule says is not for them before any model
 runs ([Judgment Service](./judgment_service.md#where-it-is-used)).
 
@@ -693,17 +697,37 @@ the client's `HIRE_PAYLOAD_KEYS` must match, locked by
    (`BaseNode.app_field`), and the card reads it. Apps nobody knows are
    recorded as unsupported, named in the instructions, and never block a
    start;
-4. builds the graph for an app event, schedule or manual chat. With managed
-   teams enabled, Hire saves the reporting lines reviewed by the owner. The
-   Chat Employee (`ai_employee`) has one direct report, the Orchestrator
-   (`orchestrator_agent`). Up to two additional roles can report to the
-   Orchestrator or form a manager–worker pair. Chat's Task Manager assigns
-   the outer task to the Orchestrator. The Orchestrator and nested managers
-   use their own boards to assign work and review results. Each specialist owns
-   the tools for its responsibility. Hire returns `teams_disabled` when team
-   hiring is disabled. Existing single-worker hires keep their saved graph.
-   The recipe uses the hire's instructions, approved apps, delivery settings,
-   activity log and Talk line.
+4. builds the graph for an app event, schedule or manual chat, wired as the
+   editor wires an AI Employee team (`team_recipe.build_team`, builder
+   version 11). The trigger feeds an AI Employee (`ai_employee`), which
+   answers in Talk or through the app reply's approval gate. An Orchestrator
+   (`orchestrator_agent`) connects its `output-top` to the AI Employee's Team
+   input (`input-teammates`), and the reporting lines the owner reviewed (up
+   to two roles) connect to the Orchestrator's Team input, or form a
+   manager–worker pair under a member AI Employee. The AI Employee, the
+   Orchestrator and a member AI Employee each have their own Task Manager
+   and Task Completed trigger, made by the editor's bundle (`agent_additions`
+   in `services/employee_team_connection.py`). The AI Employee hands each
+   request to its Orchestrator, waits for the reviewed result in the same
+   turn and replies (`employee_handoff_prompt` in `services/agent_role.py`);
+   each manager spawns, assigns and reviews its own reports. Each specialist
+   owns the tools for its responsibility. Only the AI Employee's System
+   Message carries the employee's job, routine, rules and owner profile. The
+   Orchestrator and a specialized specialist (research, appointments,
+   content, app tasks, development, browser) get no System Message from the
+   hire and keep their agent type's own role, as in the editor; a Browser
+   Agent's saved System Message is its role, as the editor's browser bundle
+   saves it. A plain AI Agent member and a member AI Employee get "Your
+   responsibility is: {responsibility}." No member gets a prompt. The hire
+   records no team plan (`Employee.team_plan` is `{}`): it has no jobs, no
+   `submit_job` or `get_job_status`, no outer task, no owner decisions and no
+   delivery buttons, and it runs as an AI Employee team built in the editor
+   runs. Hire returns `teams_disabled` when team hiring is disabled. An
+   employee hired by an earlier builder keeps its version-3 (or version-2)
+   team plan and its behaviour: there a Chat Employee's Task Manager assigns
+   the outer task to the Orchestrator. Existing single-worker hires keep their saved
+   graph. The recipe uses the hire's instructions, approved apps, delivery
+   settings, activity log and Talk line.
    See [managed AI employee teams](./employee_teams.md) and the
    [graph builder](../server/services/employees/builder.py). Which tools
    and skills a hire may have is
@@ -719,10 +743,15 @@ the client's `HIRE_PAYLOAD_KEYS` must match, locked by
    employee to put finished
    work the owner will want to look at later on its Canvas, and to leave
    routine replies off it. The builder copies enabled library skills from
-   Settings > Skills into the graph at hire time. On a managed team, Chat,
-   the Orchestrator and each specialist get separate Master Skill nodes. Chat keeps
-   the owner's library selections, the Orchestrator gets delegation instructions,
-   and specialist skills follow the role. A
+   Settings > Skills into the graph at hire time. The AI Employee's Skills
+   node holds the owner's library selections plus `team-delegation`, and the
+   Orchestrator has its own "Lead instructions" node (`team-delegation`). A
+   specialist gets a Skills node only when one of the library skills matches
+   its role, except a Browser Agent, which always has the browser's own
+   skills as the editor gives them; no `employee-<role>` skill is written. On
+   a team hired with a team plan, Chat, the Orchestrator and each specialist
+   get separate Master Skill nodes: Chat keeps the owner's library selections, the Orchestrator
+   gets delegation instructions, and specialist skills follow the role. A
    skill named `skill`, or one ending in `-personality`, is left out: it would
    take over the Skill tool, or replace the whole system message. The rule is
    live (builder version 3, `LIVE_RULE_BUILDER_VERSION`): every app reply goes
@@ -866,7 +895,11 @@ appended to one chain, and each insert or clear is announced as
 `chat.updated`. Clearing the chat in the editor's chat pane
 (`clear_chat_messages`, `chat_thread.clear_chat_session`) deletes the thread
 and, through the Context plugin's chat-cleared listener, every conversation
-of the workflow, so the employee starts over with the chat.
+of the workflow, so the employee starts over with the chat. An AI Employee
+that answers Talk with no employee job (a new hire's, or one built in the
+editor) keeps its instance transcript, which no listener clears, so it still
+remembers the cleared messages
+([Agent Teams](./agent_teams.md#identities-and-isolation)).
 
 A message the talk line will answer starts a **chat run**, saved with it: one
 run at a time per conversation (a second send while one is live answers
@@ -895,9 +928,11 @@ figures for the whole month, because the bill keeps what was spent
 also in the editor's top toolbar) edits which app events wake them ("Wake
 {name} when"): an event the rule says is not for them is dropped before any
 model runs, and an empty rule means every event. Saving
-(`set_employee_wake_rule`) changes the saved team, so a running employee
-takes the rule on Apply. The summary's `wake_rule` is null for an employee no
-app event starts, which hides the button. The
+(`set_employee_wake_rule`) keeps the rule with a new hire's trigger, read at
+its next event; for an employee hired with a team plan it changes the saved
+team, so a running employee takes the rule on Apply. The summary's
+`wake_rule` is null for an employee no app event starts, which hides the
+button. The
 team list shows each employee's cost beside their role, counted as Usage
 counts it, left out while it can't be read. The pencil beside
 the name renames them, and the avatar's menu uploads a photo for a hired
@@ -1005,14 +1040,24 @@ sending and drafts belong to the chat (wire and client rules in
   when it last moved and each step with who has it (a list that scrolls). It
   was a card until 2026-11-10 and crowded the conversation. A lost
   connection or a failed refresh says so under the pill; its Refresh
-  progress buttons are neutral. A run that failed says so
+  progress buttons are neutral. A hire built as the editor builds a team
+  (the summary's `editor_team`) also has a read-only Team tasks pill
+  (`employee/TeamTasks.tsx`) for its live generation's team tasks
+  (`get_employee_team_tasks`): the most pressing state and how many are
+  finished, opening to each task with who has it and its state as a dot
+  beside neutral words, each nested under the task it was assigned from. It
+  shows during a Talk turn too, since the team works while the AI Employee's
+  turn is open, and it is read again on `employee_lifecycle` and every 5 s
+  while a task is open. The work pill does not list those tasks a second
+  time. A run that failed says so
   where the answer would be ("{Name} didn't pick up this message.", "…took too
   long to answer.", or "{Name} couldn't answer." with the error and its hint),
   also after a reload; a late answer replaces a failure that only said none
   came. While the talk agent waits to retry after a failed attempt, its retry
   message sits on the status line (`useRetryNote`, from the agent's node
   status).
-- **Retry review.** A job whose lead halted after invalid orchestration requests
+- **Retry review.** On an employee hired with a team plan (a new hire has no
+  jobs), a job whose lead halted after invalid orchestration requests
   can show `review_blocked` in `employee/JobProgress.tsx`, reached through
   Employee Work. **Retry review** calls the owner-authenticated,
   idempotent `retry_employee_review` action. It resumes the same job-lead
@@ -1086,7 +1131,9 @@ sending and drafts belong to the chat (wire and client rules in
     "{Name} isn't running" and refetches the team; `run_in_progress` says
     they are still working on the last message.
 - **New conversation** (the header) asks first, then clears the thread and
-  what the employee remembers of it (`clear_chat_messages`).
+  what the employee's Context remembers of it (`clear_chat_messages`). A new
+  hire's AI Employee keeps its instance transcript, so it still remembers the
+  cleared messages (see [Talk](#talk)).
 - **Turn on Talk**: an employee whose `talk.state` is `off` (hired before
   Talk, or built in Dev mode) shows Turn on Talk where the box would be, the
   invert button, as the one thing to do there. An
@@ -1113,7 +1160,32 @@ A chat run follows the owner's message through the Talk contact to its reply.
 chatTrigger (session_id = workflow id) -> agent -> chatReply ("Reply in Chat")
 ```
 
-- **Managed hires** use the Chat Employee for owner conversations.
+- **New hires** (builder version 11, no team plan): the AI Employee answers
+  Talk itself. A chat hire's AI Employee is fed by its chat trigger. An app
+  or schedule hire has one AI Employee and two triggers: the app or schedule
+  trigger and Talk's chat trigger ("Talk") both feed it. Its prompt is empty,
+  so it reads whichever trigger started the run (an app event in that
+  trigger's own words, `TriggerNode.event_message`), and one line in its
+  instructions says which runs come from where. There is no "Talk with
+  {Name}" agent: the AI Employee takes Talk's tools (Agent Builder, Show in
+  chat) and, when it has no Context of its own, Talk's Context. A run holds
+  only the trigger that started it
+  ([services/run_graph.py](../server/services/run_graph.py), `_build_run_graph`
+  in `trigger_listener_workflow.py`), so an edge from the other trigger with
+  the condition `{"field": "result.not_triggered", "operator": "eq", "value":
+  true}` (`TRIGGER_NOT_FIRED` in `team_recipe.py`) stops its target in
+  exactly that trigger's runs: an app reply's approval gate in Talk's runs,
+  Reply in Chat in the app's runs, and a schedule hire's report gate in
+  Talk's runs. The AI Employee's own edges into those nodes carry no
+  condition, because any one edge condition that holds lets a node run; the
+  approval gate and Reply in Chat drop an empty or NO_REPLY answer
+  themselves. A schedule hire has no "Post to Talk": its one Reply in Chat
+  posts both Talk answers and routine reports. Each owner message is read by
+  a turn of its own that carries the message's chat run, so the answer
+  streams and Stop and the spend limit apply
+  ([Agent Teams](./agent_teams.md#identities-and-isolation)).
+- **Teams hired with a team plan** (before builder version 11) use the Chat
+  Employee for owner conversations.
   `submit_job` returns a receipt for substantive work and `get_job_status`
   reads its saved state. Chat reviews its Orchestrator's outer submission
   and writes the final answer to the original conversation branch. Recipe v2
@@ -1121,29 +1193,44 @@ chatTrigger (session_id = workflow id) -> agent -> chatReply ("Reply in Chat")
   `input-employee-team`. [Managed AI employee teams](./employee_teams.md)
 - **Chat hires** reuse the original chat trigger and agent as the Talk line.
   A v3 hire delegates work submitted from Chat to its Orchestrator.
-- **App-event and schedule hires** get a "Talk" chat trigger on the workflow's
-  session, a "Talk with {Name}" contact with its own conversation Context,
-  and Reply in Chat. Older single-worker graphs can share tools or Skills
-  between Talk and the worker. [Talk graph planning](../server/services/employees/talk.py)
-- **Schedule hires** also get "Post to Talk", a Reply in Chat fed by the
-  worker, so its routine reports land in the thread. When the app the reports
-  go out through can't be used yet, the hire's warning says they are in Talk
-  meanwhile.
+- **Older app-event and schedule hires** get a "Talk" chat trigger on the
+  workflow's session, a "Talk with {Name}" contact with its own conversation
+  Context, and Reply in Chat. Older single-worker graphs can share tools or
+  Skills between Talk and the worker. [Talk graph planning](../server/services/employees/talk.py)
+- **Older schedule hires** also get "Post to Talk", a Reply in Chat fed by
+  the worker, so its routine reports land in the thread. When the app the
+  reports go out through can't be used yet, the hire's warning says they are
+  in Talk meanwhile.
 - **The Agent Builder**: the agent that answers the owner (a chat hire's
-  agent, or the talk agent) gets the `agentBuilder` tool. A worker that
-  strangers write to (a public app trigger) never has it.
+  agent, or the talk agent) gets the `agentBuilder` tool. On an older hire a
+  worker that strangers write to (a public app trigger) never has it. A new
+  app hire's AI Employee answers its app's senders and the owner alike, so it
+  holds the tool in the app's runs too, but only the owner's authenticated
+  Talk message can change its access
+  (`trusted_owner_request`); a change asked for in an app run is refused.
 - Answers and reports go out only when the agent had something to say: the
-  edge into Reply in Chat carries `result.response neq NO_REPLY`.
+  edge into Reply in Chat carries `result.response neq NO_REPLY`. On a new
+  app hire, where Reply in Chat stops in the app's runs, the AI Employee's
+  edge into it carries no condition, and Reply in Chat posts nothing for an
+  empty or NO_REPLY answer.
 - The talk agent's instructions use prompt.py's `talk` delivery: the answer
   goes straight to the owner, and it may add tools and skills with
   `agent_builder` when the owner asks, but nothing that sends or spends while
-  they ask to check first.
+  they ask to check first. A new app or schedule hire's AI Employee keeps the
+  worker's instructions (its app reply or report delivery) with the line
+  about where its runs come from added.
 - The Talk line records `talk_trigger`, `talk_agent`, `talk_context`,
   `talk_reply`, `builder` and, for schedule hires, `report_post` in
-  `node_roles`. Managed hires record the lead as `agent` and the contact as
-  `talk_agent`. A single-worker chat hire uses the same agent for both.
-- Labels are "Talk", "Talk with {Name}", "Reply in Chat", "Post to Talk" and
-  "Agent Builder", numbered when a label is taken ("Talk 2"). A new trigger's
+  `node_roles`. Teams hired with a team plan record the lead as `agent` and
+  the contact as `talk_agent`. A single-worker chat hire uses the same agent
+  for both, and so does a new hire, whose AI Employee is both; its
+  Orchestrator is `orchestrator` (with `orchestrator_context`,
+  `orchestrator_task_manager`, `orchestrator_task_trigger` and
+  `orchestrator_skills`), and a new app or schedule hire records no
+  `talk_context` or `report_post`.
+- Labels are "Talk", "Reply in Chat" and "Agent Builder", and on older hires
+  "Talk with {Name}" and "Post to Talk", numbered when a label is taken
+  ("Talk 2"). A new trigger's
   label is also kept unique by `node_label_slug`, since a deployment registers
   one listener per trigger label slug.
 
@@ -1240,10 +1327,22 @@ asks, within the rule Hire applies
 - **Skills**: from the owner's library (Settings > Skills, on or off for new
   hires) and the Discover folder (`server/skills/employee/`), with their text
   copied in; never `skill` or a `*-personality` skill.
-- On a managed team, Chat uses `add_subagent` to connect a specialist to
-  the selected manager. When **Ask first** is off, the owner's request saves the change
+- On a team, the AI Employee (a new hire's, or a version 3 team's Chat) uses
+  `add_subagent` to connect a specialist to the selected manager: the
+  `target_member_id`, else the Orchestrator. The AI Employee itself takes no
+  new member. On a new hire an AI Employee manager goes directly under an
+  Orchestrator (one deeper down is refused), the Builder reads the team from
+  the saved graph's Team edges (`team_members`), and it builds the new agent
+  with the editor's bundle
+  (`agent_additions`; a Browser AI Agent with `browser_agent_additions`) and
+  writes the purpose as a System Message only for a plain AI Agent or an AI
+  Employee manager; a specialized agent keeps its type's own role. When
+  **Ask first** is off, the owner's request saves the change
   directly. When it is on, **Allow and add** saves the reviewed change.
-  These rules also cover adding tools or skills to an existing specialist.
+  These rules also cover adding tools or skills to an existing specialist;
+  a change to the AI Employee's own tools or skills always waits for
+  **Allow and add**. A member added through an approved grant gets its own
+  grants, so revoking that grant stops it and its tools.
   After Apply, the selected manager can assign work to the specialist.
 - A new tool belongs to the selected member, defaulting to the caller. A
   managed team's skill goes on the selected member's Master Skill.
@@ -1461,7 +1560,8 @@ WebSocket requests (snake_case; failures come back as `success: false` with an
 | Type | Payload | Response |
 |---|---|---|
 | `list_employees` | `{}` | `{employees}`; each summary's `canvas_node_id` is its Canvas board: the one it was hired with, else the graph's first Canvas node, else null. `browser_request` is a browser waiting for the owner (`{node_id, reason, since}`), else null. `talk` is `{state: "on" \| "off" \| "unsupported", agent_node_id}` (the agent that answers the owner; not in `watch_node_ids`). `task` is `{label, text}`, or null when the page already says it (a running employee with Talk on whose only work is the owner's messages). `asks_first` is the hire's "ask me first" rule (built in Dev mode: whether it has an approval gate). `pending_changes` is true when the saved graph's structure differs from the live generation's snapshot. `photo_url` is the photo the owner gave them (the workspace file route, versioned), else null. `wake_rule` is the rule that decides which app events wake a team employee (`""` when none is set), null when no app event starts them. `activation_state` is how the hire's own start went (`saved`, `blocked`, `running` or `failed`), null for a workflow built in the editor |
-| `get_employee` | `{workflow_id}` | the summary plus `description`, `job`, `plan`, `rules`, `choices`, `trigger_text`, `last_run`, `latest_report` |
+| `get_employee` | `{workflow_id}` | the summary plus `description`, `job`, `plan`, `rules`, `choices`, `trigger_text`, `last_run`, `latest_report`. This summary also carries `editor_team`: true for a hire built as the editor builds a team (no team plan), whose page lists its team's tasks; `list_employees` leaves it out |
+| `get_employee_team_tasks` | `{workflow_id}` | `{generation, steps, truncated}`: the team tasks of the live generation of a hire built as the editor builds a team, read from its agent instances' tasks (`work_progress.team_tasks`), open first, then the newest, at most 20 (`truncated` when there were more). Each step is `{id, label, member, node_id, status, started_at, updated_at, finished_at, outcome?, parent_id}`, `parent_id` the step of the task it was assigned from (null for a task the AI Employee assigned), never a mission or result. A paused generation shows its open tasks as `waiting`; with no control row, or after a Reset, `generation` is null and `steps` empty. The workflow's owner only: `not_found` for anyone else and for the internal worker socket, `invalid_request` without an id |
 | `get_employee_usage` | `{workflow_id?}` | `{tasks_this_month, since}` (successful runs since the 1st, owner's timezone; the whole team's, or one employee's with `workflow_id`, `not_found` when it is not the owner's; `since` is that 1st as YYYY-MM-DD). One employee's adds `{reset_on, tasks_since_reset}`: the day of their last Reset this month (null when there was none) and the runs since it |
 | `get_workflow_costs` | `{}` | `{since, total_cost, workflows: [{workflow_id, name, total_cost, total_tokens, reset_on, cost_since_reset, tokens_since_reset}]}`: this month's estimated cost in USD and model tokens by employee, highest cost first, then one row with a null id and name for calls that belong to no employee, and each employee's figures since their last Reset this month (`reset_on` null and the month's figures when there was none). Answered by the usage service ([Pricing Service](./pricing_service.md)): the cost panel reads the month, the team list and Usage the figures since the Reset |
 | `generate_employee_setup` | `{job, refine?, history?, draft_token, model?}` (`model`: the hire composer's pick, `provider::model`; none or `auto` is Auto) | `{draft_token, reply, provider, model, usage, retried, finish_reason, apps}`; `apps` maps each app the reply mentions to its AppRef plus `can_trigger`; `model_unavailable` with `detail` when the pick can't answer |
@@ -1474,7 +1574,7 @@ WebSocket requests (snake_case; failures come back as `success: false` with an
 | `apply_employee_changes` | `{workflow_id, idempotency_key, stop_work?: boolean}` | Safe Apply result with `activation_state` (`saved`, `waiting`, `starting`, `running`, `paused` or failure state). Ordinary Apply also returns fresh `employee`; explicit `stop_work` returns the apply result directly. Paused employees stay paused; queued work and conversation state survive. Errors include `invalid_request`, `not_found`, `conflict`, `invalid_changes`, `safe_apply_disabled`, `safe_apply_runtime_required` and `apply_failed` |
 | `rename_employee` | `{workflow_id, name}` (spaces collapsed, at most 40 characters) | `{employee}`: renames the workflow (a new slug, the workspace folder moved, `workflow.renamed` sent), and each agent's instructions a hire wrote take the new name in their opening ("You are <name>, ..."); instructions the owner rewrote keep their words. Agents read them on every run, so nothing restarts. Errors: `invalid_request`, `not_found`, `save_failed` |
 | `set_employee_photo` | `{workflow_id, path \| null}` | `{employee}`: `path` is a PNG, JPEG, WebP or GIF the owner uploaded under `uploads/` (`POST /api/workspace/{workflow_id}/uploads`), at most 5 MB (`EMPLOYEE_PHOTO_MAX_BYTES`); `null` takes the photo away. Errors: `invalid_request`, `not_found`, `invalid_photo` (with `detail`), `unsupported` (a workflow built in the editor has no employee row to keep it on) |
-| `set_employee_wake_rule` | `{workflow_id, wake_rule}` (spaces collapsed, at most 200 characters; `""` clears it) | `{employee}`: writes the team plan's `wake_rule`; a running employee takes it on Apply (`pending_changes`). Errors: `invalid_request`, `not_found`, `unsupported` (no app event starts the employee), `save_failed` |
+| `set_employee_wake_rule` | `{workflow_id, wake_rule}` (spaces collapsed, at most 200 characters; `""` clears it) | `{employee}`: for a hire built as the editor builds a team, keeps the rule with its trigger (`Employee.trigger["wake_rule"]`), read at its next event; otherwise writes the team plan's `wake_rule`, which a running employee takes on Apply (`pending_changes`). Errors: `invalid_request`, `not_found`, `unsupported` (no app event starts the employee), `save_failed` |
 | `send_chat_message` | `{message, role: "user", session_id: <workflow_id>, timestamp, client_message_id?, options?: {web?, model?, effort?}}` (`model_unavailable` with `detail` when the model chosen can't answer) | `{timestamp, delivery, message_id, run_id}`: `"now"` while running, starting or resuming; `"queued"` while paused or pausing (it runs on Resume). In any other state `not_running`, and nothing is saved or sent; `run_in_progress` (with the live `run_id`) while a run is live, unless its turn waits on the owner's answer to a call: then a plain message declines that call and answers `{message_id: null, run_id: null, declined: {run_id, approval_ids}, delivery}` ([chat_protocol.md](./chat_protocol.md#approvals)). `run_id` is null when no deployed chat trigger answers the session. Session `"default"` works as before, with no `delivery` |
 | `get_chat_messages` | `{session_id, limit?, all_generations?}` | `{protocol_version: 2, messages, thread, active_runs}`, messages oldest first, each `{id, role, message, timestamp, run_key, ...}` (the full shape is in [chat_protocol.md](./chat_protocol.md#messages)). Controlled active run snapshots also include their owning `workflow_control`. Timestamps carry their UTC offset; `run_key` is the generation the row was written in. Without `all_generations`, only the latest generation's rows (none after a Reset; every row when the workflow was never started). A failed read answers `read_failed`, never an empty thread |
 | `stop_chat_run` | `{run_id, expected_revision, idempotency_key}` for controlled runs; `{run_id}` for legacy | Controlled: generation Stop payload with `run_id` and `resumable: true`; the owning root is checked. Legacy: terminal chat `stopping` / `stopped`. Full acknowledgement and error contract: [chat_protocol.md](./chat_protocol.md#controlled-stop-acknowledgement) |
@@ -1491,7 +1591,7 @@ every frame but `workflow_ops_apply` carries the whole envelope:
 
 | Wire key | Type | Notes |
 |---|---|---|
-| `employee_lifecycle` | `com.opencompany.employee.{hired,updated,removed}` | Subject is the workflow id; `updated` is coalesced to one per second per employee, except control changes, browser control changes (each agent step, and the wait for the owner) and a change in how a hire's own start went (`activation_state`), which go out at once. Home refetches on `hired` and `updated` rather than taking the summary the event carries, which can already be out of date; `removed` drops the employee |
+| `employee_lifecycle` | `com.opencompany.employee.{hired,updated,removed}` | Subject is the workflow id; `updated` is coalesced to one per second per employee, except control changes, browser control changes (each agent step, and the wait for the owner) and a change in how a hire's own start went (`activation_state`), which go out at once. Home refetches on `hired` and `updated` rather than taking the summary the event carries, which can already be out of date, and reads an editor-team hire's team tasks again; `removed` drops the employee |
 | `approval_lifecycle` | `com.opencompany.approval.{requested,decided,expired,cancelled}` | Identity only, never the message or the recipient |
 | `workflow_lifecycle` | gains `created` and `deleted` stages | So open editors refresh their workflow lists. `deleted` also makes every tab forget the workflow and its employee (`forgetWorkflow`, see [Deleting an employee](#deleting-an-employee)) |
 | `chat.updated` | `com.opencompany.chat.updated` | Sent after every chat insert and clear (`services/chat_thread.py`), and when a chat run ends. Data `{workflow_id, session_id, role}`, identity only: `role` is null for a clear or a run's end, `workflow_id` null for session `"default"`. Home's thread and the editor's chat pane refetch |
@@ -1586,15 +1686,20 @@ chat's rollback), `lib/__tests__/workflowOps.test.ts` and
   contract. Older data saved under another owner can still be absent from
   the signed-in account and requires a separate data/ownership review; this
   documentation change does not migrate it.
-- The contact has its own conversation. Current team hires also allocate
-  separate Context and, when enabled, Memory nodes to the contact, lead and
-  each specialist
+- A new hire's AI Employee, its Orchestrator and each specialist have their
+  own Context and, when enabled, Memory
   ([team recipe](../server/services/employees/team_recipe.py)). App/research
-  tools move to the relevant specialists; the contact submits substantive
-  jobs rather than inheriting their tool catalog. Original single-agent
-  hires can share Memory, Canvas, checklist and skills between Talk and the
-  worker, and custom wiring can intentionally share Memory. Inspect the
-  saved bindings before assuming sender or member isolation.
+  tools move to the relevant specialists; the AI Employee hands requests to
+  its Orchestrator rather than holding their tools. The AI Employee is one
+  instance for its whole generation, so every firing it takes, an app
+  sender's message or the owner's Talk message, adds to one transcript. A
+  team hired with a team plan gives its contact its own conversation and
+  separate Context and Memory to the contact, lead and each specialist; the
+  contact submits substantive jobs rather than inheriting their tool
+  catalog. Original single-agent hires can share Memory, Canvas, checklist
+  and skills between Talk and the worker, and custom wiring can
+  intentionally share Memory. Inspect the saved bindings before assuming
+  sender or member isolation.
 - A tool added to Talk can work at once in its current run. The next message
   starts from the live generation's snapshot. Until Apply, Talk can ask
   Agent Builder to bind its saved tool again for that conversation. A tool

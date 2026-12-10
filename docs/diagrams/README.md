@@ -6,10 +6,13 @@ Canonical technical diagrams live here. Product artwork lives under `assets/illu
 
 [Architecture index](architecture/README.md) · [Node capability index](architecture/NODES.md) · [Provenance](architecture/catalog.json)
 
-The current [managed delegation workflow](managed-delegation-flow.svg) is a
-code-native SVG overview with an [editable Mermaid sequence](managed-delegation-flow.mmd).
+The [managed delegation workflow](managed-delegation-flow.svg) of a recipe-v3
+team (an employee hired with a team plan) is a code-native SVG overview with
+an [editable Mermaid sequence](managed-delegation-flow.mmd).
 It shows the durable inbox wake path, parked manager turns, result review, and
-the active-turn progress fallback.
+the active-turn progress fallback. A new Home hire runs as an AI Employee team
+built in the editor runs; [agent delegation](../../docs-internal/agent_delegation.md#version-1-execution-path)
+has its sequence.
 
 The new suite is pinned to `56f0b397d0b313ec550791c1e2772525a9f7cf12`: twelve current-implementation views and four separately
 labeled proposal views. Each includes an ImageGen PNG, editable Mermaid, source brief and saved prompts.

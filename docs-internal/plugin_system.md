@@ -526,7 +526,12 @@ response = await ai_service.execute_chat_agent(ctx.node_id, **kwargs)
 `prepare_agent_call` wraps the shared edge-walker
 (`services/plugin/edge_walker.py`) + task context injection +
 auto-prompt fallback + team-lead teammate injection. Plugin-specific
-logic stays in the `execute_op` method.
+logic stays in the `execute_op` method. A team lead's teammates are the
+agents on its `input-teammates` (`build_teammate_descriptors`, which names
+several teammates of one type by their labels); `team_descendants` lists
+every agent beneath a lead, layer by layer, down to `TEAM_DEPTH_LIMIT` (3)
+teammate layers, the depth `workflow_validator` also enforces
+(`TEAM_DEPTH_EXCEEDED`).
 
 ### Temporal per-node activities (Wave 11.F → F4.A wiring)
 
@@ -905,7 +910,7 @@ server/
     │   ├── connection.py        # Nango-style authed httpx wrapper
     │   ├── context.py           # NodeContext dataclass
     │   ├── scaling.py           # TaskQueue / RetryPolicy
-    │   ├── edge_walker.py       # collect_agent_connections / collect_teammate_connections
+    │   ├── edge_walker.py       # collect_agent_connections / collect_teammate_connections / team_descendants (TEAM_DEPTH_LIMIT)
     │   └── interceptor.py       # Interceptor ABC + chain
     ├── node_registry.py         # register_node + _NODE_CLASS_REGISTRY + helpers
     ├── node_spec.py             # NodeSpec envelope emission
@@ -1296,6 +1301,18 @@ daemon, the WhatsApp bridge, a Discord bot's gateway) starts it from the
 which the deployment manager calls for every trigger it arms, at Start
 and at the boot re-arm. Return quickly and schedule slow work; a raise is
 logged and the trigger is armed anyway.
+
+A trigger can also say how one of its events reads to an agent that has no
+prompt of its own: `TriggerNode.event_message` is a template in which
+`{field}` names a field of the trigger's output, and a field the event lacks
+reads as nothing. `event_message(node_id, nodes, edges, outputs)` in
+`services/plugin/trigger.py` finds the trigger that started the run (a run
+holds only that one), and the agent's prepare step uses its wording before
+the message / text / content fallback. The employee builder derives an app
+trigger's worker prompt from it too, so `config/employee_apps.json` carries
+no trigger prompts. `whatsappReceive`, `whatsappBusinessReceive`,
+`telegramReceive`, `discordReceive`, `googleGmailReceive`, `msMailReceive`
+and `emailReceive` declare one.
 
 ### `WebhookSource` — HTTP receiver
 

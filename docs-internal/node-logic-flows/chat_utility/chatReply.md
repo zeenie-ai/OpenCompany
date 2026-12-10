@@ -15,10 +15,18 @@ assistant. A workflow's thread is the chat session whose id is the workflow
 id: the owner reads it in Talk on the employee's Home page and in the
 editor's chat pane. It is the last step of a talk line (a `chatTrigger`
 feeds an agent, which answers through this node), and, labelled "Post to
-Talk", it puts a schedule worker's reports in the thread. The Hire builder,
-Turn on Talk and the shipped example workflows wire it after an agent, with
-`message` set to `{{<agent label key>.response}}` and the edge condition
-`result.response neq NO_REPLY`. See [Normal mode → Talk](../../normal_mode.md#talk).
+Talk", it puts an older schedule worker's reports in the thread. The Hire
+builder, Turn on Talk and the shipped example workflows wire it after an
+agent, with `message` set to `{{<agent label key>.response}}` and the edge
+condition `result.response neq NO_REPLY`; that condition still applies to a
+single agent, a schedule hire and an older hire. On a new app hire (one AI
+Employee, two triggers) Reply in Chat answers Talk only: the AI Employee's
+edge into it carries no condition, because any one edge condition that holds
+lets a node run, and an edge from the app trigger with the condition
+`{"field": "result.not_triggered", "operator": "eq", "value": true}` stops it
+in the app's runs. It then drops an empty or NO_REPLY answer itself. A new
+schedule hire's one Reply in Chat posts both Talk answers and routine
+reports, with no "Post to Talk". See [Normal mode → Talk](../../normal_mode.md#talk).
 
 ## Inputs (handles)
 
@@ -88,8 +96,10 @@ flowchart TD
 - **Nothing to say**: after trimming, an empty text or exactly `NO_REPLY`
   (`services.approvals.contract.NO_REPLY`, what an agent answers when it has
   nothing to send) posts nothing and succeeds with `posted: false`. The edges
-  the builders wire into the node carry the same `result.response neq NO_REPLY`
-  condition, so normally the node does not run then at all.
+  the builders wire into the node usually carry the same `result.response neq NO_REPLY`
+  condition, so normally the node does not run then at all; on a new app
+  hire, where the AI Employee's edge carries none, this check is what keeps
+  a NO_REPLY answer out of the thread.
 - **Chat runs**: in a run the owner's chat message started, MachinaWorkflow
   passes `run_scope {run_id, session_id}` in the context
   ([chat_protocol.md → Runs](../../chat_protocol.md#runs)). The reply is then
@@ -148,9 +158,11 @@ flowchart TD
 
 - A thread is per workflow, not per user.
 - An agent that serves several triggers posts every answer through its Reply
-  in Chat node, whichever trigger started the run: the shipped AI Employee and
-  Claude Assistant examples (fed by Chat and Telegram) put their Telegram
-  answers in the thread too.
+  in Chat node, whichever trigger started the run, unless an edge from a
+  trigger with the `result.not_triggered` condition stops the node in that
+  trigger's runs (a new app hire's): the shipped AI Employee and Claude
+  Assistant examples (fed by Chat and Telegram) put their Telegram answers in
+  the thread too.
 - Not an AI tool (`usable_as_tool` is off): an agent cannot call it; an answer
   reaches it only through the main edge.
 - Allowed for Hire by `node_allowlist.json` `enabled_nodes`; the test file
