@@ -387,14 +387,21 @@ class BrowserNode(ToolNode):
     display_name = "Browser"
     subtitle = "Web Browser"
     group = ("browser", "tool")
-    description = "A real Chrome the agent drives through its accessibility tree and a site's WebMCP tools; watch and take over live."
+    # A lead reads the first 160 characters of this in its teammate roster
+    # (services/plugin/edge_walker.py), so what the browser is not for comes
+    # before that cut.
+    description = ("A real Chrome the agent drives for sign-ins, forms and clicking through sites; watch and take over "
+                   "live. Not for research or fetching web data.")
     component_kind = "square"
     usable_as_tool = True
     tool_name = "browser"
     tool_schema_locked = True
     tool_error_fields = frozenset({"success", "error_type", "retry_after", "next_action", "session_id", "profile", "url", "title", "tab_id"})
     tool_description = (
-        "Use a real web browser. Start with snapshot: it lists the page's controls as [eN] refs, plus any tools the page "
+        "Use a real web browser for work that needs one: signing in, forms, clicking through a site or app, checking how "
+        "a page renders. Never use it to look things up or to fetch data from public web pages: sites block automated "
+        "browsers and each page costs many tokens, so use a search or HTTP tool for that. "
+        "Start with snapshot: it lists the page's controls as [eN] refs, plus any tools the page "
         "offers through WebMCP. Act on refs (click, type with submit, select), navigate to URLs, read with page_text, and "
         "prefer webmcp_call when the page offers a tool for the job. Take a new snapshot after the page changes. When a "
         "person must act (log in, a CAPTCHA, two-factor, a final purchase or send), call request_user with clear "

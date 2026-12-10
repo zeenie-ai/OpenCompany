@@ -1,10 +1,10 @@
 ---
 name: browser-skill
-description: Use a real web browser - read pages through their accessibility tree, click and type by reference, call the tools a site offers (WebMCP), and hand the page to the owner for logins, CAPTCHAs and final confirmations.
+description: Operate a real web browser for tasks that need one (sign-ins, forms, clicking through a site, render checks). Not for research or fetching web data. Reads pages through their accessibility tree, clicks and types by reference, calls the tools a site offers (WebMCP), and hands the page to the owner for logins, CAPTCHAs and final confirmations.
 allowed-tools: browser
 metadata:
   author: opencompany
-  version: "3.0"
+  version: "3.1"
   category: web
 
 ---
@@ -12,6 +12,12 @@ metadata:
 # Browser Skill
 
 You drive a real Chrome. The owner can watch it live and take over at any time. Logins you need are usually already saved in the browser's profile.
+
+## What the browser is for
+
+Use it for work that needs a real browser: signing in and working in a signed-in session, filling in forms, clicking through a site or app, checking how a page renders.
+
+Never use it to look things up or to fetch data from public web pages. Sites detect and block automated browsers, and each page read this way costs many tokens. Get public data with a search or HTTP tool. If you have neither, report that the task needs one and do not browse for it.
 
 ## The loop
 
