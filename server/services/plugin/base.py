@@ -48,6 +48,20 @@ from services.plugin.scaling import (
 logger = get_logger(__name__)
 tracer = trace.get_tracer(__name__)
 
+#: The most characters of a failure's text that one log line carries. A node's
+#: error can hold a whole response body (an HTTP error page, a CLI's output);
+#: the node's result, which the agent and the UI read, keeps all of it.
+LOG_FAILURE_MAX_CHARS = 500
+
+
+def log_excerpt(text: Any) -> str:
+    """``text`` as one log line carries it: whole when it fits, otherwise its
+    first :data:`LOG_FAILURE_MAX_CHARS` characters and its full length."""
+    text = str(text)
+    if len(text) <= LOG_FAILURE_MAX_CHARS:
+        return text
+    return f"{text[:LOG_FAILURE_MAX_CHARS]}... ({len(text):,} characters)"
+
 
 class NodeUserError(Exception):
     """Raised by an operation when the failure is *expected and
@@ -850,8 +864,9 @@ class BaseNode:
             # Expected, user-correctable: log a single WARN line so it
             # shows up in operator logs, but skip the traceback — the
             # LLM gets the message in the structured response and can
-            # retry with corrected input.
-            logger.warning("[%s] %s op %s: %s", self.type, op_name, type(e).__name__, e)
+            # retry with corrected input. The line carries an excerpt: the
+            # message can hold a whole response body.
+            logger.warning("[%s] %s op %s: %s", self.type, op_name, type(e).__name__, log_excerpt(e))
             return self._wrap_error(start_time=start_time, error=str(e), extra=e.as_dict())
         except NodeWaitInterrupted as e:
             # Not a failure: the process is going away mid-wait. The activity
@@ -872,7 +887,7 @@ class BaseNode:
             if transient is None:
                 logger.exception("[%s] operation %s failed", self.type, op_name)
             else:
-                logger.warning("[%s] %s op %s: %s", self.type, op_name, type(e).__name__, e)
+                logger.warning("[%s] %s op %s: %s", self.type, op_name, type(e).__name__, log_excerpt(e))
                 reports = context.raw.get(TRANSIENT_FAILURES_KEY) if isinstance(context.raw, dict) else None
                 if isinstance(reports, dict):
                     reports[node_id] = transient
@@ -1500,7 +1515,9 @@ class BaseNode:
                 ):
                     await chat_steps.end(chat_step, state="done" if success else "failed", detail=step_detail)
                 if retry is not None:
-                    activity.logger.info(f"Node {node_id} failed transiently; the attempt will be retried: {retry.message}")
+                    activity.logger.info(
+                        f"Node {node_id} failed transiently; the attempt will be retried: {log_excerpt(retry.message)}"
+                    )
                     raise retry
                 if not success and result.get("error_type") == NODE_WAIT_INTERRUPTED:
                     # The body stopped waiting because this worker is going
@@ -1537,7 +1554,7 @@ class BaseNode:
                         workflow_id=workflow_id,
                     )
                 else:
-                    activity.logger.warning(f"Node {node_id} failed: {error}")
+                    activity.logger.warning(f"Node {node_id} failed: {log_excerpt(error)}")
                     await broadcaster.update_node_status(
                         node_id,
                         "error",
@@ -1591,7 +1608,7 @@ class BaseNode:
                 ):
                     raise
                 error_msg = f"{type(e).__name__}: {e}"
-                activity.logger.error(f"Node {node_id} crashed: {error_msg}")
+                activity.logger.error(f"Node {node_id} crashed: {log_excerpt(error_msg)}")
                 await chat_steps.end(chat_step, state="failed")
                 await broadcaster.update_node_status(
                     node_id,

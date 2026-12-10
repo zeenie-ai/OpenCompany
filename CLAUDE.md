@@ -459,6 +459,11 @@ unbounded log growth.
   plugin's `retry_policy` (RFC-0004 Q9; see
   [Plugin System](./docs-internal/plugin_system.md))
 
+A failure's log line carries an excerpt of its message (`log_excerpt` in
+`services/plugin/base.py`: the first `LOG_FAILURE_MAX_CHARS` characters and
+the full length), because a message can hold a whole response body. The
+envelope and the tool result keep the whole message.
+
 Reach for `NodeUserError` for any user-correctable failure
 (missing required field, unknown enum value, bad regex). Reserve
 `RuntimeError` / `Exception` for genuinely unexpected server bugs. A

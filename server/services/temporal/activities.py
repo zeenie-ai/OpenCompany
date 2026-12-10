@@ -21,6 +21,7 @@ from temporalio import activity
 
 from core.logging import get_logger
 from core.config import Settings
+from services.plugin.base import log_excerpt
 
 logger = get_logger(__name__)
 
@@ -194,7 +195,7 @@ class NodeExecutionActivities:
             if result.get("success"):
                 activity.logger.info(f"Node {node_id} completed successfully")
             else:
-                activity.logger.warning(f"Node {node_id} failed: {result.get('error')}")
+                activity.logger.warning(f"Node {node_id} failed: {log_excerpt(result.get('error'))}")
 
             # Heartbeat for activity liveness
             activity.heartbeat(f"Node {node_id} completed")
@@ -203,7 +204,7 @@ class NodeExecutionActivities:
 
         except Exception as e:
             error_msg = f"{type(e).__name__}: {str(e)}"
-            activity.logger.error(f"Node {node_id} execution failed: {error_msg}")
+            activity.logger.error(f"Node {node_id} execution failed: {log_excerpt(error_msg)}")
 
             # Broadcast error status
             await self._broadcast_status(

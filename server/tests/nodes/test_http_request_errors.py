@@ -23,7 +23,7 @@ import pytest
 
 from nodes.utility.http_request import HttpRequestNode, HttpRequestParams
 from services.plugin import NodeContext, NodeUserError
-from services.plugin.base import TRANSIENT_FAILURES_KEY
+from services.plugin.base import TRANSIENT_FAILURES_KEY, log_excerpt
 
 URL = "http://localhost:5173/forecast"
 NODE_ID = "wf:httpRequest:1"
@@ -112,6 +112,21 @@ async def test_a_refusal_of_the_request_is_a_user_error(harness, monkeypatch, st
     assert reports == {}
     logger.warning.assert_called_once()
     logger.exception.assert_not_called()
+
+
+async def test_a_long_error_page_is_logged_as_an_excerpt(harness, monkeypatch):
+    """A blocked page (a bot challenge) can be tens of thousands of characters.
+    The model still reads all of it; the log line carries its start."""
+    page = "<html>" + "challenge " * 5000 + "</html>"
+    monkeypatch.setattr(httpx.AsyncClient, "request", answering(403, text=page))
+
+    result, reports, logger = await run(harness, monkeypatch, {"method": "GET", "url": URL})
+
+    assert result["error"] == f"HTTP 403: {page!r}"
+    logged = logger.warning.call_args.args[-1]
+    assert logged == log_excerpt(result["error"])
+    assert logged.startswith("HTTP 403: '<html>challenge ")
+    assert len(logged) < len(page) // 50
 
 
 async def test_a_missing_url_is_a_user_error(harness, monkeypatch):

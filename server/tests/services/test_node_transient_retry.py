@@ -22,6 +22,7 @@ records nothing and shows no error.
 from __future__ import annotations
 
 import dataclasses
+import logging
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any, Dict, List
@@ -37,7 +38,7 @@ import nodes  # noqa: F401 -- populate plugin registry
 from services.chat import steps as chat_steps
 from services.node_registry import get_node_class
 from services.plugin import NodeContext, Operation, ToolNode
-from services.plugin.base import TRANSIENT_FAILURES_KEY
+from services.plugin.base import TRANSIENT_FAILURES_KEY, log_excerpt
 from tests.nodes._mocks import patched_container, patched_pricing
 
 URL = "https://api.perplexity.ai/chat/completions"
@@ -483,6 +484,23 @@ async def test_a_failure_without_a_report_completes_the_attempt(monkeypatch):
     result = await _activity(_environment())
 
     _assert_stands(result, fakes.broadcaster, refused)
+
+
+async def test_a_long_error_is_logged_as_an_excerpt(monkeypatch, caplog):
+    """An error can hold a whole response body. The result and the status the
+    user sees keep all of it; the activity's log line carries its start."""
+    page = "HTTP 403: " + "challenge " * 5000
+    refused = {"success": False, "error": page, "error_type": "NodeUserError"}
+    fakes = _install_activity_fakes(monkeypatch, refused, report=None)
+
+    with caplog.at_level(logging.WARNING, logger="temporalio.activity"):
+        result = await _activity(_environment())
+
+    _assert_stands(result, fakes.broadcaster, refused)
+    failed = [record.getMessage() for record in caplog.records if " failed: " in record.getMessage()]
+    assert len(failed) == 1
+    assert failed[0].startswith(f"Node perplexitySearch_1 failed: {log_excerpt(page)}")
+    assert len(failed[0]) < len(page) // 10
 
 
 async def test_a_tool_error_payload_with_a_report_runs_again(monkeypatch):
