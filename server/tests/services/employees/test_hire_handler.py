@@ -17,9 +17,9 @@ from sqlalchemy import select
 import nodes  # noqa: F401 - registers every plugin for the validator
 import services.employees  # noqa: F401 - registers the handlers
 from models.browser_profiles import BrowserProfileReservation, BrowserProfileRow
-from models.employees import EmployeeGrant
 from services.employees import hire, store
 from services.employees.apps import get_apps
+from services.employees.builder import BUILDER_VERSION, EDITOR_TEAM_BUILDER_VERSION, editor_team
 from services.employees.hire_request import HireEmployeeRequest
 from services.employees.llm import LLMChoice
 from services.ws_handler_registry import get_ws_handlers
@@ -161,13 +161,21 @@ async def test_a_hire_saves_a_valid_workflow_and_starts_it(harness):
     assert workflow.data["owner_id"] == "owner"
     row = await store.get_by_workflow(harness.database, workflow_id)
     assert row.hire_state == "ready" and row.node_roles["agent"].startswith(f"{workflow_id}:ai_employee:")
-    assert row.team_plan["lead_node_id"] == row.node_roles["agent"]
-    assert row.team_plan["talk_node_id"] == row.node_roles["talk_agent"]
+    # Wired as the editor wires an AI Employee: the graph is the team, with no plan beside it.
+    assert (row.team_plan, row.builder_version) == ({}, BUILDER_VERSION)
+    assert BUILDER_VERSION >= EDITOR_TEAM_BUILDER_VERSION and editor_team(row)
     assert row.node_roles["talk_agent"] == row.node_roles["agent"]
-    assert row.team_plan["orchestrator_node_id"] != row.node_roles["talk_agent"]
+    orchestrator = row.node_roles["orchestrator"]
+    assert orchestrator.startswith(f"{workflow_id}:orchestrator_agent:")
+    assert [(edge["target"], edge["targetHandle"]) for edge in workflow.data["edges"]
+            if edge["source"] == orchestrator and edge["targetHandle"] == "input-teammates"] == [(row.node_roles["agent"], "input-teammates")]
     assert employee["canvas_node_id"] == row.node_roles["canvas"]
     agent_params = await harness.database.get_node_parameters(row.node_roles["agent"])
     assert agent_params["provider"] == "openai" and "You are Ada" in agent_params["system_message"]
+    # The Orchestrator brings its own role: the hire saves only its model.
+    orchestrator_params = await harness.database.get_node_parameters(orchestrator)
+    assert (orchestrator_params["provider"], orchestrator_params["model"]) == ("openai", "gpt-x")
+    assert "system_message" not in orchestrator_params and "prompt" not in orchestrator_params
     kinds = [frame.get("stage") or frame["data"]["type"] for frame in harness.frames]
     assert "created" in kinds and "com.opencompany.employee.hired" in kinds
     assert harness.starts == [(workflow_id, "owner", "hire-1")]
@@ -255,9 +263,12 @@ async def test_hire_binds_the_selected_browser_only_to_the_reviewed_browser_agen
     assert owners == [specialist["id"]]
     employee = await store.get_by_workflow(harness.database, workflow_id)
     assert employee.node_roles["browser"] == browser["id"]
-    assert [member["node_id"] for member in employee.team_plan["members"]
-            if browser["id"] in member["tools"]] == owners
+    # The Browser Agent reports to the Orchestrator through its team edge; no plan lists it.
+    assert employee.team_plan == {}
+    assert [edge["target"] for edge in workflow.data["edges"] if edge["source"] == specialist["id"]
+            and edge["targetHandle"] == "input-teammates"] == [employee.node_roles["orchestrator"]]
 
+    # The browser profile is reserved for that agent and that Browser node.
     parameters = await harness.database.get_node_parameters(browser["id"])
     async with harness.database.get_session() as session:
         reservation = (await session.scalars(select(BrowserProfileReservation))).one()
@@ -265,8 +276,6 @@ async def test_hire_binds_the_selected_browser_only_to_the_reviewed_browser_agen
         assert reservation.workflow_id == workflow_id
         assert reservation.agent_node_id == specialist["id"]
         assert reservation.browser_node_id == browser["id"]
-        grant = (await session.scalars(select(EmployeeGrant).where(EmployeeGrant.capability == "browser"))).one()
-        assert grant.member_id == specialist["id"] and grant.limits["tool_node_id"] == browser["id"]
 
 
 @pytest.mark.parametrize("team", [
@@ -356,8 +365,10 @@ async def test_new_hires_get_the_library_skills_that_are_on(harness):
     result = await hire.handle_hire_employee(payload(idempotency_key="hire-skills"), SOCKET)
     assert result["success"] is True, result
     row = await store.get_by_workflow(database, result["employee"]["workflow_id"])
+    # The AI Employee's one Skills node: the library's skills beside its team-delegation.
+    assert row.node_roles["lead_skills"] == row.node_roles["skills"]
     params = await database.get_node_parameters(row.node_roles["skills"])
-    assert set(params["skills_config"]) == {"skill", "short-reports"}
+    assert set(params["skills_config"]) == {"skill", "short-reports", "team-delegation"}
 
     # A later edit to the library leaves this employee as it was hired.
     await database.update_user_skill(name="short-reports", instructions="Changed.")
@@ -369,6 +380,9 @@ async def test_an_empty_library_gives_no_skills_node(harness):
     result = await hire.handle_hire_employee(payload(idempotency_key="hire-no-skills"), SOCKET)
     row = await store.get_by_workflow(harness.database, result["employee"]["workflow_id"])
     assert "skills" not in row.node_roles
+    # The AI Employee's own Skills node holds only what it needs to lead its team.
+    params = await harness.database.get_node_parameters(row.node_roles["lead_skills"])
+    assert set(params["skills_config"]) == {"skill", "team-delegation"}
 
 
 async def _reserve_for(database, request_payload):

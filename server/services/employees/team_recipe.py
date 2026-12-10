@@ -19,8 +19,6 @@ from services.graph_build import (
     graph_node, label_key, main_edge, ref, skill_edge, tool_edge,
 )
 
-RECIPE_VERSION = 3
-
 
 @dataclass(frozen=True)
 class Responsibility:
@@ -163,20 +161,20 @@ def _connect_lead_and_talk_tools(built: Any, workflow_id: str, lead: str, talk: 
     talk_position = by_id[talk]["position"]
     talk_x, talk_y = talk_position["x"], talk_position["y"]
     if legacy_conversion:
-        lead_manager = manager_review_additions(lead, (360, -420), name="Lead")
-        talk_manager = task_manager_additions(talk, (talk_x - 220, talk_y + 180),
-                                              ref="talk_task_manager", label="Talk Task Manager")
+        kits = (manager_review_additions(lead, (360, -420), name="Lead"),
+                task_manager_additions(talk, (talk_x - 220, talk_y + 180), ref="talk_task_manager", label="Talk Task Manager"))
+        # A base app/schedule hire shares its library holder between both roles.
+        # Separate the lead first so Talk keeps the original library node and ID.
+        holders = (("lead", lead, "Lead instructions", (120, -240)),
+                   ("talk", talk, "Talk instructions", (talk_x + 220, talk_y + 180)))
     else:
-        lead_manager = manager_review_additions(lead, (360, -420), prefix="orchestrator_", name="Orchestrator")
-        talk_manager = manager_review_additions(talk, (talk_x, talk_y), name="Chat")
-    nodes = [*lead_manager.nodes, *talk_manager.nodes]
-    edges = [*lead_manager.edges, *talk_manager.edges]
-    # A base app/schedule hire shares its library holder between both roles.
-    # Separate the lead first so Talk keeps the original library node and ID.
-    for role, owner, label, position in (
-        ("lead", lead, "Lead instructions", (120, -240)),
-        ("talk", talk, "Talk instructions", (talk_x + 220, talk_y + 180)),
-    ):
+        # A new hire's AI Employee leads as one the editor creates does
+        # (agent_additions); its Orchestrator came with its own.
+        kits = (manager_review_additions(talk, (talk_x, talk_y)),)
+        holders = (("lead", talk, "Lead instructions", (talk_x + 220, talk_y + 180)),)
+    nodes = [node for kit in kits for node in kit.nodes]
+    edges = [edge for kit in kits for edge in kit.edges]
+    for role, owner, label, position in holders:
         key = f"{role}_skills"
         links = [edge for edge in built.edges if edge["target"] == owner and edge["targetHandle"] == "input-skill"
                  and by_id[edge["source"]]["type"] == "masterSkill"]
@@ -194,7 +192,8 @@ def _connect_lead_and_talk_tools(built: Any, workflow_id: str, lead: str, talk: 
             else:
                 private_holder = holder
         config = parameters.get("skills_config") or {}
-        if not (config.keys() - {"skill"}):
+        # A new hire's library skills sit beside its lead instructions.
+        if not legacy_conversion or not (config.keys() - {"skill"}):
             defaults = employee_skill_parameters(role)
             parameters = {**defaults, **parameters, "skills_config": {**defaults["skills_config"], **config}}
         if private_holder:
@@ -209,12 +208,78 @@ def _connect_lead_and_talk_tools(built: Any, workflow_id: str, lead: str, talk: 
     built.node_roles.update(placed.node_ids)
 
 
+# A run holds only the trigger that started it and the nodes after it
+# (services/run_graph.py), so an edge from another trigger is in a run only
+# when that trigger started it. With this condition, false for a trigger that
+# fired, such an edge stops its node in exactly those runs.
+TRIGGER_NOT_FIRED = {"field": "result.not_triggered", "operator": "eq", "value": True}
+
+
+def _answer_talk_on_worker(built: Any, worker: str, introduction: str) -> None:
+    """One AI Employee takes both its app or schedule trigger and Talk, as in
+    the editor's AI Employee example (.opencompany/workflows/AI_Employee.json).
+
+    The separate Talk agent gives way to the worker, which takes Talk's tools
+    and, when it has none, Talk's Context. With no prompt the worker reads
+    whichever trigger started the run. Talk's Reply in Chat also posts a
+    schedule's reports, so Post to Talk goes. An app reply's gate stops in
+    Talk's runs, and Reply in Chat in the app's. One edge condition that holds
+    lets a node run, so the worker's edge into a node that stops carries none:
+    the gate and Reply in Chat drop an empty or NO_REPLY answer themselves.
+    """
+    from services.approvals.contract import send_condition
+    from services.graph_build import repoint_template_labels
+
+    roles = built.node_roles
+    talk, talk_trigger, talk_reply = roles["talk_agent"], roles["talk_trigger"], roles.get("talk_reply")
+    nodes = {node["id"]: node for node in built.nodes}
+    talk_context = roles.pop("talk_context", None)
+    kept = talk_context if talk_context and "context" not in roles else None
+    if kept:
+        roles["context"] = kept
+        nodes[kept]["data"].update(context_data(worker))
+    schedule = built.trigger.get("kind") == "schedule"
+    gone = {node for node in (talk, roles.pop("report_post", None), None if kept else talk_context) if node}
+    worker_tools = {nodes[edge["source"]]["type"] for edge in built.edges
+                    if edge["target"] == worker and edge.get("targetHandle") == "input-tools"}
+    # Each node that stops, with the trigger whose runs it stops in.
+    stops = {target: trigger for target, trigger in (
+        (roles.get("gate"), talk_trigger), (None if schedule else talk_reply, roles["trigger"])) if target}
+    edges = []
+    for edge in built.edges:
+        if edge["target"] == talk and edge.get("targetHandle") == "input-tools":
+            if nodes[edge["source"]]["type"] not in worker_tools:
+                edges.append({**edge, "target": worker})
+        elif edge["source"] == kept:
+            edges.append({**edge, "target": worker})
+        elif not {edge["source"], edge["target"]} & gone and not (edge["source"] == worker and edge["target"] in stops):
+            edges.append(edge)
+    edges.append(main_edge(talk_trigger, worker).to_dict())
+    if talk_reply and talk_reply not in stops:
+        edges.append(main_edge(worker, talk_reply, send_condition()).to_dict())
+    for target, trigger in stops.items():
+        edges += [main_edge(worker, target).to_dict(), main_edge(trigger, target, TRIGGER_NOT_FIRED).to_dict()]
+    built.edges = edges
+    built.nodes = [node for node in built.nodes if node["id"] not in gone]
+    for node_id in gone:
+        built.parameters.pop(node_id, None)
+    if talk_reply:
+        built.parameters[talk_reply] = repoint_template_labels(built.parameters.get(talk_reply, {}), {
+            label_key(nodes[talk]["data"]["label"]).lower(): label_key(nodes[worker]["data"]["label"])})
+    built.parameters[worker]["prompt"] = ""
+    built.parameters[worker]["system_message"] += f"\n{introduction}"
+    roles["talk_agent"] = worker
+
+
 def build_team(built: Any, inputs: Any, *, legacy_conversion: bool = False) -> Any:
     """Compose configured specialists with isolated Context and a Talk contact.
 
-    Delivery nodes and immutable recipient references are retained. The
-    employee job boundary decides when reviewed output is eligible to reach
-    those nodes; specialists are never wired to delivery nodes.
+    A new hire is wired as the editor wires an AI Employee: its trigger(s)
+    feed the AI Employee, which answers in Talk or through its app's gate and
+    leads an Orchestrator on its team handle, which leads the specialists. It
+    records no team plan. A conversion (``legacy_conversion``) keeps its
+    version 2 plan, whose job boundary decides when reviewed output reaches
+    the delivery nodes. Specialists are never wired to delivery nodes.
     """
     from services.employees.builder import BuildError
     from services.employees.policy import SKILL_TOOL_ENTRY, SKILL_TOOL_NAME
@@ -239,6 +304,14 @@ def build_team(built: Any, inputs: Any, *, legacy_conversion: bool = False) -> A
     # The existing Talk line keeps its Chat trigger, reply, Context and library
     # skills; allocate a canonical ID of the new node type before persistence.
     talk = roles["talk_agent"]
+    if not legacy_conversion and not manual:
+        app = next((app.name for app in inputs.apps if app.id == built.trigger.get("app")), None)
+        _answer_talk_on_worker(built, original, (
+            f"Each run starts from one message: from {app}, answered through your approval gate, or from your owner "
+            "in Talk, answered in Talk." if app else
+            "Your schedule starts some runs and your owner's Talk messages start others. When your input is the "
+            "schedule's timing details instead of a message, it is time for your routine: do it now, then report."))
+        talk = original
     if not legacy_conversion:
         new_talk = ids.next("ai_employee")
         built.nodes = _repoint(built.nodes, talk, new_talk)
@@ -252,7 +325,23 @@ def build_team(built: Any, inputs: Any, *, legacy_conversion: bool = False) -> A
     chat_label = chat_node["data"]["label"]
     # A manual employee already has the desired conversational contact. A
     # separately triggered employee already has a distinct Talk line.
-    if manual:
+    if not legacy_conversion:
+        # Every new hire gets a fresh Orchestrator, built as the editor builds one.
+        from services.employee_team_connection import agent_additions
+        placed = add_to_graph(inputs.workflow_id, {"nodes": built.nodes, "edges": built.edges}, agent_additions(
+            manager_type, dict(model), (360, -420), label="Orchestrator", prefix="orchestrator_"))
+        built.nodes, built.edges = placed.graph["nodes"], placed.graph["edges"]
+        built.parameters.update(placed.parameters)
+        lead = placed.node_ids["orchestrator_agent"]
+        lead_label = next(node for node in built.nodes if node["id"] == lead)["data"]["label"]
+        roles.update(agent=lead, orchestrator=lead, orchestrator_context=placed.node_ids["orchestrator_context"],
+                     orchestrator_task_manager=placed.node_ids["orchestrator_task_manager"],
+                     orchestrator_task_trigger=placed.node_ids["orchestrator_task_trigger"],
+                     orchestrator_skills=placed.node_ids["orchestrator_lead_skills"])
+        # add_to_graph numbered and labelled those nodes: count past them.
+        ids = NodeIds(inputs.workflow_id, built.nodes)
+        labels = Labels(node["data"]["label"] for node in built.nodes)
+    elif manual:
         lead = ids.next(manager_type)
         lead_label = labels.take(f"{inputs.request.name} team lead" if legacy_conversion else "Orchestrator")
         built.nodes.append(graph_node(lead, manager_type, lead_label, (360, -420)))
@@ -277,7 +366,7 @@ def build_team(built: Any, inputs: Any, *, legacy_conversion: bool = False) -> A
                 built.parameters[node_id] = repoint_template_labels(built.parameters.get(node_id, {}),
                                                                      {label_key(original_label).lower(): label_key(chat_label)})
     # Every member owns its Context, including leads reached by public apps.
-    if manual or "context" not in roles:
+    if legacy_conversion and (manual or "context" not in roles):
         context_id = ids.next(CONTEXT_TYPE)
         built.nodes.append(graph_node(context_id, CONTEXT_TYPE, labels.take("Work context"), (80, -420), context_data(lead)))
         built.edges.append(context_edge(context_id, lead).to_dict())
@@ -285,36 +374,33 @@ def build_team(built: Any, inputs: Any, *, legacy_conversion: bool = False) -> A
     from services.employee_team_connection import TALK_CONNECTION_VERSION, employee_team_edge
     team_edge = employee_team_edge(lead, talk) if legacy_conversion else Edge(lead, "output-top", talk, "input-teammates")
     built.edges.append(team_edge.to_dict())
-    built.parameters[talk]["system_message"] += (
-        f"\nYou are the owner's conversational contact. {TALK_TEAM_CHANGES}\n"
-        "For work the current team can perform, use submit_job(instructions) to give one mission to your team, "
-        "acknowledge promptly, and explain that the reviewed result will arrive here later. "
-        "An assignment receipt is progress, never the final result. Never impersonate a specialist or bypass approval. "
-        "Use get_job_status before claiming work has started, reporting progress, or submitting the same request again. "
-        "A queued job has not started, and an acknowledgement is not completed work. "
-    )
-    if not legacy_conversion:
+    if legacy_conversion:
         built.parameters[talk]["system_message"] += (
-            "The Orchestrator is your only direct report. During job review inspect its submission, accept it or request changes, "
-            "then write the final answer for the original request using the reviewed evidence. Answer greetings and status questions directly."
+            f"\nYou are the owner's conversational contact. {TALK_TEAM_CHANGES}\n"
+            "For work the current team can perform, use submit_job(instructions) to give one mission to your team, "
+            "acknowledge promptly, and explain that the reviewed result will arrive here later. "
+            "An assignment receipt is progress, never the final result. Never impersonate a specialist or bypass approval. "
+            "Use get_job_status before claiming work has started, reporting progress, or submitting the same request again. "
+            "A queued job has not started, and an acknowledgement is not completed work. "
         )
-    lead_instructions = original_parameters["system_message"]
-    if manual:
-        lead_instructions = build_system_message(PromptInputs(
-            request=inputs.request, owner=inputs.owner, delivery="review",
-            unsupported_apps=inputs.unsupported_apps, has_memory=inputs.memory, has_canvas=True,
-        ))
-    review_instruction = ("Finish the team after all required work is accepted. Then provide one reviewed result."
-                          if legacy_conversion else "After accepting the required subtasks, submit one reviewed result to the Chat Employee.")
-    built.parameters[lead]["system_message"] = (
-        lead_instructions + "\nYou coordinate and review this employee's specialist team. "
-        "Use your connected Task Manager's spawn_<teammate>(instructions, after?) to create independent agents and reviewed tasks. Explain success "
-        "in the instructions and declare dependencies explicitly. Review submitted results with get_task or inspect_task; "
-        "accept_task only when the instructions are satisfied, otherwise request_changes with feedback or reassign. "
-        "Use assign_task to reuse an agent and retry_task to retry existing work. "
-        f"{review_instruction} "
-        "Do not present an assignment acknowledgement as completed work. Do not independently publish through apps."
-    )
+    # A new hire's Orchestrator is the editor's: its type's own role, with no
+    # words from the hire. A conversion's lead keeps the text written for it.
+    if legacy_conversion:
+        lead_instructions = original_parameters["system_message"]
+        if manual:
+            lead_instructions = build_system_message(PromptInputs(
+                request=inputs.request, owner=inputs.owner, delivery="review",
+                unsupported_apps=inputs.unsupported_apps, has_memory=inputs.memory, has_canvas=True,
+            ))
+        built.parameters[lead]["system_message"] = (
+            lead_instructions + "\nYou coordinate and review this employee's specialist team. "
+            "Use your connected Task Manager's spawn_<teammate>(instructions, after?) to create independent agents and reviewed tasks. Explain success "
+            "in the instructions and declare dependencies explicitly. Review submitted results with get_task or inspect_task; "
+            "accept_task only when the instructions are satisfied, otherwise request_changes with feedback or reassign. "
+            "Use assign_task to reuse an agent and retry_task to retry existing work. "
+            "Finish the team after all required work is accepted. Then provide one reviewed result. "
+            "Do not present an assignment acknowledgement as completed work. Do not independently publish through apps."
+        )
     brief = "\n".join((inputs.request.job, inputs.request.role, *(step.title for step in inputs.request.steps)))
     apps = [app.name for app in inputs.apps]
     browser_app = _has_browser_app(inputs.apps)
@@ -332,10 +418,6 @@ def build_team(built: Any, inputs: Any, *, legacy_conversion: bool = False) -> A
     else:
         reviewed = inputs.request.team if inputs.request.team is not None else [
             HireTeamMember(**entry) for entry in team_preview(brief, apps, browser_app=browser_app)]
-        built.parameters[lead]["system_message"] += (
-            " If no connected worker can perform the assignment, report the missing capability to the Chat Employee. "
-            "Ask the owner to approve the team change and start fresh work after applying it."
-        )
     selected = _team_responsibilities(reviewed, browser_requested=browser_requested)
     if browser_app and BROWSER not in selected:
         raise BuildError("browser_agent_required", "Add a Browser Agent to the reviewed team to use the Web browser app.")
@@ -354,27 +436,39 @@ def build_team(built: Any, inputs: Any, *, legacy_conversion: bool = False) -> A
         member = ids.next(node_type)
         member_ids[entry.key] = member
         member_label = labels.take(entry.name)
-        instruction = neutralize_templates(
-            f"Your responsibility is: {entry.responsibility}. You work for {inputs.request.name}, whose job is: {inputs.request.job}. "
-            "Work only on the assigned mission and supplied context. Respect its dependencies and acceptance criteria. "
-            "Return evidence, the result, and any unresolved limitations to the lead for review. "
-            "Do not send final replies to the owner or app recipients. Sending or changing things still requires the employee's approval rule."
-        )
-        if entry.kind == "employee":
-            instruction += " Delegate through your Task Manager to connected workers, review their results, then return your own submission."
         built.nodes.append(graph_node(member, node_type, member_label, (360 + 360 * index, -420), {"responsibility": entry.responsibility}))
-        built.parameters[member] = {"system_message": instruction, "prompt": "Complete your assigned task and submit the result for lead review.", **model}
-        if node_type == "browser_agent":
-            from services.browser_agent_recipe import BROWSER_AGENT_ROLE
-            built.parameters[member]["system_message"] = BROWSER_AGENT_ROLE + "\n" + instruction
+        config = {SKILL_TOOL_NAME: dict(SKILL_TOOL_ENTRY)}
+        if legacy_conversion:
+            instruction = neutralize_templates(
+                f"Your responsibility is: {entry.responsibility}. You work for {inputs.request.name}, whose job is: {inputs.request.job}. "
+                "Work only on the assigned mission and supplied context. Respect its dependencies and acceptance criteria. "
+                "Return evidence, the result, and any unresolved limitations to the lead for review. "
+                "Do not send final replies to the owner or app recipients. Sending or changing things still requires the employee's approval rule."
+            )
+            if entry.kind == "employee":
+                instruction += " Delegate through your Task Manager to connected workers, review their results, then return your own submission."
+            built.parameters[member] = {"system_message": instruction, "prompt": "Complete your assigned task and submit the result for lead review.", **model}
+            if node_type == "browser_agent":
+                from services.browser_agent_recipe import BROWSER_AGENT_ROLE
+                built.parameters[member]["system_message"] = BROWSER_AGENT_ROLE + "\n" + instruction
+            config[f"employee-{responsibility.key}"] = {"enabled": True, "instructions": instruction, "description": responsibility.description, "isCustomized": False}
+        else:
+            # A new hire adds each teammate as the editor creates it. A
+            # specialized agent keeps its own role, untouched; an agent with
+            # none of its own takes its responsibility as its System Message,
+            # as an editor user writes one.
+            from services.agent_role import WRITTEN_ROLE_TYPES
+            built.parameters[member] = dict(model)
+            if node_type in WRITTEN_ROLE_TYPES:
+                built.parameters[member]["system_message"] = neutralize_templates(f"Your responsibility is: {entry.responsibility}.")
+            elif node_type == "browser_agent":
+                from services.browser_agent_recipe import BROWSER_AGENT_ROLE
+                built.parameters[member]["system_message"] = BROWSER_AGENT_ROLE
         context_id = ids.next(CONTEXT_TYPE)
         built.nodes.append(graph_node(context_id, CONTEXT_TYPE, labels.take(f"{responsibility.label} context"), (360 + 360 * index, -600), context_data(member)))
         built.edges.append(context_edge(context_id, member).to_dict())
         roles[f"specialist_{index}"] = member
         roles[f"specialist_{index}_context"] = context_id
-        skill_id = ids.next("masterSkill")
-        skill_name = f"employee-{responsibility.key}"
-        config = {SKILL_TOOL_NAME: dict(SKILL_TOOL_ENTRY), skill_name: {"enabled": True, "instructions": instruction, "description": responsibility.description, "isCustomized": False}}
         # Library instructions go only to specialists whose responsibilities
         # match their declared name/description, never to the whole catalogue.
         for skill in inputs.skills:
@@ -383,10 +477,13 @@ def build_team(built: Any, inputs: Any, *, legacy_conversion: bool = False) -> A
 
                 if check_skill(skill.name).allowed and skill.instructions.strip():
                     config[skill.name] = {"enabled": True, "instructions": skill.instructions, "description": skill.description, "isCustomized": False}
-        built.nodes.append(graph_node(skill_id, "masterSkill", labels.take(f"{responsibility.label} instructions"), (360 + 360 * index, -240)))
-        built.parameters[skill_id] = {"skill_folder": "assistant", "skills_config": config}
-        built.edges.append(skill_edge(skill_id, member).to_dict())
-        roles[f"specialist_{index}_skills"] = skill_id
+        skill_id = None
+        if len(config) > 1:
+            skill_id = ids.next("masterSkill")
+            built.nodes.append(graph_node(skill_id, "masterSkill", labels.take(f"{responsibility.label} instructions"), (360 + 360 * index, -240)))
+            built.parameters[skill_id] = {"skill_folder": "assistant", "skills_config": config}
+            built.edges.append(skill_edge(skill_id, member).to_dict())
+            roles[f"specialist_{index}_skills"] = skill_id
         members.append({"node_id": member, "node_type": node_type, "responsibility": entry.responsibility,
                         "role": entry.key, "context_node_id": context_id, "skill_node_id": skill_id, "tools": [], "skills": list(config)[1:]})
     for member, entry in zip(members, reviewed):
@@ -436,16 +533,22 @@ def build_team(built: Any, inputs: Any, *, legacy_conversion: bool = False) -> A
             continue
         browser = next((tool for tool in member["tools"] if nodes[tool]["type"] == "browser"), None)
         position = next(node["position"] for node in built.nodes if node["id"] == member["node_id"])
+        key = next(key for key, value in roles.items() if key.startswith("specialist_") and value == member["node_id"]) + "_skills"
+        # With no library skill for it, the browser's own skills come in their
+        # own node, as the editor creates them; else they join that holder.
+        holder = roles.get(key)
         additions = browser_agent_additions(agent_ref=member["node_id"], browser_node_id=browser,
-            create_agent=False, create_context=False, create_skills=False,
+            create_agent=False, create_context=False, create_skills=holder is None, fresh_skills=holder is None,
             position=(position["x"], position["y"]))
         if any(not inputs.allowed(node.type) for node in additions.nodes):
             raise BuildError("not_allowed", "Browser tools are not available")
         placed = add_to_graph(inputs.workflow_id, {"nodes": built.nodes, "edges": built.edges}, additions)
         built.nodes, built.edges = placed.graph["nodes"], placed.graph["edges"]
         built.parameters.update(placed.parameters)
-        member["tools"].extend(node["id"] for node in placed.nodes)
-        holder = roles[next(key for key, value in roles.items() if key.startswith("specialist_") and value == member["node_id"]) + "_skills"]
+        member["tools"].extend(node["id"] for node in placed.nodes if node["type"] != "masterSkill")
+        if holder is None:
+            roles[key] = member["skill_node_id"] = placed.node_ids["skills"]
+            continue
         default_skills = browser_agent_additions(create_agent=False, create_context=False, fresh_skills=True).nodes
         config = next(node.params["skills_config"] for node in default_skills if node.type == "masterSkill")
         built.parameters[holder]["skills_config"].update(config)
@@ -494,30 +597,37 @@ def build_team(built: Any, inputs: Any, *, legacy_conversion: bool = False) -> A
     # Task events are scoped to this lead, and use the canonical task input.
     if not inputs.allowed("taskTrigger"):
         raise BuildError("not_allowed", "Team review is not available")
-    # A receipt and a reviewed result have different paths. Only the
-    # durable job delivery node may enter the existing approval/delivery
-    # subgraph. Captured trigger outputs, including recipients, are restored
-    # by that boundary rather than reconstructed from an agent's text.
-    delivery_ids = [roles[key] for key in ("gate", "reply", "notify", "report_post") if key in roles]
-    final_reply = ids.next("chatReply")
-    built.nodes.append(graph_node(final_reply, "chatReply", labels.take("Reviewed result"), (1080, -420)))
-    built.parameters[final_reply] = {"message": ref(label_key(lead_label if legacy_conversion else chat_label), "response")}
-    roles["job_reply"] = final_reply
-    if manual:
-        delivery_ids.append(final_reply)
-        # The contact retains its existing chatReply acknowledgement.
-        coordination = {"writeTodos", "canvas"}
-        for edge in list(built.edges):
+    coordination = {"writeTodos", "canvas"}
+    if not legacy_conversion:
+        # A new hire delivers on the canvas, as the editor wires an AI
+        # Employee; its coordination tools go to the Orchestrator.
+        for edge in built.edges:
             if edge.get("target") == talk and edge.get("targetHandle") == "input-tools" and nodes.get(edge["source"], {}).get("type") in coordination:
                 edge["target"] = lead
     else:
-        built.edges = [edge for edge in built.edges if not (
-            edge.get("targetHandle") == "input-main" and (
-                edge.get("target") in delivery_ids and edge.get("source") in {lead, roles["trigger"]}
-                or edge.get("source") == roles["trigger"] and edge.get("target") == lead
-            )
-        )]
-        built.edges.append(main_edge(roles["trigger"], talk).to_dict())
+        # A receipt and a reviewed result have different paths. Only the
+        # durable job delivery node may enter the existing approval/delivery
+        # subgraph. Captured trigger outputs, including recipients, are restored
+        # by that boundary rather than reconstructed from an agent's text.
+        delivery_ids = [roles[key] for key in ("gate", "reply", "notify", "report_post") if key in roles]
+        final_reply = ids.next("chatReply")
+        built.nodes.append(graph_node(final_reply, "chatReply", labels.take("Reviewed result"), (1080, -420)))
+        built.parameters[final_reply] = {"message": ref(label_key(lead_label), "response")}
+        roles["job_reply"] = final_reply
+        if manual:
+            delivery_ids.append(final_reply)
+            # The contact retains its existing chatReply acknowledgement.
+            for edge in list(built.edges):
+                if edge.get("target") == talk and edge.get("targetHandle") == "input-tools" and nodes.get(edge["source"], {}).get("type") in coordination:
+                    edge["target"] = lead
+        else:
+            built.edges = [edge for edge in built.edges if not (
+                edge.get("targetHandle") == "input-main" and (
+                    edge.get("target") in delivery_ids and edge.get("source") in {lead, roles["trigger"]}
+                    or edge.get("source") == roles["trigger"] and edge.get("target") == lead
+                )
+            )]
+            built.edges.append(main_edge(roles["trigger"], talk).to_dict())
     built.edges = [edge for edge in built.edges if not (
         edge.get("target") == talk and edge.get("targetHandle") == "input-tools"
         and nodes.get(edge["source"], {}).get("type") in {"writeTodos", "canvas"}
@@ -555,6 +665,7 @@ def build_team(built: Any, inputs: Any, *, legacy_conversion: bool = False) -> A
         next(node for node in built.nodes if node["id"] == lead)["data"].update(
             employee_recipe_version=2, employee_team_plan=deepcopy(built.team_plan))
         return built
+    # A teammate that is an AI Employee leads its own workers, with its own kit.
     from services.employee_team_connection import manager_review_additions
     for index, member in enumerate(members, 1):
         if member["node_type"] == "ai_employee":
@@ -562,28 +673,8 @@ def build_team(built: Any, inputs: Any, *, legacy_conversion: bool = False) -> A
             placed = add_to_graph(inputs.workflow_id, {"nodes": built.nodes, "edges": built.edges}, bundle)
             built.nodes, built.edges = placed.graph["nodes"], placed.graph["edges"]
             built.parameters.update(placed.parameters)
-            member.update(task_manager_node_id=placed.node_ids["task_manager"], task_trigger_node_id=placed.node_ids["task_trigger"])
-            member["tools"].append(placed.node_ids["task_manager"])
-    members.insert(0, {"node_id": lead, "node_type": "orchestrator_agent", "parent_node_id": talk, "role": "orchestrator",
-                       "context_node_id": roles["context"], "skill_node_id": roles["lead_skills"],
-                       "task_manager_node_id": roles["orchestrator_task_manager"], "task_trigger_node_id": roles["orchestrator_task_trigger"],
-                       "responsibility": "Delegate work and review the team’s results.", "skills": ["team-delegation"],
-                       "tools": [edge["source"] for edge in built.edges if edge["target"] == lead and edge["targetHandle"] == "input-tools"]})
-    roles.update(orchestrator=lead, orchestrator_context=roles["context"], orchestrator_skills=roles["lead_skills"],
-                 agent=talk, context=roles["talk_context"], lead_skills=roles["talk_skills"], talk_task_manager=roles["task_manager"])
-    for node in built.nodes:
-        if node["id"] == talk:
-            node.setdefault("data", {})["employee_recipe_version"] = RECIPE_VERSION
-    built.team_plan = {"version": RECIPE_VERSION, "recipe": "ai_employee", "lead_node_id": talk, "talk_node_id": talk, "orchestrator_node_id": lead,
-                       "task_manager_node_id": roles["task_manager"], "talk_task_manager_node_id": roles["talk_task_manager"],
-                       "lead_skill_node_id": roles["lead_skills"], "talk_skill_node_id": roles["talk_skills"],
-                       "task_trigger_node_id": roles["task_trigger"], "members": members,
-                       "model": model, "requires": ["temporal", "agent_workflow"], "delivery_node_ids": delivery_ids,
-                       "talk_delivery_node_ids": [final_reply], "delegation_runtime_version": 1}
-    if not manual:
-        built.team_plan.update(intake_trigger_node_id=roles["trigger"], app_intake_prompt=original_parameters.get("prompt", ""))
-        if inputs.request.wake_rule and built.trigger.get("kind") == "app_event":
-            # Which app events are worth a job (services/employees/triage.py).
-            built.team_plan["wake_rule"] = inputs.request.wake_rule
-    next(node for node in built.nodes if node["id"] == talk)["data"]["employee_team_plan"] = deepcopy(built.team_plan)
+    # A new hire records no team plan: it runs as an AI Employee built in the
+    # editor runs, and its graph's team handles say who reports to whom.
+    roles.update(agent=talk, talk_agent=talk)
+    built.team_plan = None
     return built

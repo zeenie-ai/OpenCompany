@@ -120,7 +120,9 @@ def test_placeholders_name_real_fields(app, role, template):
     trigger_type = app.trigger.type if app.trigger else None
     sources = [template.params]
     if role == "trigger":
-        sources.append({"prompt": template.prompt})
+        # How the trigger plugin words one event names only fields it emits.
+        for field in re.findall(r"\{(\w+)\}", get_node_class(template.type).event_message):
+            assert field in TRIGGER_EMITS[trigger_type], f"{trigger_type} emits no `{field}`"
     for source in sources:
         for match in _placeholders(source):
             scope, field = match.group(1), match.group(2)

@@ -76,6 +76,21 @@ describe('WakeRuleButton', () => {
     );
   });
 
+  it('says when a new rule starts: on Apply with a team plan, at the next event for an editor-built team', async () => {
+    const user = userEvent.setup();
+    renderButton();
+    await user.click(await screen.findByRole('button', { name: /wake/i }));
+    expect(screen.getByText(/a new rule starts when you apply your changes/)).toBeInTheDocument();
+  });
+
+  it('tells an editor-built team the rule applies from the next event', async () => {
+    employee = { ...employee, editor_team: true };
+    const user = userEvent.setup();
+    renderButton();
+    await user.click(await screen.findByRole('button', { name: /wake/i }));
+    expect(screen.getByText(/A new rule applies from the next event\./)).toBeInTheDocument();
+  });
+
   it('clears the rule when it is left empty', async () => {
     const user = userEvent.setup();
     renderButton();

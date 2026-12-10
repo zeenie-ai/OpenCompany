@@ -47,7 +47,10 @@ def collect_downstream_node_ids(
         if source not in node_types or target not in node_types:
             continue
         handle = edge.get("targetHandle") or edge.get("target_handle") or ""
-        if source not in ends and not (team and handle == "input-teammates"):
+        # A team edge makes a teammate part of its lead's configuration, never
+        # a way into the lead: a run that starts at a teammate (its own Task
+        # Completed, say) does not run the lead or what the lead feeds.
+        if source not in ends and handle != "input-teammates":
             outgoing.setdefault(source, []).append(target)
         if handle.startswith("input-") and handle != "input-main":
             dependencies.setdefault(target, []).append(source)

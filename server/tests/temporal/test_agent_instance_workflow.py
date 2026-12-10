@@ -173,6 +173,88 @@ async def test_native_invalid_calls_stop_at_three_and_persist_all_tool_receipts(
 
 
 @pytest.mark.asyncio
+async def _editor_team(monkeypatch, db):
+    """AI Employee -> Orchestrator -> Web Agent, built in the editor, with the
+    lead's first turn claimed; only provider and configuration lookups are fake."""
+    from models.database import AgentTeam, TeamMember
+    from services.agent_instances.service import AgentInstanceService
+    async with db.reserved_session() as session:
+        session.add(AgentTeam(id="team", workflow_id="wf", team_lead_node_id="lead", execution_id="exec"))
+        session.add(TeamMember(team_id="team", agent_node_id="lead", agent_type="ai_employee", role="team_lead"))
+        for node, kind in (("orch", "orchestrator_agent"), ("web", "web_agent")):
+            session.add(TeamMember(team_id="team", agent_node_id=node, agent_type=kind, role="teammate"))
+        await session.commit()
+    parameters = {"provider": "openai", "model": "test-model", "system_message": "Configured role"}
+    nodes = [{"id": "lead", "type": "ai_employee", "data": {}}, {"id": "orch", "type": "orchestrator_agent", "data": {}},
+             {"id": "web", "type": "web_agent", "data": {}}]
+    edges = [{"source": "orch", "target": "lead", "targetHandle": "input-teammates"},
+             {"source": "web", "target": "orch", "targetHandle": "input-teammates"}]
+    runtime = {"nodes": nodes, "edges": edges, "user_id": "owner", "session_id": "session"}
+    scope = {"workflow_id": "wf", "generation": 1, "team_id": "team", "job_id": "exec",
+             "execution_id": "exec", "root_execution_id": "root", "lead_node_id": "lead"}
+    store = AgentInstanceService(db)
+    lead = await store.ensure_lead(scope=scope, template={"node_id": "lead", "node_type": "ai_employee",
+        "parameters": parameters, "runtime_context": runtime, "initial_instructions": "Check SF weather"}, request_id="lead")
+    lead_turn = await store.claim_run(lead["id"], request_id="initial")
+    monkeypatch.setattr(db, "get_node_parameters", AsyncMock(return_value=parameters))
+    monkeypatch.setattr(db, "get_user_settings", AsyncMock(return_value=None))
+    monkeypatch.setattr("core.container.container", SimpleNamespace(database=lambda: db,
+        auth_service=lambda: SimpleNamespace(get_api_key=AsyncMock(return_value=None), has_valid_key=AsyncMock(return_value=True)),
+        ai_service=lambda: SimpleNamespace(), workflow_service=lambda: SimpleNamespace(
+            _param_resolver=SimpleNamespace(resolve=AsyncMock(side_effect=lambda parameters, *args, **kwargs: parameters)))))
+    monkeypatch.setattr("services.plugin.deps.get_database", lambda: db)
+    monkeypatch.setattr("core.config.Settings", lambda: SimpleNamespace(max_concurrent_subagents=3,
+        max_delegation_depth=2, agent_recursion_limit=20, tool_result_max_chars=100_000))
+    monkeypatch.setattr("services.llm.config.is_model_valid_for_provider", lambda *_: True)
+    monkeypatch.setattr("services.llm.config.resolve_max_tokens", lambda *_: 1000)
+    monkeypatch.setattr("services.llm.config.resolve_temperature", lambda *_: 0.2)
+    monkeypatch.setattr("services.compaction.get_compaction_service", lambda: None)
+    monkeypatch.setattr("services.employees.permissions.assert_runtime_access", AsyncMock())
+    monkeypatch.setattr("services.employees.team_runtime.employee_runtime_plan", AsyncMock(return_value=None))
+    monkeypatch.setattr("services.employees.team_runtime.admit_employee_runtime_job", AsyncMock())
+    monkeypatch.setattr("services.plugin.edge_walker.collect_agent_connections", AsyncMock(return_value=(None, [], [], {}, None)))
+    teammates = {"lead": [{"node_id": "orch", "node_type": "orchestrator_agent", "label": "Orchestrator", "parameters": parameters}],
+                 "orch": [{"node_id": "web", "node_type": "web_agent", "label": "Web Agent", "parameters": parameters}]}
+    monkeypatch.setattr("services.plugin.edge_walker.collect_teammate_connections",
+                        AsyncMock(side_effect=lambda node_id, *_: teammates.get(node_id, [])))
+    return SimpleNamespace(store=store, scope=scope, runtime=runtime, parameters=parameters, lead=lead, lead_turn=lead_turn)
+
+
+async def test_an_editor_team_lists_the_agents_on_each_teammates_team_handle(monkeypatch, real_database):
+    from services.temporal.agent_activities import prepare_agent_payload
+    team = await _editor_team(monkeypatch, real_database)
+    teams = SimpleNamespace(get_or_create_execution_team=AsyncMock(return_value={"team_id": "team"}))
+    monkeypatch.setattr("services.agent_team.get_agent_team_service", lambda: teams)
+    instance_keys = {"agent_instance_id", "agent_run_id", "agent_instance_role", "agent_instance_scope"}
+    bootstrap = {key: value for key, value in turn_context(team.lead_turn).items() if key not in instance_keys}
+    await prepare_agent_payload({**bootstrap, "_agent_instance_bootstrap": True})
+    members = teams.get_or_create_execution_team.await_args.kwargs["teammates"]
+    assert [member["node_id"] for member in members] == ["orch", "web"]
+
+
+async def test_a_spawned_orchestrator_manages_the_agents_on_its_own_team_handle(monkeypatch, real_database):
+    """The Orchestrator the lead spawned gets spawn tools for its own agent and
+    the manager text, not the worker sentence."""
+    from nodes.agent.orchestrator_agent import OrchestratorAgentNode
+    from services.agent_instances.tools import orchestration_prompt
+    from services.agent_role import WORKER_PROMPT
+    from services.temporal.agent_activities import prepare_agent_payload
+    team = await _editor_team(monkeypatch, real_database)
+    handed = await team.store.execute("spawn", scope={**team.scope, "agent_instance_id": team.lead["id"],
+        "agent_run_id": team.lead_turn["run_id"], "runtime_context": team.runtime},
+        arguments={"instructions": "Check SF weather"}, request_id="hand",
+        template={"node_id": "orch", "node_type": "orchestrator_agent", "parameters": team.parameters})
+    orch_turn = await team.store.claim_run(handed["agent"]["id"], request_id="orch")
+
+    prepared = await prepare_agent_payload(turn_context(orch_turn))
+    spawn = [item for item in prepared["tools"] if item.get("agent_operation") == "spawn"]
+    assert [item["agent_template"]["node_id"] for item in spawn] == ["web"]
+    assert prepared["system_message"].startswith(OrchestratorAgentNode.agent_role)
+    assert orchestration_prompt() in prepared["system_message"]
+    assert "Return the reviewed evidence to your assigning employee." in prepared["system_message"]
+    assert WORKER_PROMPT not in prepared["system_message"]
+
+
 async def test_real_store_prepare_manifest_spawn_completion_and_review(monkeypatch, real_database):
     """Exercise the real boundary chain; only provider/config discovery is fake."""
     from models.database import AgentTeam, TeamMember
@@ -937,3 +1019,96 @@ async def test_each_firing_of_a_trigger_wired_into_a_lead_reaches_the_one_lead(m
     assert [(row.kind, row.content, row.state) for row in rows] == [
         ("handoff", "First message", "consumed"), ("handoff", "Second message", "consumed")]
     assert (await store.get_instance(lead))["state"] == "closed"
+
+
+@pytest.mark.asyncio
+async def test_two_firings_that_reach_a_busy_lead_are_answered_one_per_turn(monkeypatch, real_database):
+    """Firings queued together are read one per turn. A turn reads its own
+    firing's message, answers that firing's chat run, and reads no other
+    firing's message while it runs, so no two firings share an answer."""
+    import dataclasses
+    from temporalio.testing import ActivityEnvironment
+    from models.database import AgentTeam, TeamMember
+    from services.agent_instances.service import AgentInstanceService
+    from services.temporal.agent_instance_workflow import (
+        bootstrap_instance, checkpoint_instance, claim_instance, complete_instance)
+    db = real_database
+    store = AgentInstanceService(db)
+    async with db.reserved_session() as session:
+        session.add(AgentTeam(id="team", workflow_id="wf", team_lead_node_id="lead", execution_id="wf:execution:1"))
+        session.add(TeamMember(team_id="team", agent_node_id="lead", agent_type="ai_employee", role="team_lead"))
+        await session.commit()
+    monkeypatch.setattr("core.container.container", SimpleNamespace(database=lambda: db))
+    monkeypatch.setattr("services.agent_instances.runtime.wake_instances", AsyncMock())
+
+    async def prepared(context):
+        return {"team_id": "team", "user_prompt": context["outputs"]["chat"]["message"], "parameter_snapshot": {"lead": {}}}
+    monkeypatch.setattr("services.temporal.agent_activities.prepare_agent_payload", prepared)
+    base = {"node_id": "lead", "node_type": "ai_employee", "workflow_id": "wf", "generation": 1,
+            "execution_id": "wf:execution:1", "root_execution_id": "wf:execution:1", "user_id": "owner",
+            "nodes": [{"id": "lead", "type": "ai_employee", "data": {}}], "edges": []}
+
+    async def firing(run, text):
+        env = ActivityEnvironment()
+        env.info = dataclasses.replace(env.info, workflow_id=f"chat-{run}-agent-lead")
+        return await env.run(bootstrap_instance, {**base, "outputs": {"chat": {"message": text}},
+                                                  "run_scope": {"run_id": run, "session_id": "wf"}})
+
+    async def answer(turn, text):
+        context = turn["context"]
+        await checkpoint_instance({"instance_id": lead, "run_id": turn["run_id"], "request_id": "answer",
+            "messages": [*context["agent_initial_transcript"], *context["agent_input_messages"], {"role": "assistant", "content": text}],
+            "expected_revision": context["agent_transcript_revision"], "delivery_ids": context["agent_delivery_ids"]})
+        async with db.reserved_session() as session:  # what agent.finalize_team records
+            (await session.get(AgentTeam, "team")).status = "completed"
+            await session.commit()
+        await complete_instance({"instance_id": lead, "run_id": turn["run_id"], "result": {"response": text},
+                                 "request_id": f"complete:{turn['run_id']}"})
+
+    first = await firing("r_1", "First message")
+    second = await firing("r_2", "Second message")
+    lead = first["instance_id"]
+
+    opening = await claim_instance({"instance_id": lead, "request_id": "session:0"})
+    assert [item["content"] for item in opening["context"]["agent_input_messages"]] == ["[handoff]\nFirst message"]
+    assert opening["context"]["run_scope"] == {"run_id": "r_1", "session_id": "wf"}
+    assert (await store.drain_messages(lead, opening["run_id"], request_id="boundary:1"))["messages"] == []
+    await answer(opening, "First answer")
+
+    # The queued firing keeps the lead working rather than retired.
+    assert (await store.get_instance(lead))["state"] != "closed"
+    following = await claim_instance({"instance_id": lead, "request_id": "session:1"})
+    assert [item["content"] for item in following["context"]["agent_input_messages"]] == ["[handoff]\nSecond message"]
+    assert following["context"]["run_scope"] == {"run_id": "r_2", "session_id": "wf"}
+    await answer(following, "Second answer")
+
+    assert await store.input_outcome(first["delivery_id"]) == {"success": True, "result": {"response": "First answer"}}
+    assert await store.input_outcome(second["delivery_id"]) == {"success": True, "result": {"response": "Second answer"}}
+
+
+@pytest.mark.asyncio
+async def test_a_firing_is_answered_from_its_own_turn_not_the_sessions_last(monkeypatch):
+    """The session runs every turn it can before it ends; a firing whose turn
+    came first still gets its own answer."""
+    from services.temporal import agent_instance_workflow as module
+
+    class Session:
+        async def result(self):
+            return {"success": True, "result": {"response": "Second answer"}}
+
+    looked = []
+    async def firing_outcome(payload):
+        # Unread when the firing starts waiting; read by the session's first turn.
+        looked.append(payload["delivery_id"])
+        if len(looked) == 1:
+            return None
+        return {"success": True, "result": {"response": "First answer"}, "instance_managed": True}
+    wake = AsyncMock(return_value=Session())
+    monkeypatch.setattr(module, "_firing_outcome", firing_outcome)
+    monkeypatch.setattr("services.agent_instances.runtime.wake_instance", wake)
+    monkeypatch.setattr(module.activity, "heartbeat", lambda *args: None)
+
+    answered = await module.dispatch_wait({"instance_id": "lead", "delivery_id": "first"})
+
+    assert answered == {"success": True, "result": {"response": "First answer"}, "instance_managed": True}
+    assert looked == ["first", "first"] and wake.await_count == 1

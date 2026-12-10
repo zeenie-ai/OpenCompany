@@ -166,6 +166,7 @@ class WhatsAppReceiveNode(TriggerNode):
     task_queue = TaskQueue.TRIGGERS_EVENT
     mode = "event"
     event_type = "whatsapp_message_received"
+    event_message = "New WhatsApp message ({message_type}) from +{sender_phone}:\n{text}"
 
     Params = WhatsAppReceiveParams
     Output = WhatsAppReceiveOutput

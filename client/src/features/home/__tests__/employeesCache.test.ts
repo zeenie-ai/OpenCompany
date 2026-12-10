@@ -10,6 +10,7 @@ import {
   applyEmployeeLifecycle,
   applyWorkflowLifecycle,
   employeeDetailKey,
+  employeeTeamTasksKey,
   removeEmployee,
   resetSeenEmployeeEvents,
 } from '../data/employees';
@@ -83,11 +84,13 @@ describe('applyEmployeeLifecycle', () => {
     const once = event('hired', summary('d', 1), 'same-id');
     applyEmployeeLifecycle(client, once);
     applyEmployeeLifecycle(client, { ...once });
-    expect(invalidate).toHaveBeenCalledTimes(1);
+    // Once each: the detail and the team's task board.
+    expect(invalidate).toHaveBeenCalledTimes(2);
     expect(invalidate).toHaveBeenCalledWith({ queryKey: employeeDetailKey('d'), exact: true });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: employeeTeamTasksKey('d'), exact: true });
     vi.advanceTimersByTime(300);
     // Once each: the team list, this month's costs and the task counts.
-    const later = invalidate.mock.calls.slice(1).map(([filters]) => filters?.queryKey);
+    const later = invalidate.mock.calls.slice(2).map(([filters]) => filters?.queryKey);
     expect(later).toHaveLength(3);
     expect(later).toEqual(expect.arrayContaining([EMPLOYEES_QUERY_KEY, ['workflowCosts'], ['employeeUsage']]));
     expect(names()).toEqual(['a@5', 'b@5']);
@@ -102,11 +105,15 @@ describe('applyEmployeeLifecycle', () => {
     expect(keys).toContainEqual(['employeeUsage']);
   });
 
-  it('removes a fired employee and their detail', () => {
+  it('removes a fired employee, their detail and their team’s task board', () => {
     client.setQueryData(employeeDetailKey('a'), { workflow_id: 'a' });
+    client.setQueryData(employeeTeamTasksKey('a'), { generation: 1, steps: [], truncated: false });
+    client.setQueryData(employeeTeamTasksKey('b'), { generation: 1, steps: [], truncated: false });
     applyEmployeeLifecycle(client, event('removed', summary('a', 10)));
     expect(names()).toEqual(['b@5']);
     expect(client.getQueryData(employeeDetailKey('a'))).toBeUndefined();
+    expect(client.getQueryData(employeeTeamTasksKey('a'))).toBeUndefined();
+    expect(client.getQueryData(employeeTeamTasksKey('b'))).toBeDefined();
   });
 
   it('reads the database after delayed summaries and never recreates a removed employee from their payloads', async () => {

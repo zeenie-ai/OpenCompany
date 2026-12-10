@@ -40,7 +40,9 @@ async def test_specialist_inherits_model_and_gets_scoped_tools(builder, database
     agent = result.operations[0]["minted_id"]
     params = await database.get_node_parameters(agent)
     assert params["model"] == "configured-model"
-    assert "Research sources" in params["system_message"]
+    # A specialized agent keeps its own role; the purpose stays in the result.
+    assert "system_message" not in params
+    assert result.purpose == "Research sources and return citations for review"
     assert any(n["type"] == "context" and n["data"]["agentNodeId"] == agent for n in graph["nodes"])
     assert any(e["target"] == agent and e["targetHandle"] == "input-tools" for e in graph["edges"])
     assert not any(n["type"] == "taskManager" for n in graph["nodes"])

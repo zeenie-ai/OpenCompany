@@ -22,6 +22,12 @@ from typing import Any, Iterable, Mapping
 #: An AI Employee hands its work to a teammate of one of these types.
 TEAM_LEAD_TYPES = frozenset({"orchestrator_agent", "ai_employee"})
 
+#: Agent types whose System Message is the role a person writes for them: a
+#: plain AI Agent and an AI Employee. A new hire's member or an agent the Agent
+#: Builder adds takes its responsibility there; any other type keeps the role
+#: it brings, and is given no System Message.
+WRITTEN_ROLE_TYPES = frozenset({"aiAgent", "ai_employee"})
+
 #: A new agent's default System Message: a placeholder, not a role.
 GENERIC_SYSTEM_MESSAGE = "You are a helpful assistant"
 
@@ -38,9 +44,10 @@ WORKER_PROMPT = (
 def own_prompt(node_type: str | None, context: Mapping[str, Any] | None = None, *, hired: bool = False) -> str:
     """The role an agent type brings of its own, or ``""``.
 
-    A member of a hired team keeps the role its hire wrote for it
-    (``services/employees/team_recipe.py`` gives every member one), so it
-    gets no class role on top.
+    A member of a team hired with a team plan keeps the role its hire wrote
+    for it (``services/employees/team_recipe.py`` gave every such member one),
+    so it gets no class role on top. A hire built as the editor builds a team
+    writes none for a specialized member, which keeps its type's own role.
     """
     if hired or not node_type:
         return ""
@@ -105,7 +112,7 @@ def employee_handoff_prompt(team_leads: Iterable[tuple[str, str]]) -> str:
         again = "Call the spawn tool again for each new request."
     return "\n".join((
         opening,
-        "A [handoff] input is a new message from the owner. A [task_review] input is submitted work.",
+        "A [handoff] input is the new message or event that started this run. A [task_review] input is submitted work.",
         "- For every request that needs work (looking something up, live data such as weather or prices, browsing, "
         f"email, files, code, accounts), {call}. Do not judge {judged}: its team holds the tools. "
         f"Never answer such a request from memory, and never say you lack a tool before {reporter} has reported.",

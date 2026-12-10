@@ -59,9 +59,9 @@ class NodeTemplate:
 
 @dataclass(frozen=True)
 class TriggerTemplate(NodeTemplate):
+    #: The agent's words for one event come from the trigger plugin itself
+    #: (``TriggerNode.event_message``).
     audience: str = "public"
-    #: The agent's prompt for one firing, with ${trigger.<field>} placeholders.
-    prompt: str = ""
 
 
 @dataclass(frozen=True)
@@ -141,7 +141,7 @@ def _template(app_id: str, role: str, raw: Any, cls: type = NodeTemplate) -> Any
         audience = raw.get("audience", "public")
         if audience not in AUDIENCES:
             raise AppRegistryError(f"{app_id}.trigger.audience must be one of {AUDIENCES}")
-        fields.update(audience=audience, prompt=str(raw.get("prompt") or ""))
+        fields.update(audience=audience)
     if cls is ToolTemplate:
         effect = raw.get("side_effects")
         if effect not in SIDE_EFFECTS:

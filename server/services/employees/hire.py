@@ -286,7 +286,11 @@ async def _build_and_save(
         description=request.description, nodes=built.nodes, edges=built.edges,
         parameters=built.parameters, node_roles=built.node_roles,
         fields={"llm": {"provider": llm.provider, "model": llm.model} if llm else {},
-                "trigger": built.trigger, "apps": built.app_ids, "team_plan": built.team_plan})
+                # The rule drafted for which app events wake them stays with
+                # the trigger they start from (services/employees/triage.py).
+                "trigger": {**built.trigger, **({"wake_rule": request.wake_rule}
+                            if request.wake_rule and built.trigger.get("kind") == "app_event" else {})},
+                "apps": built.app_ids, "team_plan": built.team_plan or {}})
     from services.status_broadcaster import get_status_broadcaster
     try:
         await get_status_broadcaster().broadcast_workflow_lifecycle("created", workflow_id=workflow_id, name=request.name,

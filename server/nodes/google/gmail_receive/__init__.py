@@ -69,6 +69,7 @@ class GmailReceiveNode(PollingTriggerNode):
     # frontend trigger list, _filters registration) all rename to the
     # canonical class type in the same commit.
     event_type = "gmail_email_received"
+    event_message = "New email from {from}\nSubject: {subject}\n\n{body_text}"
     display_name = "Gmail Receive"
     subtitle = "Inbound Email"
     group = ("google", "trigger")

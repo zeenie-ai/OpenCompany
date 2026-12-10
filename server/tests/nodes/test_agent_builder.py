@@ -555,7 +555,10 @@ class TestAddSubagent:
         context = next(item for item in graph["nodes"] if item["type"] == "context")
         assert (agent["id"], agent["type"]) == ("7:coding_agent:1", "coding_agent")
         assert context["id"] == "7:context:1"
-        assert context["data"] == {"label": "Context", "systemManaged": True, "agentNodeId": "7:coding_agent:1"}
+        # Created as the editor creates one (agent_additions): its own role,
+        # no System Message from the Builder, and the recipe's Context.
+        assert context["data"] == {"label": "Coding context", "systemManaged": True, "agentNodeId": "7:coding_agent:1"}
+        assert "system_message" not in await database.get_node_parameters(agent["id"])
         assert edges_into(graph, "7:coding_agent:1", "input-context")[0]["source"] == "7:context:1"
         [teammate] = edges_into(graph, "7:orchestrator_agent:1", "input-teammates")
         assert (teammate["source"], teammate["sourceHandle"]) == ("7:coding_agent:1", "output-top")
@@ -601,7 +604,8 @@ class TestAddSubagent:
         from services.coding_agent_recipe import default_pi_tool_types
 
         await save_graph(database, _lead_graph())
-        monkeypatch.setattr(ab, "_employee_of", AsyncMock(return_value=SimpleNamespace(row=SimpleNamespace(team_plan={}))))
+        employee = ab._Employee(row=SimpleNamespace(team_plan={}), agents=[], skills=None)
+        monkeypatch.setattr(ab, "_employee_of", AsyncMock(return_value=employee))
         permission = AsyncMock(return_value=ab.AgentBuilderOutput(operation="add_subagent", activation_state="blocked"))
         monkeypatch.setattr(ab, "_permission", permission)
 
@@ -622,6 +626,22 @@ class TestAddSubagent:
         assert result.operations == []
         assert "already wired" in result.summary and "7:coding_agent:1" in result.summary
         assert builder.frames == []
+
+    async def test_a_plain_ai_agent_takes_the_purpose_as_its_system_message(self, builder, database):
+        lead = "7:orchestrator_agent:1"
+        await save_graph(database, _lead_graph(), {lead: {"provider": "openai", "model": "m", "effort": "high", "temperature": 0.2}})
+
+        result = await call("add_subagent", ctx(lead), agent_type="aiAgent", purpose="Check the arithmetic")
+
+        params = await database.get_node_parameters(result.member_id)
+        assert params["system_message"] == "Check the arithmetic"
+        # As the editor creates one: the lead's model and effort, nothing else.
+        assert {key: params.get(key) for key in ("provider", "model", "effort", "temperature")} == {
+            "provider": "openai", "model": "m", "effort": "high", "temperature": None}
+        assert result.purpose == "Check the arithmetic"
+        graph = await saved(database)
+        assert [edge["source"] for edge in edges_into(graph, lead, "input-teammates")] == [result.member_id]
+        assert len(edges_into(graph, result.member_id, "input-context")) == 1
 
 
 # ============================================================================

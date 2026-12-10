@@ -10,7 +10,6 @@ from sqlmodel import select
 from core.container import container
 from models.database import Workflow
 from services.agent_runtime_policy import AgentRuntimeParams, new_agent_parameters
-from services.graph_build import GraphAdditions, NewNode, skill_edge
 from services.workflow_storage.mutate import apply_graph_additions
 
 router = APIRouter(prefix="/api/agents", tags=["agents"])
@@ -60,23 +59,8 @@ async def create_agent(body: CreateAgent, request: Request):
     # Receipts do not confer access if ownership changes after creation.
     async with database.get_session() as session:
         await authorize(session)
-    if body.node_type == "coding_agent":
-        from services.coding_agent_recipe import coding_agent_additions
-        additions = coding_agent_additions(agent_parameters=parameters, position=body.position)
-    else:
-        nodes = [NewNode("agent", body.node_type, cls.display_name, parameters, body.position)]
-        if getattr(cls, "requires_context", False):
-            nodes.append(NewNode("context", "context", "Context", position=(body.position[0], body.position[1] + 180), context_of="agent"))
-        if body.node_type in {"ai_employee", "orchestrator_agent"}:
-            from services.employee_team_connection import employee_skill_parameters, manager_review_additions
-            x, y = body.position
-            manager = manager_review_additions("agent", (x, y))
-            skills = NewNode("lead_skills", "masterSkill", "Lead instructions", employee_skill_parameters("lead"),
-                             position=(x + 220, y + 180))
-            additions = GraphAdditions(nodes=[*nodes, *manager.nodes, skills],
-                                       edges=[*manager.edges, skill_edge(skills.ref, "agent")])
-        else:
-            additions = GraphAdditions(nodes=nodes)
+    from services.employee_team_connection import agent_additions
+    additions = agent_additions(body.node_type, parameters, body.position)
     if body.node_type in {"ai_employee", "orchestrator_agent", "coding_agent"}:
         for node in additions.nodes:
             node_cls = get_node_class(node.type)

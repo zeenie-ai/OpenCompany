@@ -16,11 +16,14 @@ from services.employee_team_connection import (
 )
 from services.employees.team_runtime import admit_team_plan, team_plan_in
 from services.run_graph import collect_downstream_node_ids
+from services.temporal.trigger_listener_workflow import _build_run_graph
 from services.workflow_validator import validate_workflow
 from tests.services.employees.test_team_plan_admission import inbox_assistant
 
 
 def built_team(kind=None):
+    """A new hire of ``kind`` (a schedule one reports through WhatsApp), or,
+    with none, the existing version-2 hire."""
     if kind is None:
         return inbox_assistant()
     trigger = {"kind": kind}
@@ -33,7 +36,7 @@ def built_team(kind=None):
         "job": "Research competitors", "steps": [{"title": "Research information"}], "trigger": trigger,
     })
     return build_employee_graph(BuildInputs(workflow_id="71", request=request,
-        apps=[get_app("whatsapp")] if kind == "app_event" else [], team=True,
+        apps=[get_app("whatsapp")] if kind != "manual" else [], connected_app_ids={"whatsapp"}, team=True,
         llm=LLMChoice(provider="openai", model="configured-model", local=False), memory=False))
 
 
@@ -41,24 +44,53 @@ def graph_of(built):
     return {"nodes": deepcopy(built.nodes), "edges": deepcopy(built.edges)}
 
 
+def runs_in(built, trigger_role, target_role):
+    """Whether the node of ``target_role`` runs in a run that ``trigger_role``
+    starts: the run holds what the deployed listener gives it
+    (``_build_run_graph``), and MachinaWorkflow skips a node none of whose
+    conditional incoming edges holds. Every agent in the run answers."""
+    from services.temporal.workflow import MachinaWorkflow
+
+    target = built.node_roles[target_role]
+    run_nodes, run_edges = _build_run_graph(trigger_node_id=built.node_roles[trigger_role], trigger_output={"message": "Hello"},
+                                            nodes=built.nodes, edges=built.edges)
+    if target not in {node["id"] for node in run_nodes}:
+        return False
+    outputs = {node["id"]: {"success": True, "result": node.get("_trigger_output", {"response": "Done."})} for node in run_nodes}
+    conditional = [edge for edge in run_edges if edge["target"] == target and (edge.get("data") or {}).get("condition")]
+    return not conditional or MachinaWorkflow()._conditions_met(target, conditional, outputs)
+
+
 @pytest.mark.parametrize("kind", ["manual", "schedule", "app_event"])
-async def test_new_hire_has_a_visible_validated_route_without_crossing_trigger_flows(kind):
+async def test_new_hire_has_a_visible_validated_route_without_crossing_trigger_flows(monkeypatch, kind):
     built = built_team(kind)
     roles, graph = built.node_roles, graph_of(built)
     lead, talk = roles["orchestrator"], roles["talk_agent"]
     assert [edge["source"] for edge in built.edges if edge["target"] == talk and
             edge["targetHandle"] == "input-teammates"] == [lead]
-    assert team_plan_in(graph, talk) == built.team_plan
+    # The team is the graph: no plan is recorded, and Start admits the graph as it is.
+    assert built.team_plan is None and team_plan_in(graph, talk) is None
+    monkeypatch.setattr("services.employees.store.get_by_workflow", AsyncMock(return_value=SimpleNamespace(team_plan={})))
+    assert await admit_team_plan(object(), "71", graph["nodes"], graph["edges"]) == graph["nodes"]
     report = await validate_workflow(nodes=built.nodes, edges=built.edges, parameters_by_id=built.parameters)
     assert report["errors"] == []
 
+    # Talk's run answers in Talk; the AI Employee's team comes along as its configuration.
     talk_run = collect_downstream_node_ids(roles["talk_trigger"], built.nodes, built.edges)
-    assert talk in talk_run and roles["talk_reply"] in talk_run
-    assert roles["job_reply"] not in talk_run
-    if kind != "manual":
-        work_run = collect_downstream_node_ids(roles["trigger"], built.nodes, built.edges)
-        assert talk in work_run
-        assert roles["talk_reply"] not in work_run
+    assert {talk, lead, roles["talk_reply"]} <= talk_run
+    assert runs_in(built, "talk_trigger", "talk_reply")
+    # A run the Orchestrator's own Task Completed starts never runs its lead.
+    review_run = collect_downstream_node_ids(roles["orchestrator_task_trigger"], built.nodes, built.edges)
+    assert lead in review_run and not {talk, roles["talk_reply"]} & review_run
+    if kind == "manual":
+        return
+    # The work trigger runs the same AI Employee. Its gate (the reply's, or the
+    # report's) works only in the trigger's runs; Reply in Chat answers Talk and
+    # also posts a schedule's reports, never an app's replies.
+    work_run = collect_downstream_node_ids(roles["trigger"], built.nodes, built.edges)
+    assert {talk, roles["gate"]} <= work_run
+    assert runs_in(built, "trigger", "gate") and not runs_in(built, "talk_trigger", "gate")
+    assert runs_in(built, "trigger", "talk_reply") is (kind == "schedule")
 
 
 @pytest.mark.parametrize("change", ["missing", "duplicate", "wrong_lead", "wrong_source_handle", "wrong_target_type"])

@@ -222,11 +222,15 @@ class AgentInstanceService:
         actor_id = scope.get("agent_instance_id")
         if actor_id:
             actor = await self._instance(session, str(actor_id), scope)
-            if "_report_ids" in scope:
-                scope["_actor_node"] = actor.template_node_id
-                scope["_report_ids"] = {m["node_id"] for m in plan["members"] if m.get("parent_node_id") == actor.template_node_id}
-                if (actor.role == "lead" and operation in {"spawn", "assign_task", "reassign"}):
-                    raise InstanceError("invalid_target", "Review the original Orchestrator assignment on this job.")
+            # An agent manages the agents wired to its own team handle in the
+            # admitted graph, the edges its spawn binding is checked against.
+            from services.plugin.edge_walker import build_teammate_descriptors
+            reports = {item["node_id"] for item in build_teammate_descriptors(
+                actor.template_node_id, scope.get("runtime_context") or {})}
+            if "_report_ids" in scope or (reports and actor.role != "lead"):
+                scope["_actor_node"], scope["_report_ids"] = actor.template_node_id, reports
+            if "_report_ids" in scope and actor.role == "lead" and operation in {"spawn", "assign_task", "reassign"}:
+                raise InstanceError("invalid_target", "Review the original Orchestrator assignment on this job.")
             if actor.state == "closed":
                 raise InstanceError("recipient_closed")
             if lead and actor.role != "lead" and not (operation in MANAGER_OPERATIONS and scope.get("_report_ids")):
@@ -302,14 +306,15 @@ class AgentInstanceService:
         await session.flush()
         return instance
 
-    async def ensure_lead(self, *, scope: dict, template: dict, request_id: str) -> dict:
+    async def ensure_lead(self, *, scope: dict, template: dict, request_id: str, run_scope: dict | None = None) -> dict:
         """Return the scope's lead, creating it with its first input.
 
         A lead with an employee job is made once and reads one handoff. A lead
         with no employee job (a trigger wired straight into the lead) is the
         only lead of its generation, so every firing of that trigger reaches
         this same row: ``request_id`` names the firing, and each firing queues
-        its own input once (``_next_input``).
+        its own input once (``_next_input``). A firing that started a chat run
+        (``run_scope``) hands it to the turn that reads its input.
         """
         scope = self._scope(scope)
         identity = _id("agent_", scope["team_id"], scope["job_id"], scope["generation"], "lead")
@@ -318,10 +323,11 @@ class AgentInstanceService:
             standing = await session.get(EmployeeJob, scope["job_id"]) is None
             # The firing's own input, which input_outcome follows to its answer.
             firing = {"input_delivery_id": _id("delivery_", identity, request_id)} if standing else {}
+            payload = {"run_scope": dict(run_scope)} if standing and run_scope else None
             existing = await session.get(AgentInstance, identity)
             if existing:
                 if standing and template.get("initial_instructions"):
-                    await self._next_input(session, scope, team, existing, template, request_id)
+                    await self._next_input(session, scope, team, existing, template, request_id, payload)
                     await session.commit()
                 return {**existing.model_dump(mode="json"), **firing}
             template = await self._template(session, scope, template, lead=True)
@@ -330,7 +336,7 @@ class AgentInstanceService:
                 # claim_run finds a job's handoff by the name "initial".
                 await self._enqueue(session, instance,
                     identity=_id("delivery_", identity, request_id if standing else "initial"),
-                    sender_id=None, kind="handoff", content=str(template["initial_instructions"]))
+                    sender_id=None, kind="handoff", content=str(template["initial_instructions"]), payload=payload)
             await session.commit()
             return {**instance.model_dump(mode="json"), **firing}
 
@@ -347,7 +353,7 @@ class AgentInstanceService:
             return {"success": False, "error": run.error or run.status}
 
     async def _next_input(self, session, scope: dict, team: AgentTeam, lead: AgentInstance,
-                          template: dict, request_id: str) -> None:
+                          template: dict, request_id: str, payload: dict | None = None) -> None:
         """Queue one more firing for a lead that has no employee job.
 
         ``complete_run`` closes such a lead with ``job_delivered`` once its
@@ -370,7 +376,7 @@ class AgentInstanceService:
         lead.config = {**lead.config, "template": deepcopy(template),
                        "runtime_context": deepcopy(template.get("runtime_context") or lead.config.get("runtime_context") or {})}
         await self._enqueue(session, lead, identity=identity, sender_id=None, kind="handoff",
-                            content=str(template["initial_instructions"]))
+                            content=str(template["initial_instructions"]), payload=payload)
 
     async def get_instance(self, instance_id: str, *, scope: dict | None = None) -> dict:
         async with self.database.get_session() as session:
@@ -1239,7 +1245,12 @@ class AgentInstanceService:
                     pending = (await session.execute(select(AgentDelivery.id).where(
                         AgentDelivery.recipient_id.in_(selected_ids), AgentDelivery.state.in_(["queued", "admitted", "held"]))
                         .limit(1))).first() if selected_ids else None
-                    result["status"] = "pending" if pending or any(item.active_run_id for item in agents if item.id in selected_ids) else "idle"
+                    # An open task is still being worked on, also between the
+                    # turns of a manager waiting for its own team.
+                    working = (await session.execute(select(TeamTask.id).where(
+                        TeamTask.assigned_instance_id.in_(selected_ids), TeamTask.status.in_(["queued", "blocked", "running"]))
+                        .limit(1))).first() if selected_ids else None
+                    result["status"] = "pending" if pending or working or any(item.active_run_id for item in agents if item.id in selected_ids) else "idle"
             elif operation == "get_agent":
                 instance = await self._instance(session, str(arguments.get("agent") or ""), scope)
                 result["agent"] = _public_instance(instance)
@@ -1783,6 +1794,12 @@ class AgentInstanceService:
         for row in rows:
             if parked and not await self._matches_parked_delivery(session, instance, parked, row):
                 continue
+            # A handoff is one firing's input, answered by the turn that reads
+            # it (dispatch_wait follows it there). It starts a turn of its own:
+            # a run reads one, when claimed (allow_tasks), and never another
+            # firing's on the way, so no two firings share an answer.
+            if row.kind == "handoff" and (not allow_tasks or any(item.kind == "handoff" for item in admitted)):
+                continue
             if row.kind == "task_review" and row.payload.get("review_reminder"):
                 reviewed = await session.get(TeamTask, row.payload["task_id"])
                 if reviewed is None or task_ref(reviewed) != row.payload["task_ref"]:
@@ -1927,7 +1944,12 @@ class AgentInstanceService:
                     attempt.runner_run_id = workflow_run_id
             transcript = await session.get(AgentInstanceConversation, instance_id)
             transcript.owning_run_id = run.id
+            # The chat run of the firing whose input this turn reads: the turn
+            # answers it (streams, stops, takes the owner's model pick).
+            run_scope = next((row.payload["run_scope"] for row in deliveries
+                              if row.kind == "handoff" and (row.payload or {}).get("run_scope")), None)
             result = {"run_id": run.id, "instance": instance.model_dump(mode="json"),
+                **({"run_scope": deepcopy(run_scope)} if run_scope else {}),
                 "messages": [_wire(row) for row in deliveries], "deliveries": [row.id for row in deliveries],
                 "task": _task_dict(task) if task else None, "transcript": deepcopy(transcript.messages),
                 "transcript_revision": transcript.revision,
@@ -2323,8 +2345,11 @@ class AgentInstanceService:
                 if task and task.current_attempt == run.attempt and task.assigned_run_id == run_id:
                     attempt = await session.get(TeamTaskAttempt, f"{task.id}:attempt:{run.attempt}")
                     interrupted = bool(task.assigning_run_id and stale and run.error == "interrupted")
+                    # Work this task assigned is reviewed before the task
+                    # submits, whoever assigned the task itself.
+                    gated = bool(task.assigning_run_id or await self._children_of_attempt(session, task))
                     can_submit = True
-                    if task.assigning_run_id and not stale and not error and task.status == "running":
+                    if gated and not stale and not error and task.status == "running":
                         can_submit, gate_error = await self._review_gate(session, instance, task, chain_id=run.chain_id)
                         if gate_error:
                             error_text, run.error, run.status = gate_error, gate_error, "failed"
@@ -2336,11 +2361,10 @@ class AgentInstanceService:
                         task.error, task.completed_at = error_text[:2000] if error_text else None, now()
                         task.revision += 1
                         wake.extend(await self._task_notice(session, task, chain_id=run.chain_id))
-                        if task.assigning_run_id:
-                            if error_text:
-                                await self._cancel_branch(session, task, stops)
-                            if wake:
-                                receipt["task_outcome"] = self._task_outcome(task, instance, wake[0])
+                        if error_text and gated:
+                            await self._cancel_branch(session, task, stops)
+                        if task.assigning_run_id and wake:
+                            receipt["task_outcome"] = self._task_outcome(task, instance, wake[0])
                     if attempt:
                         attempt.status, attempt.result, attempt.error, attempt.completed_at = task.status, deepcopy(task.result), task.error, task.completed_at
             # A failed invocation must not immediately be restarted by its old input.

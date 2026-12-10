@@ -144,6 +144,7 @@ class DiscordReceiveNode(TriggerNode):
     group = ("discord", "trigger")
     description = "Trigger a workflow when a Discord message arrives"
     component_kind = "trigger"
+    event_message = "New Discord message from {author_display_name} in #{channel_name}:\n{content}"
     handles = (
         {"name": "output-main", "kind": "output", "position": "right", "label": "Output", "role": "main"},
     )

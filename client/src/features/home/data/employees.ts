@@ -1,13 +1,15 @@
 /**
- * The team, as TanStack queries: the list (`list_employees`) and one
- * employee's detail (`get_employee`). Both go through the stable
+ * The team, as TanStack queries: the list (`list_employees`), one
+ * employee's detail (`get_employee`) and an editor-team hire's task board
+ * (`get_employee_team_tasks`). All go through the stable
  * `useWebSocketActions()`, so Home never re-renders on a console line.
  *
  * `useEmployeeLifecycle()` keeps the cache current from broadcasts. The Home
  * shell mounts it, and in Dev mode the editor's Workspace dock does, for the
  * open workflow's summary:
- * - `employee_lifecycle` hired / updated refresh the server queries. Event
- *   summaries may already be out of date, so they never replace cached rows.
+ * - `employee_lifecycle` hired / updated refresh the server queries (the
+ *   detail and the task board). Event summaries may already be out of date,
+ *   so they never replace cached rows.
  *   Confirmed removals prune the cache and refresh the remaining team.
  * - `workflow_lifecycle` created / renamed / imported mean a workflow
  *   (every workflow is an employee) appeared or changed name: the list is
@@ -23,10 +25,17 @@ import { useWebSocketActions } from '@/contexts/WebSocketContext';
 import { invalidateUsage } from '@/hooks/useUsageQueries';
 import { makeDebouncedInvalidator } from '@/lib/debouncedInvalidate';
 import { useNodeStatusStore } from '@/stores/nodeStatusStore';
-import { parseEmployeeDetail, parseEmployees, type EmployeeDetail, type EmployeeSummary } from './schemas';
-import { EMPLOYEES_QUERY_KEY, employeeDetailKey, removeEmployee } from './employeeCache';
+import {
+  parseEmployeeDetail,
+  parseEmployees,
+  parseTeamTaskBoard,
+  type EmployeeDetail,
+  type EmployeeSummary,
+  type TeamTaskBoard,
+} from './schemas';
+import { EMPLOYEES_QUERY_KEY, employeeDetailKey, employeeTeamTasksKey, removeEmployee } from './employeeCache';
 
-export { EMPLOYEES_QUERY_KEY, employeeDetailKey, removeEmployee } from './employeeCache';
+export { EMPLOYEES_QUERY_KEY, employeeDetailKey, employeeTeamTasksKey, removeEmployee } from './employeeCache';
 
 const LIST_INVALIDATE_DEBOUNCE_MS = 300;
 export const invalidateEmployees = makeDebouncedInvalidator(EMPLOYEES_QUERY_KEY, LIST_INVALIDATE_DEBOUNCE_MS, true);
@@ -103,6 +112,33 @@ export function useEmployeeDetailQuery(workflowId: string | null, options: { liv
   });
 }
 
+/** A task the team has not finished yet. */
+const OPEN_TASK = new Set(['queued', 'running', 'waiting', 'reviewing', 'stopping']);
+
+/** An editor-team hire's task board, read again every 5 s while a task is
+ *  open; `employee_lifecycle` (refreshEmployee) wakes it when work starts. */
+export function useEmployeeTeamTasksQuery(workflowId: string) {
+  const { sendRequest, isReady } = useWebSocketActions();
+  return useQuery<TeamTaskBoard | null, Error>({
+    queryKey: employeeTeamTasksKey(workflowId),
+    queryFn: async () => {
+      const response = await sendRequest<{ success?: boolean; error?: string }>('get_employee_team_tasks', {
+        workflow_id: workflowId,
+      });
+      if (response?.success === false) {
+        if (response.error === 'not_found') return null;
+        throw new Error(response.error || 'Could not load the team’s tasks');
+      }
+      return parseTeamTaskBoard(response);
+    },
+    enabled: isReady && Boolean(workflowId),
+    staleTime: 0,
+    refetchOnMount: 'always',
+    refetchInterval: !isReady ? false : (query) =>
+      query.state.data?.steps.some((step) => OPEN_TASK.has(step.status)) ? 5000 : false,
+  });
+}
+
 // ----- broadcasts -----
 
 interface LifecycleEnvelope {
@@ -138,6 +174,7 @@ export function resetSeenEmployeeEvents(): void {
 /** Read the current database state after a mutation or lifecycle signal. */
 export function refreshEmployee(queryClient: QueryClient, workflowId: string): void {
   void queryClient.invalidateQueries({ queryKey: employeeDetailKey(workflowId), exact: true });
+  void queryClient.invalidateQueries({ queryKey: employeeTeamTasksKey(workflowId), exact: true });
   invalidateEmployees(queryClient);
 }
 

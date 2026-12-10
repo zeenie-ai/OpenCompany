@@ -91,7 +91,10 @@ from services.graph_build import (
     tool_edge,
 )
 
-BUILDER_VERSION = 10
+BUILDER_VERSION = 11
+#: The first builder whose hires are wired as the editor wires an AI Employee
+#: (team_recipe.build_team): their graph is the team, with no team plan.
+EDITOR_TEAM_BUILDER_VERSION = 11
 #: The first builder whose graphs follow the live Ask first rule (every app
 #: reply behind a gate, sending tools attached and held per call). Older
 #: graphs need Apply for a changed rule to take full effect.
@@ -153,6 +156,14 @@ class LibrarySkill:
     name: str
     description: str
     instructions: str
+
+
+def editor_team(employee: Any) -> bool:
+    """A hire wired as the editor wires an AI Employee: no team plan, and its
+    graph's team handles say who reports to whom. An older hire with no plan
+    is a single agent; one with a plan keeps that plan's path."""
+    return bool(employee is not None and not getattr(employee, "team_plan", None)
+                and int(getattr(employee, "builder_version", None) or 1) >= EDITOR_TEAM_BUILDER_VERSION)
 
 
 def _skills_config(skills: Sequence[LibrarySkill], warnings: List[str]) -> Optional[Dict[str, Any]]:
@@ -463,6 +474,14 @@ class _TriggerPlan:
         return label_key(self.label)
 
 
+def _event_prompt(node_type: str) -> str:
+    """How the app's trigger words one event (``TriggerNode.event_message``),
+    with the ``${trigger.<field>}`` placeholders ``_substitute`` fills."""
+    from services.node_registry import get_node_class
+
+    return re.sub(r"\{(\w+)\}", r"${trigger.\1}", getattr(get_node_class(node_type), "event_message", "") or "")
+
+
 def _plan_trigger(inputs: BuildInputs, labels: Labels, now: datetime, warnings: List[str]) -> _TriggerPlan:
     request = inputs.request
     kind, app = _choose_trigger(inputs)
@@ -470,7 +489,7 @@ def _plan_trigger(inputs: BuildInputs, labels: Labels, now: datetime, warnings: 
         label = labels.take(app.phrase("when", f"New {app.name} message"))
         try:
             params = _substitute(dict(app.trigger.params), {}, label_key(label), inputs.owner_values)
-            prompt = _substitute(app.trigger.prompt, {}, label_key(label), inputs.owner_values) or ref(label_key(label), "text")
+            prompt = _substitute(_event_prompt(app.trigger.type), {}, label_key(label), inputs.owner_values) or ref(label_key(label), "text")
         except _Unresolved:
             warnings.append(f"{app.name} can't start their work until you {_connect(app)}. Until then they work when you message them.")
         else:
@@ -564,16 +583,33 @@ def _plan_notify(
     template = app.notify_owner
     assert template is not None
     subject = f"Update from {inputs.request.name}"
+    # A team hire's Talk also runs its AI Employee: its reports go through the
+    # gate, which only their own trigger runs and which drops an empty answer.
+    fields = _REPLY_FIELDS.get(template.type) if inputs.team else None
+    if inputs.team and fields is None:
+        warnings.append(f"Reports through {app.name} cannot wait for your approval yet, so they are off")
+        return None
+    gate_label = labels.take(GATE_LABEL) if fields else None
+    texts = ({"reply_text": ref(label_key(gate_label), "text"), "reply_subject": ref(label_key(gate_label), "subject")}
+             if gate_label else {"reply_text": ref(agent_key, "response"), "reply_subject": subject})
     try:
-        params = _substitute(
-            dict(template.params), {"reply_text": ref(agent_key, "response"), "reply_subject": subject}, trigger.key, inputs.owner_values
-        )
+        params = _substitute(dict(template.params), texts, trigger.key, inputs.owner_values)
     except _Unresolved:
         # A schedule worker's reports also go to Talk ("Post to Talk").
         meanwhile = " Until then you'll find them in Talk." if trigger.kind == "schedule" else ""
         warnings.append(f"Reports can't go out through {app.name} until you {_connect(app)}.{meanwhile}")
         return None
-    return _DeliveryPlan(role="notify", app=app, node_type=template.type, label=labels.take(f"Report on {app.name}"), params=params)
+    gate_params = None
+    if gate_label:
+        recipient_field, _, body_field, max_length = fields
+        gate_params = {"channel": app.name, "recipient": params.get(recipient_field, ""), "recipient_label": "you",
+                       "draft": ref(agent_key, "response"), "context_excerpt": subject, "max_length": max_length}
+        if template.type in _HAS_SUBJECT:
+            gate_params["subject"] = subject
+        params[recipient_field] = ref(label_key(gate_label), "recipient")
+        params[body_field] = ref(label_key(gate_label), "text")
+    return _DeliveryPlan(role="notify", app=app, node_type=template.type, label=labels.take(f"Report on {app.name}"),
+                         params=params, gate_label=gate_label, gate_params=gate_params)
 
 
 def _plan_reply(
@@ -590,8 +626,10 @@ def _plan_reply(
     subject = f"Re: {subject}" if app.id in _MAIL_APPS else f"Reply from {inputs.request.name}"
     # Every reply that can wait for the owner goes through the gate, which
     # reads the live Ask first rule; one that cannot is sent as written only
-    # while the owner does not ask first.
-    if fields is None and not inputs.request.rules.ask_first:
+    # while the owner does not ask first. A team hire's Talk also runs its AI
+    # Employee, and only the gate keys a send off the app trigger, so a team
+    # hire never sends without it.
+    if fields is None and not inputs.request.rules.ask_first and not inputs.team:
         try:
             params = _substitute(
                 dict(template.params), {"reply_text": ref(agent_key, "response"), "reply_subject": subject}, trigger.key, inputs.owner_values
@@ -752,7 +790,10 @@ def _build_single_employee_graph(inputs: BuildInputs) -> BuiltEmployee:
     sends = any(tool.type != CHAT_UI_TYPE for tool in talk_tools)
 
     def instructions(delivery_mode: Delivery, *, delivery_app: Optional[str] = None, has_builder: bool = False) -> str:
-        team_contact = inputs.team and delivery_mode == "talk"
+        # A team hire's worker becomes its AI Employee, the owner's contact:
+        # its Checklist and Canvas go to the Orchestrator and its sending to
+        # specialists (team_recipe.build_team).
+        team_contact = inputs.team
         return build_system_message(
             PromptInputs(
                 request=request,
@@ -767,13 +808,17 @@ def _build_single_employee_graph(inputs: BuildInputs) -> BuiltEmployee:
                 browser_read_only=bool(browser_tools) and all(plan.read_only for plan in browser_tools),
                 has_builder=has_builder,
                 has_send_tools=delivery_mode == "talk" and sends and not team_contact,
+                gated=delivery_mode == "report" and delivery is not None and delivery.gate_label is not None,
             )
         )
 
     # A Chat hire's agent answers the owner in Talk itself.
     talks_itself = trigger.kind == "manual"
     delivery_mode: Delivery = "talk" if talks_itself else ("reply" if delivery is not None and delivery.role == "reply" else "report")
-    system_message = instructions(delivery_mode, delivery_app=delivery.app.name if delivery is not None else None, has_builder=talks_itself)
+    # A team hire's worker becomes its AI Employee, which also takes Talk and
+    # its Agent Builder (team_recipe._answer_talk_on_worker).
+    system_message = instructions(delivery_mode, delivery_app=delivery.app.name if delivery is not None else None,
+                                  has_builder=talks_itself or inputs.team)
     if trigger.kind == "schedule" and request.trigger is not None and request.trigger.every == "weekday":
         system_message += f"\n- You work on weekdays only. On a Saturday or Sunday, answer exactly {NO_REPLY}."
     model = inputs.agent_model()

@@ -21,7 +21,7 @@ Plugins choose by setting :attr:`mode`:
 
 from __future__ import annotations
 
-from typing import Any, Awaitable, Callable, ClassVar, Dict, Literal, Optional
+from typing import Any, Awaitable, Callable, ClassVar, Dict, Iterable, Literal, Mapping, Optional
 
 from pydantic import BaseModel
 
@@ -45,6 +45,11 @@ class TriggerNode(BaseNode, abstract=True):
     event_type: ClassVar[str] = ""
     # Polling mode: default interval seconds; overridden by params.
     default_poll_interval: ClassVar[int] = 60
+    # How one event reads as a message to an agent that has no prompt of its
+    # own (see ``event_message`` below): "{field}" names a field of this
+    # trigger's output, and a field the event lacks reads as nothing. Empty:
+    # the agent reads the output's message, text or content, else all of it.
+    event_message: ClassVar[str] = ""
 
     # ---- subclass hooks ---------------------------------------------------
 
@@ -135,3 +140,30 @@ class TriggerNode(BaseNode, abstract=True):
         if result is None:
             return self._wrap_success(start_time=start_time, result={"no_event": True})
         return self._wrap_success(start_time=start_time, result=result)
+
+
+class _EventFields(dict):
+    def __missing__(self, key: str) -> str:
+        return ""
+
+
+def event_message(node_id: str, nodes: Iterable[Mapping[str, Any]], edges: Iterable[Mapping[str, Any]],
+                  outputs: Mapping[str, Any]) -> str:
+    """The event that reached ``node_id`` through its main input, in the words
+    of the trigger that sent it (``TriggerNode.event_message``), or "" when the
+    input is not from a trigger that declares them. A run holds only the
+    trigger that started it, so one trigger at most has an output here."""
+    from services.node_registry import get_node_class
+
+    types = {node.get("id"): node.get("type") for node in nodes}
+    for edge in edges:
+        if edge.get("target") != node_id or (edge.get("targetHandle") or edge.get("target_handle")) not in (None, "", "input-main"):
+            continue
+        output = outputs.get(edge.get("source"))
+        node_class = get_node_class(str(types.get(edge.get("source")) or ""))
+        template = getattr(node_class, "event_message", "") if node_class is not None else ""
+        if not template or not isinstance(output, Mapping):
+            continue
+        fields = output.get("result") if isinstance(output.get("result"), Mapping) else output
+        return template.format_map(_EventFields({key: "" if value is None else value for key, value in fields.items()})).strip()
+    return ""

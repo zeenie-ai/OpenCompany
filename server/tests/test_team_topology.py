@@ -61,14 +61,32 @@ async def test_specialized_delegate_name_is_stable_and_capabilities_are_collecte
 
 
 @pytest.mark.asyncio
-async def test_duplicate_specialized_type_is_blocking(monkeypatch):
+async def test_a_lead_may_have_two_teammates_of_one_type(monkeypatch):
+    from services.plugin.edge_walker import build_teammate_descriptors
     from services.workflow_validator import validate_workflow
 
-    nodes = [node("lead", "orchestrator_agent"), node("a", "coding_agent"), node("b", "coding_agent")]
+    nodes = [node("lead", "orchestrator_agent"), node("a", "coding_agent", "Frontend"), node("b", "coding_agent", "Backend")]
     patch_types(monkeypatch, nodes)
-    report = await validate_workflow(nodes, [edge("a", "lead"), edge("b", "lead")])
-    issue = next(item for item in report["errors"] if item["code"] == "DUPLICATE_TEAMMATE_TYPE")
-    assert issue["nodes"] == ["a", "b"]
+    edges = [edge("a", "lead"), edge("b", "lead")]
+    report = await validate_workflow(nodes, edges)
+    assert not [item for item in report["errors"] if item["code"].startswith("DUPLICATE_")]
+    names = {item["delegate_tool_name"] for item in build_teammate_descriptors("lead", {"nodes": nodes, "edges": edges})}
+    assert names == {"delegate_to_frontend", "delegate_to_backend"}
+
+
+@pytest.mark.asyncio
+async def test_a_team_may_be_three_layers_deep(monkeypatch):
+    from services.plugin.edge_walker import team_descendants
+    from services.workflow_validator import validate_workflow
+
+    nodes = [node("employee", "ai_employee"), node("orchestrator", "orchestrator_agent"),
+             node("manager", "ai_employee", "Editor"), node("worker", "aiAgent", "Researcher")]
+    patch_types(monkeypatch, nodes)
+    edges = [edge("orchestrator", "employee"), edge("manager", "orchestrator"), edge("worker", "manager")]
+    report = await validate_workflow(nodes, edges)
+    assert not [item for item in report["errors"] if item["code"] == "TEAM_DEPTH_EXCEEDED"]
+    assert [item["node_id"] for item in team_descendants("employee", {"nodes": nodes, "edges": edges})] == [
+        "orchestrator", "manager", "worker"]
 
 
 @pytest.mark.asyncio

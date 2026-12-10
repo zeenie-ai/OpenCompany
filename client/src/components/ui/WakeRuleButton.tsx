@@ -7,8 +7,9 @@
  *
  * Shown only for an employee an app event starts: the employee summary's
  * `wake_rule` is a string for one, null for any other, which hides it.
- * Saving changes the saved team, so a running employee takes the rule on
- * Apply, like any other change.
+ * For an employee with a team plan, saving changes the saved team, so a
+ * running employee takes the rule on Apply, like any other change; one built
+ * as the editor builds a team (`editor_team`) reads it at each event.
  *
  * Modal, like the Usage button beside it: the editor's canvas stops the
  * mousedown a press outside would close a plain popover with.
@@ -61,8 +62,10 @@ export function WakeRuleButton({ workflowId, size, className = 'h-8 gap-1.75 rou
           aria-label="Wake them when"
         />
         <p className="m-0 text-xs text-fg-muted">
-          An event that does not match is skipped before any work starts. Leave it empty to work on every event. While
-          they run, a new rule starts when you apply your changes.
+          An event that does not match is skipped before any work starts. Leave it empty to work on every event.{' '}
+          {employee.editor_team
+            ? 'A new rule applies from the next event.'
+            : 'While they run, a new rule starts when you apply your changes.'}
         </p>
         {save.isError && <p className="m-0 text-xs text-fg-default">That rule could not be saved. Try again.</p>}
         <div className="flex justify-end gap-2">

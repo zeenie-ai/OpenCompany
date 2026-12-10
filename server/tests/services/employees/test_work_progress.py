@@ -6,10 +6,11 @@ import json
 
 import pytest
 
+from models.agent_instances import AgentInstance, AgentRun
 from models.chat import ChatRun
-from models.database import AgentTeam, TeamTask
-from models.employees import EmployeeJob
-from services.employees.work_progress import MAX_STEPS, work_progress
+from models.database import AgentTeam, TeamMember, TeamTask
+from models.employees import Employee, EmployeeJob
+from services.employees.work_progress import MAX_STEPS, team_tasks, work_progress
 from services.chat.hub import ChatRunHub, reset_chat_hub_for_tests
 
 NOW = datetime.now(timezone.utc)
@@ -293,3 +294,144 @@ async def test_known_slow_phases_explain_work_without_runtime_internals(real_dat
     assert result["state"] == status
     assert result["steps"][0]["label"] == label
     assert "PRIVATE" not in json.dumps(result)
+
+
+# ----- an editor-team hire's task board (team_tasks) -----
+
+TEAM_GRAPH = {"nodes": [
+    {"id": "lead", "type": "ai_employee", "data": {"label": "Maya"}},
+    {"id": "orch", "type": "orchestrator_agent", "data": {"label": "Orchestrator"}},
+    {"id": "research", "type": "aiAgent", "data": {"label": "Research assistant"}},
+], "edges": []}
+
+
+def live(generation=2, status="running", snapshot=TEAM_GRAPH):
+    return SimpleNamespace(generation=generation, status=status, graph_snapshot=snapshot)
+
+
+def member(instance_id, node_id, generation=2, workflow_id="employee"):
+    return AgentInstance(id=instance_id, workflow_id=workflow_id, generation=generation, team_id="team", job_id="exec",
+                         template_node_id=node_id)
+
+
+def board_task(task_id, instance_id, node_id, *, run=None, **kwargs):
+    return TeamTask(id=task_id, team_id="team", title=kwargs.pop("title", f"Task {task_id}"), created_by="lead",
+                    assigned_to=node_id, assigned_instance_id=instance_id, assigning_run_id=run,
+                    workflow_id=kwargs.pop("workflow_id", "employee"), protocol_version=kwargs.pop("protocol_version", 1),
+                    status=kwargs.pop("status", "running"), **kwargs)
+
+
+async def test_team_tasks_nest_under_their_assignment_and_keep_to_the_live_generation(real_database):
+    await add(real_database,
+        member("orch-2", "orch"), member("research-2", "research"), member("orch-1", "orch", generation=1),
+        member("elsewhere", "orch", workflow_id="other"),
+        AgentRun(id="orch-run", instance_id="orch-2", request_id="assign", fence=1, task_id="outer", attempt=0),
+        board_task("outer", "orch-2", "orch", title="Plan the weather app", mission="PRIVATE MISSION",
+                   result={"answer": "PRIVATE RESULT"}, usage={"note": "PRIVATE USAGE"}, context={"note": "PRIVATE CONTEXT"},
+                   created_at=NOW - timedelta(minutes=3)),
+        board_task("child", "research-2", "research", run="orch-run", status="accepted",
+                   context={"auto_accepted": {"attempt": 0}}, created_at=NOW - timedelta(minutes=2)),
+        board_task("old", "orch-1", "orch"),
+        board_task("foreign", "elsewhere", "orch", workflow_id="other"),
+        board_task("legacy", "orch-2", "orch", protocol_version=0),
+    )
+    board = await team_tasks(real_database, workflow(), live())
+    assert (board["generation"], board["truncated"]) == (2, False)
+    assert [(step["id"], step["parent_id"]) for step in board["steps"]] == [("task:outer", None), ("task:child", "task:outer")]
+    outer, child = board["steps"]
+    assert (outer["label"], outer["member"], outer["node_id"], outer["status"]) == ("Plan the weather app", "Orchestrator", "orch", "running")
+    assert (child["member"], child["status"], child["outcome"]) == ("Research assistant", "done", "auto_accepted")
+    assert "PRIVATE" not in json.dumps(board)
+
+
+async def test_team_tasks_are_bounded_open_first_then_newest(real_database):
+    await add(real_database, member("orch-2", "orch"),
+              *(board_task(f"done-{i}", "orch-2", "orch", status="accepted", created_at=NOW - timedelta(minutes=30 - i)) for i in range(25)),
+              board_task("open", "orch-2", "orch", status="submitted", created_at=NOW - timedelta(hours=1)))
+    board = await team_tasks(real_database, workflow(), live())
+    assert len(board["steps"]) == MAX_STEPS
+    assert board["truncated"]
+    assert (board["steps"][0]["id"], board["steps"][0]["status"]) == ("task:open", "reviewing")
+    assert [step["id"] for step in board["steps"][1:4]] == ["task:done-24", "task:done-23", "task:done-22"]
+
+
+async def test_a_paused_generations_tasks_wait_and_no_generation_shows_none(real_database):
+    await add(real_database, member("orch-2", "orch"), board_task("outer", "orch-2", "orch"))
+    assert (await team_tasks(real_database, workflow(), live(status="paused")))["steps"][0]["status"] == "waiting"
+    nothing = {"generation": None, "steps": [], "truncated": False}
+    assert await team_tasks(real_database, workflow(), None) == nothing
+    assert await team_tasks(real_database, workflow(), live(status="reset")) == nothing
+
+
+async def test_who_has_a_task_falls_back_to_the_teams_members(real_database):
+    await add(real_database, member("orch-2", "orch"), member("gone-2", "gone"),
+              TeamMember(team_id="team", agent_node_id="orch", agent_type="orchestrator_agent", agent_label="Planner"),
+              board_task("a", "orch-2", "orch"), board_task("b", "gone-2", "gone"))
+    # Without a snapshot the saved graph names its agents; neither is in it.
+    board = await team_tasks(real_database, workflow(), live(snapshot={}))
+    assert {step["id"]: step["member"] for step in board["steps"]} == {"task:a": "Planner", "task:b": "Team member"}
+
+
+async def test_the_board_follows_the_orchestrator_assigning_from_its_own_task(real_database):
+    """AI Employee -> Orchestrator -> Web Agent through the instance service,
+    wired as in the editor: the Web Agent's task sits under the Orchestrator's."""
+    from services.agent_instances import AgentInstanceService
+
+    graph = {"nodes": [*TEAM_GRAPH["nodes"][:2], {"id": "web", "type": "web_agent", "data": {"label": "Web Agent"}}],
+             "edges": [{"source": "orch", "sourceHandle": "output-top", "target": "lead", "targetHandle": "input-teammates"},
+                       {"source": "web", "sourceHandle": "output-top", "target": "orch", "targetHandle": "input-teammates"}]}
+    await add(real_database, AgentTeam(id="team", workflow_id="employee", team_lead_node_id="lead", execution_id="exec"),
+              TeamMember(team_id="team", agent_node_id="lead", agent_type="ai_employee", role="team_lead"),
+              TeamMember(team_id="team", agent_node_id="orch", agent_type="orchestrator_agent", role="teammate"),
+              TeamMember(team_id="team", agent_node_id="web", agent_type="web_agent", role="teammate"))
+    service = AgentInstanceService(real_database)
+    scope = dict(workflow_id="employee", generation=1, team_id="team", job_id="exec", execution_id="exec",
+                 lead_node_id="lead", runtime_context=graph)
+    lead = {**scope, "agent_instance_id": (await service.ensure_lead(scope=scope, template={"node_id": "lead"}, request_id="firing"))["id"]}
+    handed = await service.execute("spawn", scope=lead, arguments={"instructions": "Build a weather app"},
+                                   request_id="hand", template={"node_id": "orch", "node_type": "orchestrator_agent"})
+    assign = await service.claim_run(handed["agent"]["id"], request_id="assign")
+    await service.execute("spawn", scope={**lead, "agent_instance_id": assign["instance"]["id"], "agent_run_id": assign["run_id"]},
+                          arguments={"instructions": "Find a forecast API"}, request_id="delegate",
+                          template={"node_id": "web", "node_type": "web_agent"})
+    board = await team_tasks(real_database, workflow(), live(generation=1, snapshot=graph))
+    assert {step["label"]: (step["member"], step["parent_id"]) for step in board["steps"]} == {
+        "Build a weather app": ("Orchestrator", None),
+        "Find a forecast API": ("Web Agent", f"task:{handed['task']['id']}"),
+    }
+
+
+@pytest.mark.parametrize(("builder_version", "listed"), [(11, []), (10, ["task:task"])])
+async def test_an_editor_team_hire_lists_its_tasks_apart_from_its_work(real_database, builder_version, listed):
+    """Its tasks are on its own board (team_tasks); an older hire with no
+    plan keeps them in its work snapshot."""
+    await add(real_database, AgentTeam(id="team", workflow_id="employee", team_lead_node_id="lead"), task(),
+              Employee(id="row", workflow_id="employee", owner_id="owner", builder_version=builder_version))
+    result = await work_progress(real_database, workflow())
+    assert [step["id"] for step in (result or {}).get("steps", [])] == listed
+
+
+async def test_the_board_answers_its_owner_only(real_database, monkeypatch):
+    import core.container as container_module
+    import services.employees  # noqa: F401 - registers the handlers
+    from models.database import WorkflowControlExecution
+    from services.employees.work_progress import handle_get_employee_team_tasks
+    from services.ws_handler_registry import get_ws_handlers
+
+    assert get_ws_handlers()["get_employee_team_tasks"] is handle_get_employee_team_tasks
+    monkeypatch.setattr(container_module, "container", SimpleNamespace(database=lambda: real_database))
+    assert await real_database.save_workflow(workflow_id="employee", name="Maya", slug="maya", data={"owner_id": "owner", **TEAM_GRAPH})
+    await add(real_database, member("orch-2", "orch"), board_task("outer", "orch-2", "orch"),
+              WorkflowControlExecution(id="g2", workflow_id="employee", generation=2, execution_id="g2", root_execution_id="g2",
+                                       graph_hash="h", idempotency_key="g2", status="running", graph_snapshot=TEAM_GRAPH))
+
+    def socket(user, path="/ws/status"):
+        return SimpleNamespace(scope={"path": path}, state=SimpleNamespace(user_id=user))
+
+    got = await handle_get_employee_team_tasks({"workflow_id": "employee"}, socket("owner"))
+    assert (got["success"], got["generation"], got["truncated"]) == (True, 2, False)
+    assert [(step["id"], step["member"]) for step in got["steps"]] == [("task:outer", "Orchestrator")]
+    refused = {"success": False, "error": "not_found", "workflow_id": "employee"}
+    assert await handle_get_employee_team_tasks({"workflow_id": "employee"}, socket("someone")) == refused
+    assert await handle_get_employee_team_tasks({"workflow_id": "employee"}, socket("owner", "/ws/internal")) == refused
+    assert await handle_get_employee_team_tasks({}, socket("owner")) == {"success": False, "error": "invalid_request"}

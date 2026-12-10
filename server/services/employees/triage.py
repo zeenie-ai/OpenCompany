@@ -14,7 +14,10 @@ employee an app event starts, and the owner edits it in the employee's
 settings. ``admit_team_plan`` copies the plan into each generation at Start
 and Apply, so a generation keeps the rule it was admitted with, and an edit
 waits for Apply like any other change to the team. A plan without one (an
-older employee, a cleared rule) admits every event, as before.
+older employee, a cleared rule) admits every event, as before. A hire built
+as the editor builds a team has no plan: its rule is kept with its trigger on
+its row (``wake_source``) and read when an event arrives, and only the events
+of that trigger are judged, never the owner's Talk messages to the same lead.
 
 Every doubt admits the event:
 - no rule;
@@ -51,10 +54,35 @@ def wake_rule(plan: Optional[Mapping[str, Any]]) -> str:
     return " ".join(str((plan or {}).get("wake_rule") or "").split())[:RULE_MAX]
 
 
+def wake_source(employee: Any) -> Optional[Mapping[str, Any]]:
+    """What triage reads for an employee: its team plan, or, for a hire built
+    as the editor builds a team (no plan) that an app event starts, the same
+    fields from its row: the trigger that starts its work, its lead (the AI
+    Employee) and the rule kept with the trigger."""
+    plan = getattr(employee, "team_plan", None)
+    if plan:
+        return plan
+    from services.employees.builder import editor_team
+
+    trigger = getattr(employee, "trigger", None) or {}
+    if not editor_team(employee) or trigger.get("kind") != "app_event":
+        return None
+    roles = getattr(employee, "node_roles", None) or {}
+    return {"intake_trigger_node_id": roles.get("trigger"), "lead_node_id": roles.get("agent"),
+            "wake_rule": trigger.get("wake_rule") or ""}
+
+
+def _takes_rule(plan: Optional[Mapping[str, Any]]) -> bool:
+    """A version 3 plan, or a hire's row source (which has no version), that
+    names the trigger starting the work. An older plan never takes a rule."""
+    return bool(plan and plan.get("version", 3) == 3 and plan.get("intake_trigger_node_id"))
+
+
 def takes_wake_rule(plan: Optional[Mapping[str, Any]], nodes: Sequence[Mapping[str, Any]]) -> bool:
-    """A team employee whose jobs an app event starts: a v3 plan naming the
-    trigger that admits its jobs, when that trigger is not a schedule."""
-    if not plan or plan.get("version") != 3 or not plan.get("intake_trigger_node_id"):
+    """An employee whose work an app event starts: a source naming the trigger
+    that starts it (a version 3 plan, or ``wake_source`` for a hire with no
+    plan), when that trigger is not a schedule."""
+    if not _takes_rule(plan):
         return False
     trigger = next((node for node in nodes if node.get("id") == plan["intake_trigger_node_id"]), None)
     return trigger is not None and trigger.get("type") not in _SCHEDULE_TRIGGERS
@@ -84,9 +112,17 @@ async def dropped_event(
     """
     if not context.get("_agent_instance_bootstrap") or review:
         return None
-    if not plan or plan.get("version") != 3 or context.get("node_id") != plan.get("lead_node_id"):
+    if not plan and context.get("node_type") == "ai_employee":
+        from services.employees.store import get_by_workflow
+
+        plan = wake_source(await get_by_workflow(database, str(context.get("workflow_id"))))
+    if not _takes_rule(plan) or context.get("node_id") != plan.get("lead_node_id"):
         return None
     if context.get("employee_job_id") or context.get("parent_node_id"):
+        return None
+    # Only the events of the trigger that starts the work are judged: a run
+    # holds the trigger that started it, and Talk may feed the same lead.
+    if plan["intake_trigger_node_id"] not in (context.get("inputs") or context.get("outputs") or {}):
         return None
     rule = wake_rule(plan)
     text = str(mission or "").strip()
@@ -130,4 +166,5 @@ async def dropped_event(
     return {"probability": probability}
 
 
-__all__ = ["DROP_BELOW", "JUDGE_TIMEOUT_SECONDS", "RULE_MAX", "dropped_event", "takes_wake_rule", "wake_question", "wake_rule"]
+__all__ = ["DROP_BELOW", "JUDGE_TIMEOUT_SECONDS", "RULE_MAX", "dropped_event", "takes_wake_rule", "wake_question", "wake_rule",
+           "wake_source"]

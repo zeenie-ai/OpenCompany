@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useState } from 'react';
@@ -221,5 +221,90 @@ describe('employee live work', () => {
     expect(screen.getByRole('button', { name: 'Refresh progress' })).toHaveClass('border-border-default', 'text-fg-default');
     openPill();
     expect(screen.queryByText(/This is taking longer/)).not.toBeInTheDocument();
+  });
+});
+
+describe('an editor-team hire’s task board', () => {
+  const step = (id: string, label: string, member: string, status: string, extra: Record<string, unknown> = {}) => ({
+    id, label, member, status, node_id: null, started_at: null, updated_at: null, parent_id: null, ...extra,
+  });
+  const board = {
+    success: true, generation: 2, truncated: false,
+    steps: [
+      step('task:outer', 'Build a weather app', 'Orchestrator', 'running'),
+      step('task:child', 'Find a forecast API', 'Research assistant', 'done', { parent_id: 'task:outer', outcome: 'auto_accepted' }),
+      step('task:next', 'Write the summary', 'Orchestrator', 'queued'),
+    ],
+  };
+  const boardReads = () => actions.sendRequest.mock.calls.filter(([type]) => type === 'get_employee_team_tasks').length;
+  const region = () => screen.findByRole('region', { name: 'Team tasks' });
+  /** What the server answers `get_employee_team_tasks` with now. */
+  let answer: unknown;
+
+  /** The team list leaves `editor_team` out; the detail says it. */
+  function showTeam(first: unknown = board) {
+    answer = first;
+    const employee = parseEmployee({ workflow_id: 'w1', name: 'Maya', status: 'working', has_team: true })!;
+    const detail = parseEmployeeDetail({ ...employee, editor_team: true, work_progress: progress })!;
+    cache.setQueryData(employeeDetailKey('w1'), detail);
+    actions.sendRequest.mockImplementation(async (type: string) => {
+      if (type !== 'get_employee_team_tasks') return { success: true, employee: detail };
+      if (answer instanceof Error) throw answer;
+      return answer;
+    });
+    return render(<QueryClientProvider client={cache}><EmployeeWork employee={employee} /></QueryClientProvider>);
+  }
+
+  it('lists the tasks under the task each came from, while a reply is under way', async () => {
+    useChatRunStore.getState().upsertRun({ ...emptyRun('r1', 'w1'), state: 'running', startedAt: now });
+    showTeam();
+    const tasks = await region();
+    expect(actions.sendRequest).toHaveBeenCalledWith('get_employee_team_tasks', { workflow_id: 'w1' });
+    // The reply's own work is the chat's; the team's board stays.
+    expect(screen.queryByRole('region', { name: 'Employee work progress' })).not.toBeInTheDocument();
+    expect(tasks).toHaveTextContent('Team tasks');
+    expect(tasks).toHaveTextContent('1/3');
+    fireEvent.click(within(tasks).getByRole('button'));
+    expect(tasks).toHaveTextContent('1 of 3 tasks finished');
+    const outer = within(tasks).getByText('Build a weather app').closest('li')!;
+    expect(within(outer).getByText('Find a forecast API')).toBeInTheDocument();
+    expect(within(outer).getByText('Research assistant · Accepted automatically')).toBeInTheDocument();
+    expect(within(outer).queryByText('Write the summary')).not.toBeInTheDocument();
+    expect(within(tasks).getAllByText('Orchestrator · In progress')).toHaveLength(1);
+    expect(within(tasks).getByText('Orchestrator · Queued')).toBeInTheDocument();
+  });
+
+  it('reads an open board again every 5 s and stops once every task is done', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    showTeam();
+    await region();
+    expect(boardReads()).toBe(1);
+    answer = { ...board, steps: board.steps.map((task) => ({ ...task, status: 'done' })) };
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(boardReads()).toBe(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    expect(boardReads()).toBe(2);
+  });
+
+  it('shows no board, and asks for none, for an employee whose work is jobs', async () => {
+    show();
+    await waitFor(() => expect(actions.sendRequest).toHaveBeenCalledWith('get_employee', { workflow_id: 'w1' }));
+    expect(screen.queryByRole('region', { name: 'Team tasks' })).not.toBeInTheDocument();
+    expect(boardReads()).toBe(0);
+  });
+
+  it('shows nothing before the team has a task', async () => {
+    showTeam({ success: true, generation: 2, truncated: false, steps: [] });
+    await waitFor(() => expect(boardReads()).toBe(1));
+    expect(screen.queryByRole('region', { name: 'Team tasks' })).not.toBeInTheDocument();
+  });
+
+  it('offers a neutral Refresh, without the server’s words, when the board cannot be read', async () => {
+    showTeam(new Error('internal execution error'));
+    expect(await screen.findByText('The team’s tasks are unavailable.')).toBeInTheDocument();
+    const refresh = screen.getByRole('button', { name: 'Refresh tasks' });
+    expect(refresh).toHaveClass('border-border-default', 'text-fg-default');
+    expect(refresh.className).not.toMatch(/action-/);
+    expect(screen.queryByText('internal execution error')).not.toBeInTheDocument();
   });
 });

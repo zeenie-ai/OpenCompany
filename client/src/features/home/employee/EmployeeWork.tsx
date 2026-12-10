@@ -9,17 +9,10 @@ import { useEmployeeDetailQuery } from '../data/employees';
 import { cn } from '@/lib/utils';
 import type { EmployeeSummary, WorkProgress } from '../data/schemas';
 import { JobProgress } from './JobProgress';
+import { TeamTasks } from './TeamTasks';
+import { REFRESH_BUTTON, STEP_LABELS } from './workSteps';
 
 const ACTIVE = new Set(['queued', 'running', 'working', 'waiting', 'reviewing', 'stopping', 'delivering']);
-const LABELS: Record<string, string> = {
-  queued: 'Queued', waiting: 'Waiting', running: 'In progress', reviewing: 'Checking the result',
-  done: 'Finished', failed: 'Needs attention', cancelled: 'Stopped', stopping: 'Stopping',
-  reviewed_blocker: 'Blocked at review', parent_closed: 'Closed with parent task',
-  auto_accepted: 'Accepted automatically',
-};
-/** Refresh progress is a neutral outline: colour marks a state or a role,
- *  not a refresh. */
-const REFRESH_BUTTON = 'border-border-default text-fg-default';
 
 function age(timestamp: string | null, now: number): number | null {
   if (!timestamp) return null;
@@ -103,7 +96,7 @@ function WorkPanel({ progress, connected, failed, refresh, liveMessage }: {
                     <li key={step.id} className={cn('flex min-h-6 items-center gap-2', WORKING.includes(step.status) && 'text-fg-default')}>
                       <StateMark state={step.status} />
                       <span className="min-w-0 truncate">{step.label}</span>
-                      <span className="shrink-0">{step.member ? `${step.member} · ` : ''}{LABELS[step.outcome ?? step.status] ?? 'Waiting'}</span>
+                      <span className="shrink-0">{step.member ? `${step.member} · ` : ''}{STEP_LABELS[step.outcome ?? step.status] ?? 'Waiting'}</span>
                     </li>
                   ))}
                 </ol>
@@ -124,7 +117,9 @@ function WorkPanel({ progress, connected, failed, refresh, liveMessage }: {
 
 /** Detailed work stays separate from list-owned controls and composer state:
  *  the employee's own work (team tasks, scheduled work, what waits for the
- *  owner), while no reply is under way. */
+ *  owner), while no reply is under way. An editor-team hire's task board
+ *  (TeamTasks) shows during a reply too: its team works while the Talk turn
+ *  is open. */
 export function EmployeeWork({ employee }: { employee: EmployeeSummary }) {
   const { isReady, addEventListener } = useWebSocketActions();
   const detail = useEmployeeDetailQuery(employee.workflow_id, { live: true });
@@ -134,6 +129,8 @@ export function EmployeeWork({ employee }: { employee: EmployeeSummary }) {
   // LiveWork); the employee's own snapshot describes it too.
   const progress = lane ? null : saved ?? null;
   const job = detail.data ? detail.data.job_progress : employee.job_progress;
+  // The team list's summaries leave it out; the detail says it.
+  const editorTeam = detail.data?.editor_team ?? employee.editor_team;
   const [liveEvent, setLiveEvent] = useState<Record<string, unknown> | null>(null);
   useEffect(() => {
     setLiveEvent(null);
@@ -171,6 +168,7 @@ export function EmployeeWork({ employee }: { employee: EmployeeSummary }) {
       <span>Work progress is unavailable.</span>
       <Button variant="quiet" size="sm" onClick={() => void detail.refetch()} className={REFRESH_BUTTON}>Refresh progress</Button>
     </div>}
+    {editorTeam && <TeamTasks workflowId={employee.workflow_id} />}
     {job && (decision || approval || fallback) && <JobProgress key={`${job.request_id}:${job.state}`} employee={{ ...employee, job_progress: job }} showStatus={!sameStatus} />}
   </>;
 }

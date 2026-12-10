@@ -138,6 +138,22 @@ def test_config_closure_preserves_trigger_and_component_boundaries(select_nodes)
     assert select_nodes(nodes, edges) == {"lead", "output", "browser", "context"}
 
 
+def test_a_run_that_starts_at_a_teammate_does_not_run_its_lead(select_nodes):
+    # An Orchestrator's own Task Completed is for the Orchestrator: the AI
+    # Employee it reports to, and that lead's reply, stay out of the run.
+    nodes = [
+        _node("trigger", "taskTrigger"), _node("orchestrator", "orchestrator_agent"),
+        _node("context", "context"), _node("lead", "ai_employee"), _node("chat", "chatTrigger"),
+        _node("reply", "chatReply"),
+    ]
+    edges = [
+        _edge("trigger", "orchestrator", "input-task"), _edge("context", "orchestrator", "input-context"),
+        _edge("orchestrator", "lead", "input-teammates"), _edge("chat", "lead"), _edge("lead", "reply"),
+    ]
+
+    assert select_nodes(nodes, edges) == {"orchestrator", "context"}
+
+
 def test_both_builders_preserve_source_order_and_inputs(graph_builders):
     listener_builder, deployment_builder = graph_builders
     nodes = [

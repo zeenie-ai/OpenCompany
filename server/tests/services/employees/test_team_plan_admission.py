@@ -7,7 +7,6 @@ plan, and a job its graph, from that whole snapshot.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,12 +16,7 @@ import pytest
 import nodes  # noqa: F401
 
 from models.employees import Employee
-from services.employees.apps import get_app
-from services.employees.builder import BuildInputs, build_employee_graph
-from services.employees.hire_request import HireEmployeeRequest
 from services.employees.jobs import create_job
-from services.employees.llm import LLMChoice
-from services.employees.prompt import OwnerProfile
 from services.employees.team_runtime import employee_runtime_plan
 from services.plugin import NodeContext
 from services.temporal.trigger_listener_workflow import _build_run_graph
@@ -30,23 +24,34 @@ from services.workflow_migrations import normalize_workflow_graph
 from services.workflow_sanitizer import sanitize_workflow_graph
 
 
-def inbox_assistant():
-    """Existing v2 Hire captured before the Chat/Orchestrator recipe shipped."""
-    path = Path(__file__).with_name("fixtures") / "inbox_team_v2.json"
+def frozen_hire(name):
+    """A hire as an earlier builder built it (fixtures/<name>): nodes, edges,
+    parameters, node_roles, team_plan and trigger. Each call reads the file
+    again, so a test may change what it gets."""
+    path = Path(__file__).with_name("fixtures") / name
     return SimpleNamespace(**json.loads(path.read_text(encoding="utf-8")))
 
 
-def hierarchical_inbox_assistant(trigger=None, wake_rule=""):
-    request = HireEmployeeRequest.model_validate({
-        "idempotency_key": "inbox", "job": "Read new email, answer what you can and flag the rest",
-        "name": "Leo", "role": "Inbox assistant", "apps": ["Gmail"], "trigger": trigger,
-        "steps": [{"title": "Read new email", "role": "trigger", "app": "Gmail"}], "rules": {"ask_first": True},
-        "wake_rule": wake_rule})
-    return build_employee_graph(BuildInputs(
-        workflow_id="7", request=request, apps=[get_app("gmail")], connected_app_ids={"gmail"},
-        owner=OwnerProfile(name="Alex", role="Owner", preferences=""), owner_values={"google_email": "alex@example.com"},
-        timezone="UTC", llm=LLMChoice(provider="openai", model="gpt-x", local=False), memory=True,
-        now=datetime(2026, 9, 25, 12, 0, tzinfo=timezone.utc), team=True))
+def inbox_assistant():
+    """Existing v2 Hire captured before the Chat/Orchestrator recipe shipped."""
+    return frozen_hire("inbox_team_v2.json")
+
+
+#: Existing version-3 hires of Leo, the Gmail inbox assistant. A new hire
+#: records no team plan (builder 11), so these were captured from the
+#: committed version-3 recipe (builder 10, team_recipe.RECIPE_VERSION 3) with
+#: the inputs this module once built them from: "gmail" is started by a new
+#: email, "gmail_rule" also has the wake rule "a customer asks about an
+#: order", and "schedule" runs every day at 08:00 (asked with that wake rule,
+#: which the recipe kept only for an employee an app event starts).
+INBOX_V3 = {"gmail": "inbox_team_v3.json", "gmail_rule": "inbox_team_v3_wake_rule.json",
+            "schedule": "inbox_team_v3_schedule.json"}
+
+
+def hierarchical_inbox_assistant(variant="gmail"):
+    """An existing version-3 Gmail hire: Chat, its Orchestrator and an App
+    tasks specialist (see ``INBOX_V3``)."""
+    return frozen_hire(INBOX_V3[variant])
 
 
 @pytest.fixture

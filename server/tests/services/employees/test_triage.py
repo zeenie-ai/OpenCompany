@@ -21,6 +21,8 @@ CONTEXT = {
     "execution_id": "event-19",
     "session_id": "wf-7",
     "user_id": "owner-1",
+    # The run's one trigger, the app trigger that started it.
+    "inputs": {"gmail": {"from": "ana@example.com", "subject": "Order 1042"}},
 }
 MISSION = "New email from a customer: When will order 1042 arrive?"
 
@@ -117,6 +119,29 @@ async def test_an_event_is_admitted_when_no_judgment_is_available(judge, jobs):
 async def test_nothing_is_judged_where_triage_does_not_apply(judge, jobs, context, plan, mission, review):
     assert await drop(context, plan, mission, review) is None
     assert judge.calls == []
+
+
+async def test_the_owners_talk_message_to_the_same_lead_is_never_judged(judge, jobs):
+    talk = {**CONTEXT, "inputs": {"talk": {"message": "What came in today?"}}}
+
+    assert await drop(talk) is None
+    assert judge.calls == []
+
+
+async def test_a_hire_built_as_the_editor_builds_a_team_is_judged_by_the_rule_on_its_row(judge, jobs, monkeypatch):
+    import services.employees.store as store
+
+    row = SimpleNamespace(team_plan={}, builder_version=11, node_roles={"trigger": "gmail", "agent": "chat"},
+                          trigger={"kind": "app_event", "app": "gmail", "wake_rule": RULE})
+
+    async def get_by_workflow(database, workflow_id):
+        return row if workflow_id == "wf-7" else None
+    monkeypatch.setattr(store, "get_by_workflow", get_by_workflow)
+
+    assert triage.wake_source(row) == {"intake_trigger_node_id": "gmail", "lead_node_id": "chat", "wake_rule": RULE}
+    assert await drop({**CONTEXT, "node_type": "ai_employee"}, None) == {"probability": 0.05}
+    row.builder_version = 10  # an older hire with no plan is a single agent
+    assert await drop({**CONTEXT, "node_type": "ai_employee"}, None) is None
 
 
 async def test_a_job_already_admitted_for_this_run_is_never_dropped(judge, jobs):

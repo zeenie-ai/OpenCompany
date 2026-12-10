@@ -32,7 +32,10 @@ the owner asks to be asked first, only apps that are connected and
 allowlisted; skills from the owner's library or Settings > Skills'
 Discover folder, with their text copied in. What is added goes to the
 selected member, with a separate concrete tool instance for each agent. A refusal is one plain
-sentence the agent passes on.
+sentence the agent passes on. A hire wired as the editor wires an AI
+Employee keeps no team plan: its members are the agents below its AI
+Employee on the team handles of the saved graph, and a new member joins
+them as the editor creates one (``agent_additions``).
 
 When it works: a tool added for the calling agent is bound for the rest of
 its run (the agent loop's hot rebind, on by default). A deployed run starts
@@ -85,6 +88,9 @@ _AGENT_BUILDER_TYPE = "agentBuilder"
 _TASK_MANAGER_TYPE = "taskManager"
 _CONTEXT_TYPE = "context"
 _TEAM_LEAD_TYPES = frozenset({"orchestrator_agent", "ai_employee"})
+#: Refs of a new agent's own Skills node: a Browser AI Agent's instructions
+#: (browser_agent_recipe) or a team lead's Lead instructions (agent_additions).
+_SKILL_HOLDER_REFS = frozenset({"skills", "lead_skills"})
 _DENIED_TOOL_TYPES = frozenset({_AGENT_BUILDER_TYPE, _MASTER_SKILL_TYPE, _TASK_MANAGER_TYPE})
 _KEY_PARAM_FIELDS = ("provider", "model", "operation", "url", "query")
 #: Settings > Skills' Discover folder under server/skills/ (the client's
@@ -143,13 +149,26 @@ class _Canvas:
 
 @dataclass
 class _Employee:
-    """A hired employee's parts, from its row's ``node_roles``."""
+    """A hired employee's parts, from its row's ``node_roles``; for a hire
+    wired as the editor wires an AI Employee, from its saved graph."""
 
     row: Any
-    #: The worker and the agent the owner talks to, in the saved graph.
+    #: The agents the Builder may change, in the saved graph: the worker and
+    #: the agent the owner talks to (and a plan's members); for a hire wired
+    #: as the editor wires one, its AI Employee and every member below it.
     agents: List[str]
     #: The hire's Skills node, when the graph has it.
     skills: Optional[str]
+    #: A hire wired as the editor wires one: each member below its AI
+    #: Employee (``root``) with the manager it reports to. None otherwise.
+    team: Optional[Dict[str, str]] = None
+    root: Optional[str] = None
+
+    @property
+    def per_member(self) -> bool:
+        """Changes go to one selected member: a hire with a team plan, or one
+        wired as the editor wires a team."""
+        return bool(self.row.team_plan) or self.team is not None
 
 
 @dataclass(frozen=True)
@@ -179,6 +198,7 @@ async def _employee_of(database: Any, canvas: _Canvas) -> Optional[_Employee]:
     if not canvas.saved:
         return None
     from services.employees import store
+    from services.employees.permissions import editor_team_members
     from services.employees.start import AGENT_ROLES
     from models.approvals import WorkflowRule
 
@@ -192,8 +212,12 @@ async def _employee_of(database: Any, canvas: _Canvas) -> Optional[_Employee]:
     if rule is not None:
         row = row.model_copy(update={"rules": {**(row.rules or {}), "ask_first": rule.ask_first}})
     roles = row.node_roles or {}
-    agents = [value for role, value in roles.items() if (role in AGENT_ROLES or (role.startswith("specialist_") and role.rsplit("_", 1)[-1].isdigit())) and canvas.node(value)]
     skills = roles.get("skills") if canvas.node(roles.get("skills")) else None
+    editor = editor_team_members(row, {"nodes": canvas.nodes, "edges": canvas.edges})
+    if editor is not None:
+        root, team = editor
+        return _Employee(row=row, agents=[root, *team] if root else [], skills=skills, team=team, root=root)
+    agents = [value for role, value in roles.items() if (role in AGENT_ROLES or (role.startswith("specialist_") and role.rsplit("_", 1)[-1].isdigit())) and canvas.node(value)]
     return _Employee(row=row, agents=list(dict.fromkeys(agents)), skills=skills)
 
 
@@ -1034,13 +1058,19 @@ class AgentBuilderNode(ToolNode):
 
             available_tools = await _employee_tools(employee)
             plan = employee.row.team_plan or {}
+            # A version 3 team, or one wired as the editor wires it, also
+            # takes another AI Employee as a manager under its Orchestrator.
+            takes_managers = plan.get("version") == 3 or employee.team is not None
             available_agents = [entry for entry in _catalogue_agents() if (not _is_team_lead(entry["type"])
-                                or (plan.get("version") == 3 and entry["type"] == "ai_employee"))
-                                and is_hire_allowed(entry["type"])] if employee.row.team_plan else []
+                                or (takes_managers and entry["type"] == "ai_employee"))
+                                and is_hire_allowed(entry["type"])] if employee.per_member else []
             rules = {"asks_first": asks_first(employee.row), "agents": employee.agents}
             if plan.get("version") == 3:
                 rules["reporting_lines"] = [{"node_id": member["node_id"], "parent_node_id": member["parent_node_id"],
                                              "responsibility": member["responsibility"]} for member in plan["members"]]
+            elif employee.team is not None:
+                rules["reporting_lines"] = [{"node_id": member, "parent_node_id": manager, "label": canvas.label(member)}
+                                            for member, manager in employee.team.items()]
 
         parts = [f"{len(canvas.nodes)} nodes"]
         if tools:
@@ -1147,12 +1177,18 @@ class AgentBuilderNode(ToolNode):
             workflow = await session.get(Workflow, canvas.workflow_id)
             if employee is not None:
                 from models.employees import Employee
+                from services.employees.permissions import editor_team_members
                 from services.employees.start import AGENT_ROLES
 
                 current = (await session.execute(select(Employee).where(Employee.workflow_id == canvas.workflow_id))).scalar_one_or_none()
-                roles = current.node_roles or {} if current else {}
-                members = {value for role, value in roles.items() if role in AGENT_ROLES or
-                           (role.startswith("specialist_") and role.rsplit("_", 1)[-1].isdigit())}
+                editor = editor_team_members(current, (workflow.data or {}) if workflow else {})
+                if editor is not None:
+                    root, team = editor
+                    members = {root, *team} if root else set()
+                else:
+                    roles = current.node_roles or {} if current else {}
+                    members = {value for role, value in roles.items() if role in AGENT_ROLES or
+                               (role.startswith("specialist_") and role.rsplit("_", 1)[-1].isdigit())}
                 if targets[0] not in members:
                     raise ValueError("The target no longer belongs to this employee")
             ids = [node["id"] for node in (workflow.data or {}).get("nodes", []) if node.get("type") == node_type] if workflow else []
@@ -1258,7 +1294,7 @@ class AgentBuilderNode(ToolNode):
                 return _refused("add_skill", f"There's no skill called '{name}' in the owner's library or in Discover.")
             return _refused("add_skill", f"add_skill: no skill named '{name}'. Call inspect_canvas for the available skills.")
         targets = (employee.agents if employee is not None else []) or ([caller] if caller else [])
-        if employee is not None and employee.row.team_plan:
+        if employee is not None and employee.per_member:
             target = params.target_member_id or caller
             if target not in employee.agents:
                 return _refused("add_skill", "Choose a member of this employee’s team.")
@@ -1272,7 +1308,7 @@ class AgentBuilderNode(ToolNode):
             row = (await database.get_node_parameters(holder) or {}) if holder else {}
             if not ((row.get("skills_config") or {}).get(name) or {}).get("enabled"):
                 expanded.append(target)
-        if employee is not None and employee.row.team_plan and expanded:
+        if employee is not None and employee.per_member and expanded:
             if any(edge.get("source") in {skills_of[target] for target in expanded if skills_of[target]} and edge.get("targetHandle") == SKILL_INPUT and edge.get("target") not in targets for edge in canvas.edges):
                 return _refused("add_skill", "This team shares instructions between members. Review those connections before changing one member’s skills.")
         grant_ids: List[str] = []
@@ -1289,7 +1325,7 @@ class AgentBuilderNode(ToolNode):
         # one agent collide on the Skill tool's own entry), else to a new one.
         bare = [target for target in targets if skills_of[target] is None]
         shared = (employee.skills if employee is not None else None) or next((node for node in skills_of.values() if node), None)
-        if employee is not None and employee.row.team_plan:
+        if employee is not None and employee.per_member:
             shared = next((node for node in skills_of.values() if node), None)
         holders = list(dict.fromkeys([node for node in skills_of.values() if node] + ([shared] if shared and bare else [])))
         merges = []
@@ -1406,6 +1442,7 @@ class AgentBuilderNode(ToolNode):
         canvas = await _load_canvas(ctx, database)
         employee = await _employee_of(database, canvas)
         plan = (employee.row.team_plan or {}) if employee else {}
+        team = employee.team if employee is not None else None
         if plan.get("version") == 3:
             caller = params.target_member_id or plan.get("orchestrator_node_id")
             if not any(member["node_id"] == caller and member["node_type"] in _TEAM_LEAD_TYPES
@@ -1413,6 +1450,13 @@ class AgentBuilderNode(ToolNode):
                 return _refused("add_subagent", "Select the Orchestrator or a connected team manager.")
         elif plan:
             caller = (employee.row.node_roles or {}).get("agent") or caller
+        elif team is not None:
+            # A hire wired as the editor wires a team: the new member reports
+            # to the selected manager, else the Orchestrator under its AI Employee.
+            caller = params.target_member_id or next((member for member, manager in team.items() if manager == employee.root
+                                                      and (canvas.node(member) or {}).get("type") == "orchestrator_agent"), None)
+            if caller not in team or not _is_team_lead(str((canvas.node(caller) or {}).get("type") or "")):
+                return _refused("add_subagent", "Select the Orchestrator or a connected team manager.")
         caller_type = str((canvas.node(caller) or {}).get("type") or "")
         if not _is_team_lead(caller_type):
             leads = ", ".join(sorted(_TEAM_LEAD_TYPES))
@@ -1426,7 +1470,13 @@ class AgentBuilderNode(ToolNode):
                 f"add_subagent: '{agent_type}' is not an allowed agent type. Allowed types: {', '.join(sorted(allowed))}. "
                 "Call inspect_canvas for the full catalogue with descriptions.",
             )
-        if _is_team_lead(agent_type) and not (plan.get("version") == 3 and agent_type == "ai_employee"):
+        # A version 3 team takes another AI Employee as a manager; so does a
+        # team wired as the editor wires one, under its Orchestrator.
+        new_manager = agent_type == "ai_employee" and (
+            plan.get("version") == 3 or (team is not None and caller_type == "orchestrator_agent"))
+        if _is_team_lead(agent_type) and not new_manager:
+            if agent_type == "ai_employee" and team is not None:
+                return _refused("add_subagent", "A new AI Employee manager reports to the Orchestrator. Select the Orchestrator for it.")
             return _refused("add_subagent", f"add_subagent: cannot spawn another team-lead ('{agent_type}'); pick a specialized agent instead.")
         if employee is not None:
             from services.node_allowlist import is_hire_allowed
@@ -1435,54 +1485,71 @@ class AgentBuilderNode(ToolNode):
         problem = _unsaved(canvas, [str(caller)])
         if problem:
             return _refused("add_subagent", problem)
-        repeatable = agent_type == "aiAgent" or (agent_type == "ai_employee" and plan.get("version") == 3)
+        repeatable = agent_type == "aiAgent" or new_manager
         existing = None if repeatable else canvas.source_of_type(str(caller), _TEAMMATES_INPUT, agent_type)
         if set(params.tool_parameters) - set(params.tool_types):
             return _refused("add_subagent", "Each configured tool must also appear in tool_types.")
-        if existing and employee is not None and employee.row.team_plan and (params.tool_types or params.skill_names):
+        if existing and employee is not None and employee.per_member and (params.tool_types or params.skill_names):
             return await self._equip_existing_member(ctx, params, existing)
         x, y = canvas.position(str(caller))
+        position = (x + 300, y + 200)
         label = getattr(get_node_class(agent_type), "display_name", "") or agent_type
         caller_params = await database.get_node_parameters(str(caller)) or {}
-        specialist_params = {key: caller_params[key] for key in ("provider", "model", "temperature", "max_tokens") if key in caller_params}
-        specialist_params["system_message"] = params.purpose.strip() or (
+        purpose = params.purpose.strip() or (
             f"{getattr(get_node_class(agent_type), 'description', '')} Work only on the lead's assigned mission. "
             "Use the supplied context and acceptance criteria, return evidence and a result for lead review, and never publish a final reply independently."
         )
-        nodes = [NewNode("agent", agent_type, label, specialist_params, position=(x + 300, y + 200)),
-                 NewNode("context", _CONTEXT_TYPE, "Context", position=(x + 300, y + 20), context_of="agent")]
-        edges = [Edge("agent", _TEAMMATE_OUTPUT, str(caller), _TEAMMATES_INPUT)]
-        if agent_type == "ai_employee":
-            from services.employee_team_connection import employee_skill_parameters, manager_review_additions
-            bundle = manager_review_additions("agent", (x + 300, y + 200), name=label)
-            if any(not is_hire_allowed(node.type) for node in bundle.nodes) or not is_hire_allowed("masterSkill"):
-                return _refused("add_subagent", "This manager requires enabled task, review, and skill nodes.")
-            nodes.extend(bundle.nodes)
-            edges.extend(bundle.edges)
-            nodes.append(NewNode("skills", "masterSkill", "Manager instructions", employee_skill_parameters("lead"),
-                                 (x + 500, y + 380)))
-            edges.append(skill_edge("skills", "agent"))
+        if plan:
+            # A plan's members run without their type's own role, so each is
+            # told its purpose in its System Message.
+            specialist_params = {key: caller_params[key] for key in ("provider", "model", "temperature", "max_tokens") if key in caller_params}
+            specialist_params["system_message"] = purpose
+        else:
+            # As the editor creates one: the caller's model, and a System
+            # Message only for an agent with no role of its own.
+            specialist_params = {key: caller_params[key] for key in ("provider", "model", "effort") if key in caller_params}
+            # Only a type with no role of its own takes the purpose as its
+            # System Message, as a new hire's member does (agent_role).
+            from services.agent_role import WRITTEN_ROLE_TYPES
+            if agent_type in WRITTEN_ROLE_TYPES:
+                specialist_params["system_message"] = purpose
         bundled_tool_types: set[str] = set()
         allowed_tools = _allowed_tool_types()
         if agent_type == "browser_agent":
             from services.browser_agent_recipe import BROWSER_AGENT_ROLE, browser_agent_additions
             if not {"browser", "visionAnalyze"}.issubset(allowed_tools) or "web_agent" in _allowlist_config().get("disabled_skill_folders", []):
                 return _refused("add_subagent", "Browser tools or instructions are disabled by the operator.")
-            specialist_params["system_message"] = BROWSER_AGENT_ROLE + "\n" + specialist_params["system_message"]
-            bundle = browser_agent_additions(agent_parameters=specialist_params, position=(x + 300, y + 200))
-            nodes = list(bundle.nodes)
-            edges.extend(bundle.edges)
+            if plan:
+                specialist_params["system_message"] = BROWSER_AGENT_ROLE + "\n" + specialist_params["system_message"]
+            bundle = browser_agent_additions(agent_parameters=specialist_params, position=position)
             bundled_tool_types.update({"browser", "visionAnalyze"})
+        elif plan:
+            bundle = GraphAdditions(nodes=(NewNode("agent", agent_type, label, specialist_params, position=position),
+                                           NewNode("context", _CONTEXT_TYPE, "Context", position=(x + 300, y + 20), context_of="agent")))
+            if agent_type == "ai_employee":
+                from services.employee_team_connection import employee_skill_parameters, manager_review_additions
+                review = manager_review_additions("agent", position, name=label)
+                if any(not is_hire_allowed(node.type) for node in review.nodes) or not is_hire_allowed("masterSkill"):
+                    return _refused("add_subagent", "This manager requires enabled task, review, and skill nodes.")
+                bundle = GraphAdditions(
+                    nodes=(*bundle.nodes, *review.nodes, NewNode("skills", "masterSkill", "Manager instructions",
+                                                                 employee_skill_parameters("lead"), (x + 500, y + 380))),
+                    edges=(*review.edges, skill_edge("skills", "agent")))
+        else:
+            from services.employee_team_connection import agent_additions
+            bundle = agent_additions(agent_type, specialist_params, position, label=label)
+        nodes = list(bundle.nodes)
+        edges = [Edge("agent", _TEAMMATE_OUTPUT, str(caller), _TEAMMATES_INPUT), *bundle.edges]
         if agent_type == "coding_agent" and not existing:
             from services.coding_agent_recipe import coding_agent_additions, default_pi_tool_types
 
             bundled_tool_types.update(default_pi_tool_types())
             if not bundled_tool_types.issubset(allowed_tools):
                 return _refused("add_subagent", "Pi coding tools are disabled by the operator.")
-            bundle = coding_agent_additions(position=(x + 300, y + 200),
-                create_agent=False, create_context=False)
-            nodes.extend(bundle.nodes)
-            edges.extend(bundle.edges)
+            if plan:  # agent_additions already brings a Coding Agent's tools
+                bundle = coding_agent_additions(position=position, create_agent=False, create_context=False)
+                nodes.extend(bundle.nodes)
+                edges.extend(bundle.edges)
         tool_settings = {}
         connected = await _connected_apps() if employee is not None else []
         for index, tool_type in enumerate(dict.fromkeys([*params.tool_types, *sorted(bundled_tool_types)])):
@@ -1504,9 +1571,10 @@ class AgentBuilderNode(ToolNode):
                 edges.append(tool_edge(ref, "agent"))
         nodes = [replace(node, params={**node.params, **tool_settings[node.type]})
                  if node.type in bundled_tool_types and node.type in tool_settings else node for node in nodes]
-        skill_config = {}
-        if agent_type in {"browser_agent", "ai_employee"} and any(node.ref == "skills" for node in nodes):
-            skill_config.update(next(node.params["skills_config"] for node in nodes if node.ref == "skills"))
+        # The bundle's own Skills node, when it has one, also takes the chosen
+        # skills: two on one agent collide on the Skill tool's own entry.
+        holder = next((node for node in nodes if node.ref in _SKILL_HOLDER_REFS and node.type == _MASTER_SKILL_TYPE), None)
+        skill_config = dict(holder.params["skills_config"]) if holder is not None else {}
         for name in dict.fromkeys(params.skill_names):
             if employee is not None:
                 from services.employees.policy import check_skill
@@ -1521,18 +1589,22 @@ class AgentBuilderNode(ToolNode):
             from services.employees.policy import SKILL_TOOL_ENTRY, SKILL_TOOL_NAME
 
             skill_config[SKILL_TOOL_NAME] = dict(SKILL_TOOL_ENTRY)
-            if agent_type in {"browser_agent", "ai_employee"}:
-                nodes = [replace(node, params={**node.params, "skills_config": skill_config}) if node.ref == "skills" else node for node in nodes]
+            if holder is not None:
+                nodes = [replace(node, params={**node.params, "skills_config": skill_config}) if node.ref == holder.ref else node for node in nodes]
             else:
                 nodes.append(NewNode("skills", _MASTER_SKILL_TYPE, "Specialist skills", {"skill_folder": "assistant", "skills_config": skill_config}, position=(x + 20, y + 200)))
                 edges.append(skill_edge("skills", "agent"))
+        if employee is not None and not plan and any(not is_hire_allowed(node.type) for node in nodes):
+            return _refused("add_subagent", f"Adding {label} needs nodes that are disabled for hired employees.")
         additions = GraphAdditions(
             nodes=tuple(nodes), edges=tuple(edges),
         )
         grant_ids: List[str] = []
         if employee is not None and not existing:
+            # The approval record keeps the purpose asked for, also when the
+            # new agent keeps its own role and is given no System Message.
             permission = await _permission(database, ctx, params, agent_type, [str(caller)], {
-                "purpose": specialist_params["system_message"], "tool_types": sorted(set(params.tool_types) | bundled_tool_types),
+                "purpose": specialist_params.get("system_message") or params.purpose.strip(), "tool_types": sorted(set(params.tool_types) | bundled_tool_types),
                 "tool_parameters": tool_settings, "skill_names": sorted(set(params.skill_names)),
                 "model": specialist_params.get("model"), "provider": specialist_params.get("provider"),
             }, grant_ids)
@@ -1571,6 +1643,7 @@ class AgentBuilderNode(ToolNode):
             operations=_scoped_runtime_operations(result.operations, _caller(ctx)),
             request_id=_mutation_id(ctx, params, caller), activation_state="saved",
             saved_revision=result.saved_revision,
+            **({"purpose": params.purpose.strip()} if params.purpose.strip() else {}),
         )
 
     # ---- create_workflow --------------------------------------------------

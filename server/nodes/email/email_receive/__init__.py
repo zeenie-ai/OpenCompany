@@ -56,6 +56,7 @@ class EmailReceiveNode(PollingTriggerNode):
     # ``event_waiter._auto_populate_from_plugins`` backfill
     # TRIGGER_REGISTRY without a hardcoded entry in event_waiter.
     event_type = "email_received"
+    event_message = "New email:\n{raw}"
     handles = ({"name": "output-main", "kind": "output", "position": "right", "label": "Output", "role": "main"},)
     task_queue = TaskQueue.TRIGGERS_POLL
     # Email keeps its 30s lower bound (legacy floor in

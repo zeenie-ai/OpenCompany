@@ -108,6 +108,29 @@ def build_teammate_descriptors(node_id: str, context: Dict[str, Any]) -> List[Di
     return candidates
 
 
+#: The most teammate layers beneath a root lead: an AI Employee, its
+#: Orchestrator, a manager and that manager's workers.
+TEAM_DEPTH_LIMIT = 3
+
+
+def team_descendants(node_id: str, context: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Every agent beneath ``node_id`` on team handles, layer by layer down to
+    ``TEAM_DEPTH_LIMIT``, each once, named as ``build_teammate_descriptors``
+    names it for the lead it is wired to."""
+    found: List[Dict[str, Any]] = []
+    seen, layer = {node_id}, [node_id]
+    for _depth in range(TEAM_DEPTH_LIMIT):
+        below: List[str] = []
+        for lead in layer:
+            for agent in build_teammate_descriptors(lead, context):
+                if agent["node_id"] not in seen:
+                    seen.add(agent["node_id"])
+                    found.append(agent)
+                    below.append(agent["node_id"])
+        layer = below
+    return found
+
+
 # ---- Master-Skill expander callback registry ----------------------------
 
 MasterSkillExpander = Callable[

@@ -10,10 +10,7 @@ from models.employees import Employee, EmployeeJob
 from services.agent_role import REVIEW_FEEDBACK_NOTE, job_mission_note
 from services.agent_team import AgentTeamService
 from services.chat import ledger
-from services.employees.builder import BuildInputs, build_employee_graph
-from services.employees.hire_request import HireEmployeeRequest
 from services.employees.jobs import deliver_job
-from services.employees.llm import LLMChoice
 from services.employees.team_runtime import admit_team_plan
 from services.graph_build import graph_node, tool_edge
 from services.plugin import NodeContext
@@ -25,20 +22,16 @@ from services.temporal.agent_workflow import _instance_tool_binding
 from services.temporal.trigger_listener_workflow import _build_run_graph
 from services.workflow_migrations import normalize_workflow_graph
 from services.workflow_sanitizer import sanitize_workflow_graph
+from tests.services.employees.test_team_plan_admission import frozen_hire
 
 
 @pytest.fixture
 def hierarchy_graph(request):
-    hire = HireEmployeeRequest.model_validate({
-        "idempotency_key": "hierarchy", "job": "Research and review evidence", "name": "Maya",
-        "role": "Research coordinator", "trigger": {"kind": "manual"}, "steps": [{"title": "Check evidence"}],
-        "team": [
-            {"key": "research", "kind": "employee", "name": "Research manager", "responsibility": "Review evidence"},
-            {"key": "analyst", "name": "Analyst", "responsibility": "Collect evidence", "reports_to": "research"},
-        ],
-    })
-    built = build_employee_graph(BuildInputs(workflow_id="7", request=hire, apps=[], memory=False, team=True,
-        llm=LLMChoice(provider="openai", model="test-model", local=False)))
+    """An existing version-3 hire Maya: Chat leads an Orchestrator, which leads
+    a Research manager (an AI Employee) who leads an Analyst. A new hire
+    records no team plan (builder 11), so this one was captured from the
+    committed version-3 recipe with the reviewed team it was built from."""
+    built = frozen_hire("research_team_v3.json")
     if getattr(request, "param", None) == "treg":
         specialist = built.node_roles["specialist_2"]
         tool = "7:tregAction:1"

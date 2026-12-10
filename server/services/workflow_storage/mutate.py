@@ -70,6 +70,41 @@ def _write(session: Any, row: Optional[NodeParameter], node_id: str, parameters:
         row.updated_at = datetime.now(timezone.utc)
 
 
+async def _approving_grant(session: Any, grant_ids: Sequence[str], node_type: str, manager_id: Optional[str]) -> Any:
+    """The owner's grant, among those this change was authorized by, that let
+    ``manager_id`` take a new ``node_type`` member; else None."""
+    from models.employees import EmployeeGrant
+
+    for grant_id in grant_ids:
+        candidate = await session.get(EmployeeGrant, grant_id)
+        if candidate and candidate.capability == node_type and candidate.member_id == manager_id:
+            return candidate
+    return None
+
+
+async def _bind_member_access(session: Any, employee: Any, workflow_id: str, mutation_id: str, node: Mapping[str, Any],
+                              graph_nodes: Mapping[str, Mapping[str, Any]], graph_edges: Sequence[Mapping[str, Any]],
+                              parameters: Mapping[str, Dict[str, Any]], approval: Dict[str, Any]) -> None:
+    """Child execution and tool access remain linked to the exact
+    owner-approved specialist bundle: one approved grant for the new member
+    and for each tool on its Tools input, carrying ``approval`` (the parent
+    grant, or an owner's own edit). Revoking that parent grant disables the
+    entire expansion, including nested apps."""
+    from models.employees import EmployeeGrant
+
+    capabilities = [node["id"], *(edge["source"] for edge in graph_edges if edge.get("target") == node["id"] and edge.get("targetHandle") == "input-tools")]
+    for capability_id in capabilities:
+        capability_node = graph_nodes[capability_id]
+        params = parameters.get(capability_id)
+        if params is None:
+            parameter_row = await _row(session, capability_id)
+            params = dict(parameter_row.parameters or {}) if parameter_row else {}
+        identity = hashlib.sha256(f"team-member:{workflow_id}:{mutation_id}:{node['id']}:{capability_id}".encode()).hexdigest()
+        session.add(EmployeeGrant(id=identity, workflow_id=workflow_id, owner_id=employee.owner_id,
+            capability=capability_node["type"], member_id=node["id"], account_id=str((params or {}).get("account_id") or ""),
+            limits={"approved": True, **approval, "tool_node_id": capability_id, "parameters": params or {}}))
+
+
 async def apply_graph_additions(
     database: Any,
     workflow_id: str,
@@ -96,7 +131,7 @@ async def apply_graph_additions(
             raise _WorkflowMissing()
         if authorize:
             await authorize(session)
-        from models.employees import Employee, EmployeeGrant
+        from models.employees import Employee
         employee = (await session.execute(select(Employee).where(Employee.workflow_id == workflow_id))).scalar_one_or_none()
         # Reuse decisions must observe the graph under the mutation lock.
         # A preflight read alone permits concurrent calls to bind duplicate
@@ -220,28 +255,10 @@ async def apply_graph_additions(
                                                   ("skill_node_id", "masterSkill", "input-skill")):
                             members[-1][key] = next((edge["source"] for edge in graph_edges if edge["target"] == node["id"] and
                                 edge["targetHandle"] == handle and graph_nodes[edge["source"]]["type"] == kind), None)
-                # Child execution and tool access remain linked to the exact
-                # owner-approved specialist bundle. Revoking that parent
-                # grant disables the entire expansion, including nested apps.
-                parent = None
-                for grant_id in authorization_grant_ids:
-                    candidate = await session.get(EmployeeGrant, grant_id)
-                    if candidate and candidate.capability == node["type"] and candidate.member_id == manager_id:
-                        parent = candidate
-                        break
+                parent = await _approving_grant(session, authorization_grant_ids, node["type"], manager_id)
                 if parent or editor_member:
-                    capabilities = [node["id"], *(edge["source"] for edge in graph_edges if edge.get("target") == node["id"] and edge.get("targetHandle") == "input-tools")]
-                    for capability_id in capabilities:
-                        capability_node = graph_nodes[capability_id]
-                        params = placed.parameters.get(capability_id)
-                        if params is None:
-                            parameter_row = await _row(session, capability_id)
-                            params = dict(parameter_row.parameters or {}) if parameter_row else {}
-                        approval = {"parent_grant_id": parent.id} if parent else {"owner_edit": True}
-                        identity = hashlib.sha256(f"team-member:{workflow_id}:{mutation_id}:{node['id']}:{capability_id}".encode()).hexdigest()
-                        session.add(EmployeeGrant(id=identity, workflow_id=workflow_id, owner_id=employee.owner_id,
-                            capability=capability_node["type"], member_id=node["id"], account_id=str((params or {}).get("account_id") or ""),
-                            limits={"approved": True, **approval, "tool_node_id": capability_id, "parameters": params or {}}))
+                    await _bind_member_access(session, employee, workflow_id, mutation_id, node, graph_nodes, graph_edges,
+                                              placed.parameters, {"parent_grant_id": parent.id} if parent else {"owner_edit": True})
             for member in members:
                 member["tools"] = [edge["source"] for edge in graph_edges if edge.get("target") == member["node_id"] and edge.get("targetHandle") == "input-tools"]
                 holder = next((edge["source"] for edge in graph_edges if edge.get("target") == member["node_id"] and edge.get("targetHandle") == "input-skill"), None)
@@ -261,6 +278,24 @@ async def apply_graph_additions(
             employee.team_plan = team
             employee.node_roles = roles
             employee.updated_at = datetime.now(timezone.utc)
+        elif employee is not None and authorization_grant_ids and placed.nodes:
+            from services.employees.builder import editor_team
+            from services.node_registry import get_node_class
+
+            if editor_team(employee):
+                # A hire wired as the editor wires a team records no plan, but
+                # a member its owner's grant added is bound to that grant the same way.
+                graph_nodes = {node["id"]: node for node in placed.graph.get("nodes", [])}
+                graph_edges = placed.graph.get("edges", [])
+                for node in placed.nodes:
+                    if getattr(get_node_class(node["type"]), "component_kind", "") != "agent":
+                        continue
+                    manager_id = next((edge["target"] for edge in graph_edges if edge.get("source") == node["id"]
+                                       and edge.get("targetHandle") == "input-teammates"), None)
+                    parent = await _approving_grant(session, authorization_grant_ids, node["type"], manager_id)
+                    if parent:
+                        await _bind_member_access(session, employee, workflow_id, mutation_id, node, graph_nodes, graph_edges,
+                                                  placed.parameters, {"parent_grant_id": parent.id})
         if employee is not None and (employee.team_plan or {}).get("version") == 2:
             from services.employee_team_connection import (
                 EMPLOYEE_TEAM_INPUT, EMPLOYEE_TEAM_RESOURCE_FIELDS, TALK_CONNECTION_VERSION, validate_employee_team_connection,

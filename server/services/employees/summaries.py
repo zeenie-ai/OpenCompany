@@ -289,9 +289,9 @@ def _wake_rule(employee: Any, workflow: Any) -> Optional[str]:
     """The rule that decides which app events wake a team employee
     (services/employees/triage.py): "" when none is set; None when no app
     event starts the employee, so there is nothing to decide."""
-    from services.employees.triage import takes_wake_rule, wake_rule
+    from services.employees.triage import takes_wake_rule, wake_rule, wake_source
 
-    plan = getattr(employee, "team_plan", None)
+    plan = wake_source(employee)
     nodes = (getattr(workflow, "data", None) or {}).get("nodes") or []
     return wake_rule(plan) if takes_wake_rule(plan, nodes) else None
 
@@ -334,7 +334,8 @@ async def _summary(
     status = _status(control)
     roles = getattr(employee, "node_roles", None) or {}
     watch = [roles[key] for key in ("agent", "todos") if roles.get(key)] if roles else []
-    if getattr(employee, "team_plan", None):
+    from services.employees.builder import editor_team
+    if getattr(employee, "team_plan", None) or editor_team(employee):
         watch = list(dict.fromkeys([*watch, *graph.agent_ids, *graph.todo_ids]))
     if not watch:
         watch = list(graph.agent_ids) + list(graph.todo_ids)
@@ -561,9 +562,13 @@ async def _load_one(database: Any, workflow_id: str, *, auth_service: Any) -> Op
         pending_approvals=summary["pending_approvals"], browser_request=summary["browser_request"],
         job_status=summary.get("job_progress"),
     )
-    summary["has_team"] = bool(employee and employee.team_plan)
+    from services.employees.builder import editor_team
+    # A hire built as the editor builds a team shows its team's tasks; one
+    # with a plan shows its jobs.
+    summary["editor_team"] = editor_team(employee)
+    summary["has_team"] = bool(employee and employee.team_plan) or summary["editor_team"]
     from core.container import container
-    summary["can_give_team"] = bool(employee and not employee.team_plan and getattr(container.settings(), "employee_team_conversion_enabled", False)) if hasattr(container, "settings") else False
+    summary["can_give_team"] = bool(employee and not summary["has_team"] and getattr(container.settings(), "employee_team_conversion_enabled", False)) if hasattr(container, "settings") else False
     return summary, workflow, employee
 
 

@@ -3,9 +3,29 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Mapping
 from sqlmodel import select
 from models.employees import Employee, EmployeeGrant
+
+_TEAM_LEAD_TYPES = frozenset({"ai_employee", "orchestrator_agent"})
+
+
+def editor_team_members(employee: Any, graph: Mapping[str, Any]) -> tuple[str | None, dict[str, str]] | None:
+    """A hire wired as the editor wires an AI Employee (builder.editor_team)
+    keeps no team plan: its graph says who reports to whom. Returns its AI
+    Employee, the ``talk_agent`` its row records when that node is an AI
+    Employee, and each member below it with the manager it reports to
+    (``team_members``); no AI Employee and no members when that node is gone
+    or replaced. None for any other hire."""
+    from services.employee_team_connection import team_members
+    from services.employees.builder import editor_team
+
+    if not editor_team(employee):
+        return None
+    root = (getattr(employee, "node_roles", None) or {}).get("talk_agent")
+    if not any(node.get("id") == root and node.get("type") == "ai_employee" for node in graph.get("nodes") or []):
+        return None, {}
+    return root, team_members(graph, root)
 
 
 async def trusted_owner_request(database: Any, ctx: Any) -> bool:
@@ -26,19 +46,32 @@ async def trusted_owner_request(database: Any, ctx: Any) -> bool:
 async def specialist_review_off(session: Any, workflow_id: str, caller: str, operation: str, member_id: str, capability: str) -> bool:
     """The live Ask first rule governs owner Talk adding or equipping its team."""
     from models.approvals import WorkflowRule
+    from models.database import Workflow
     from services.employees.policy import asks_first
 
     if operation not in {"add_subagent", "add_tool", "add_skill"}:
         return False
     employee = (await session.execute(select(Employee).where(Employee.workflow_id == workflow_id))).scalar_one_or_none()
-    plan = (employee.team_plan or {}) if employee else {}
-    if not caller or caller != plan.get("talk_node_id"):
+    if employee is None:
         return False
-    if operation == "add_subagent":
-        managers = {m.get("node_id") for m in plan.get("members", []) if m.get("node_type") in {"ai_employee", "orchestrator_agent"}} if plan.get("version") == 3 else {plan.get("lead_node_id")}
-        if member_id not in managers:
-            return False
-    elif member_id not in {m.get("node_id") for m in plan.get("members", [])}:
+    plan = employee.team_plan or {}
+    workflow = None if plan else await session.get(Workflow, workflow_id)
+    graph = (workflow.data or {}) if workflow else {}
+    editor = editor_team_members(employee, graph)
+    if editor is not None:
+        # Built as the editor builds a team: its AI Employee asks, and the
+        # graph names the members and their managers.
+        talk, team = editor
+        types = {node.get("id"): node.get("type") for node in graph.get("nodes", [])}
+        members = set(team)
+        managers = {member for member in team if types.get(member) in _TEAM_LEAD_TYPES}
+    else:
+        talk = plan.get("talk_node_id")
+        members = {m.get("node_id") for m in plan.get("members", [])}
+        managers = {m.get("node_id") for m in plan.get("members", []) if m.get("node_type") in _TEAM_LEAD_TYPES} if plan.get("version") == 3 else {plan.get("lead_node_id")}
+    if not caller or caller != talk:
+        return False
+    if member_id not in (managers if operation == "add_subagent" else members):
         return False
     rule = await session.get(WorkflowRule, workflow_id)
     must_ask = rule.ask_first if rule is not None else asks_first(employee)
@@ -159,6 +192,14 @@ async def _settle_existing_specialist(session, row: EmployeeGrant, graph: dict, 
     limits = row.limits
     agent = settings.get(member_id, {})
     required_config = {"system_message": limits.get("purpose"), "provider": limits.get("provider"), "model": limits.get("model")}
+    from services.employees.builder import editor_team
+    if editor_team(employee):
+        # No plan records the member: the graph does. A specialized member
+        # keeps its type's own role, so the Builder wrote it no System Message.
+        member = {"node_type": nodes[member_id].get("type"), "parent_node_id": row.member_id,
+                  "context_node_id": next((e["source"] for e in edges if e.get("target") == member_id
+                                           and e.get("targetHandle") == "input-context"), None)}
+        required_config.pop("system_message")
     expected_tools = limits.get("tool_parameters", {})
     def has_tool(kind: str) -> bool:
         wanted = expected_tools.get(kind, {})

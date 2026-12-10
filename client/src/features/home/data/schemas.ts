@@ -91,6 +91,9 @@ export const employeeSummarySchema = z.object({
   /** Saved changes (a tool added in Talk, an edit in Dev mode) wait for a restart. */
   pending_changes: z.boolean().catch(false),
   has_team: z.boolean().catch(false),
+  /** A hire wired as the editor wires an AI Employee: no jobs; its page
+   *  lists the team's tasks (`get_employee_team_tasks`, TeamTasks). */
+  editor_team: z.boolean().catch(false),
   can_give_team: z.boolean().catch(false),
   job_progress: z.object({
     request_id: z.string(), state: z.string(), message: z.string(), revision: z.string().optional(),
@@ -134,6 +137,27 @@ export const workProgressSchema = z.object({
   truncated: z.boolean().catch(false),
 });
 export type WorkProgress = z.infer<typeof workProgressSchema>;
+
+const teamTaskSchema = workStepSchema.extend({
+  /** The task it was assigned from (that task's `id`); null for the AI Employee's handoffs. */
+  parent_id: z.string().nullable().catch(null),
+});
+export type TeamTask = z.infer<typeof teamTaskSchema>;
+
+/** `get_employee_team_tasks`: an editor-team hire's tasks in its live
+ *  generation, open first, then the newest (server
+ *  services/employees/work_progress.py `team_tasks`). */
+export const teamTaskBoardSchema = z.object({
+  generation: z.number().int().nullable().catch(null),
+  steps: z.array(teamTaskSchema).catch([]),
+  truncated: z.boolean().catch(false),
+});
+export type TeamTaskBoard = z.infer<typeof teamTaskBoardSchema>;
+
+export function parseTeamTaskBoard(raw: unknown): TeamTaskBoard {
+  const result = teamTaskBoardSchema.safeParse(raw);
+  return result.success ? result.data : { generation: null, steps: [], truncated: false };
+}
 
 export const employeeDetailSchema = employeeSummarySchema.extend({
   work_progress: workProgressSchema.nullable().catch(null),

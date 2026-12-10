@@ -86,8 +86,13 @@ def turn_context(claim: dict[str, Any]) -> dict[str, Any]:
                        task_attempt=task.get("current_attempt", 0),
                        parent_node_id=task.get("parent_agent_id") or scope.get("lead_node_id"))
     context.pop("invocation", None)
-    context.pop("chat_run_id", None)  # only Talk streams into the owner's chat
-    context.pop("run_scope", None)  # chat_stream_for also derives identity here
+    # The saved configuration is the latest firing's, so its chat run may be
+    # another turn's. A turn answers only the chat run of the firing whose
+    # input it read (claim_run); chat_stream_for derives identity from it.
+    context.pop("chat_run_id", None)
+    context.pop("run_scope", None)
+    if claim.get("run_scope"):
+        context["run_scope"] = dict(claim["run_scope"])
     context.pop("_agent_resume", None)
     context.pop("execution_control_root_run_id", None)
     context.pop("execution_control_released_revision", None)
@@ -134,7 +139,8 @@ async def bootstrap_instance(context: dict) -> dict:
                 "initial_instructions": prepared.get("user_prompt") or "Review the current job and coordinate its tasks."}
     if (prepared.get("employee_team_plan") or {}).get("version") == 3:
         template["review_history"] = context.get("employee_review_history") or []
-    instance = await _store().ensure_lead(scope=scope, template=template, request_id=_firing_key(context))
+    run_scope = context.get("run_scope") if isinstance(context.get("run_scope"), dict) else None
+    instance = await _store().ensure_lead(scope=scope, template=template, request_id=_firing_key(context), run_scope=run_scope)
     admitted = {"applicable": True, "instance_id": instance["id"], "context": captured}
     if instance.get("input_delivery_id"):
         # dispatch_wait follows this firing's own input to its answer.
@@ -223,35 +229,47 @@ async def route_instance_task_event(context: dict) -> dict | None:
 async def dispatch_wait(payload: dict) -> dict:
     """Wake the lead and wait for the turn that answers this firing.
 
-    An attempt that runs again, because the worker died while it waited, can
-    find that turn already over: the lead retired, working for a later firing,
-    or its session gone and a new one with nothing to read. The run that read
-    this firing's input then gives the answer.
+    A lead with no employee job reads each firing's input in a turn of its own
+    (``AgentInstanceService._admit_deliveries``), and its session runs every
+    turn it can before it ends, so the answer comes from the run that read
+    this firing's input, never from the session's last turn, which may be a
+    later firing's. An attempt that runs again, because the worker died while
+    it waited, finds that run the same way.
     """
     from services.agent_instances.runtime import wake_instance
     answered = await _firing_outcome(payload)
     if answered is not None:
         return answered
-    handle = await wake_instance(payload["instance_id"], context=payload.get("context"))
-    if handle is None:
-        # Say why: a halted lead and one closed by a Reset need different fixes.
-        instance = await _store().get_instance(payload["instance_id"])
-        reason = instance.get("halt_reason") or instance.get("state")
-        return {"success": False, "error_type": "agent_turn_halted",
-                "error": f"Agent execution is halted ({reason}).", "instance_managed": True}
-    waiter = asyncio.create_task(handle.result())
-    try:
-        while not waiter.done():
-            await asyncio.wait({waiter}, timeout=10)
-            activity.heartbeat("Waiting for serialized agent instance")
-        result = await waiter
-    finally:
-        if not waiter.done():
-            waiter.cancel()
-            await asyncio.gather(waiter, return_exceptions=True)
-    if result.get("status") == "idle":
-        return await _firing_outcome(payload) or {**result, "instance_managed": True}
-    return {**result, "instance_managed": True}
+    # A session that ends before this firing's turn (it had read the others
+    # first, then stopped) is woken again: the next one reads this input or,
+    # finding nothing it may read, answers idle.
+    for _wake in range(3):
+        handle = await wake_instance(payload["instance_id"], context=payload.get("context"))
+        if handle is None:
+            # Say why: a halted lead and one closed by a Reset need different fixes.
+            instance = await _store().get_instance(payload["instance_id"])
+            reason = instance.get("halt_reason") or instance.get("state")
+            return {"success": False, "error_type": "agent_turn_halted",
+                    "error": f"Agent execution is halted ({reason}).", "instance_managed": True}
+        waiter = asyncio.create_task(handle.result())
+        try:
+            while not waiter.done():
+                await asyncio.wait({waiter}, timeout=10)
+                activity.heartbeat("Waiting for serialized agent instance")
+            result = await waiter
+        finally:
+            if not waiter.done():
+                waiter.cancel()
+                await asyncio.gather(waiter, return_exceptions=True)
+        answered = await _firing_outcome(payload)
+        if answered is not None:
+            return answered
+        if not payload.get("delivery_id") or result.get("status") == "idle":
+            # A lead with an employee job reads one input, so its session's
+            # turn is this firing's; an idle session read nothing at all.
+            return {**result, "instance_managed": True}
+    return {"success": False, "error_type": "agent_turn_halted",
+            "error": "The agent did not read this message.", "instance_managed": True}
 
 
 async def _firing_outcome(payload: dict) -> dict | None:

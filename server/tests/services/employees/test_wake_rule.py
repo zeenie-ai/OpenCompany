@@ -70,6 +70,24 @@ async def test_a_rule_is_saved_on_the_team_plan_and_shown(setup):
     assert setup.changed == ["1"]
 
 
+async def test_a_hire_built_as_the_editor_builds_a_team_keeps_its_rule_with_its_trigger(setup):
+    nodes = [{"id": CHAT, "type": "ai_employee", "data": {"label": "Maya"}},
+             {"id": GMAIL, "type": "googleGmailReceive", "data": {"label": "When"}}]
+    assert await setup.database.save_workflow(workflow_id="1", name="Maya", slug="Maya_1", data={"nodes": nodes, "edges": []})
+    async with setup.database.get_session() as session:
+        session.add(Employee(id="e1", workflow_id="1", owner_id="owner", hire_state="ready", team_plan={},
+                             builder_version=11, trigger={"kind": "app_event", "app": "gmail"},
+                             node_roles={"agent": CHAT, "talk_agent": CHAT, "trigger": GMAIL}))
+        await session.commit()
+
+    answer = await set_rule(RULE)
+
+    assert answer["success"] is True
+    assert answer["employee"]["wake_rule"] == RULE
+    row = await store.get_by_workflow(setup.database, "1")
+    assert (row.team_plan, row.trigger) == ({}, {"kind": "app_event", "app": "gmail", "wake_rule": RULE})
+
+
 async def test_a_rule_is_cut_to_its_limit(setup):
     await hire(setup.database)
 

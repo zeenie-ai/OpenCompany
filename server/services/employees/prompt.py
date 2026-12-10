@@ -117,6 +117,8 @@ class PromptInputs:
     #: Tools to send through the hire's apps when the owner asks (the agent
     #: the owner talks to only).
     has_send_tools: bool = False
+    #: Reports wait at an approval gate while the owner asks first, as replies do.
+    gated: bool = False
 
 
 def _clean(text: str) -> str:
@@ -189,7 +191,7 @@ def _rules(inputs: PromptInputs, owner: str) -> List[str]:
         out.append(f"- You cannot send anything to other people yourself. When something should go out, write it for {owner} to send.")
     elif inputs.delivery == "review":
         out.append("- Only submit reviewed work for delivery. The employee's delivery process applies the owner's approval rules.")
-    elif inputs.delivery == "reply":
+    elif inputs.delivery == "reply" or inputs.gated:
         out.append(
             f"- Write every answer ready to send. While {owner} asks to check first, it is shown to them as a draft, "
             "and they send it or discard it."

@@ -12,8 +12,13 @@ async def admit(db, job_id, *, reports=()):
     members = [{"node_id": "orch", "parent_node_id": "chat", "node_type": "orchestrator_agent"}]
     members.extend({"node_id": node, "parent_node_id": parent, "node_type": "ai_employee"} for node, parent in reports)
     plan = {"version": 3, "lead_node_id": "chat", "talk_node_id": "chat", "orchestrator_node_id": "orch", "members": members}
+    # The admitted graph the plan comes from: each member on its parent's team
+    # handle, which is where an agent's reports are read.
+    graph = {"nodes": [{"id": "chat", "type": "ai_employee"}, *({"id": m["node_id"], "type": m["node_type"]} for m in members)],
+             "edges": [{"source": m["node_id"], "sourceHandle": "output-top", "target": m["parent_node_id"],
+                        "targetHandle": "input-teammates"} for m in members]}
     scope = {"workflow_id": "wf", "team_id": f"team-{job_id}", "job_id": job_id, "lead_node_id": "chat",
-             "execution_id": job_id, "generation": 1}
+             "execution_id": job_id, "generation": 1, "runtime_context": graph}
     async with db.reserved_session() as session:
         session.add(AgentTeam(id=scope["team_id"], workflow_id="wf", team_lead_node_id="chat", execution_id=job_id))
         for member in members:

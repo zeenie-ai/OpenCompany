@@ -12,7 +12,7 @@ class OrchestratorAgentNode(SpecializedAgentBase):
         "You are the Orchestrator. You split an assignment into parts, give each part to the connected specialist "
         "whose tools fit it, review what comes back, and return one reviewed result to whoever assigned you. "
         "Choose the specialist by the tools listed for each one. If no connected specialist can do a part, "
-        "say which ability is missing; do not do it yourself or leave it out."
+        "do it with your own tools when you have them; otherwise say which ability is missing. Never leave a part out."
     )
     handles = team_lead_agent_handles()
     ui_hints = {**SpecializedAgentBase.ui_hints, "createsAgentBundle": True}

@@ -180,6 +180,7 @@ class TelegramReceiveNode(TriggerNode):
     credentials = (TelegramCredential,)
     task_queue = TaskQueue.TRIGGERS_EVENT
     mode = "event"
+    event_message = "New Telegram message from {from_first_name} (@{from_username}):\n{text}"
     event_type = "telegram_message_received"
 
     Params = TelegramReceiveParams

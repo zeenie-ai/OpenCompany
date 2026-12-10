@@ -1589,6 +1589,12 @@ async def prepare_agent_payload(context: Dict[str, Any]) -> Dict[str, Any]:
         # Direct tasks have their own transcript. A connected trigger or legacy
         # memory from employee chat must not steer this independent invocation.
         input_data, task_data, memory_data = {}, None, None
+    if not prompt and input_data and not context.get("agent_instance_id"):
+        # An agent with no prompt of its own reads the event that started its
+        # run in its trigger's words (TriggerNode.event_message); the fallback
+        # further down reads any other input.
+        from services.plugin.trigger import event_message
+        prompt = event_message(node_id, walk_context["nodes"], walk_context["edges"], walk_context["outputs"])
 
     # taskTrigger may be wired to input-task (task_data) or input-main
     # (input_data). In both cases preserve the CloudEvent payload as invokable
@@ -1657,9 +1663,18 @@ async def prepare_agent_payload(context: Dict[str, Any]) -> Dict[str, Any]:
                 team = await database.get_team(context["_employee_job_team_id"]) if context.get("_employee_job_team_id") else None
                 if team and (team.get("workflow_id") != workflow_id or team.get("team_lead_node_id") != node_id):
                     raise ValueError("The captured job team does not belong to this lead")
+                if hierarchical:
+                    members = employee_plan["members"]
+                else:
+                    # The team also lists every agent beneath its teammates
+                    # on team handles, as a hire's team lists every plan member.
+                    from services.plugin.edge_walker import team_descendants
+                    direct = {teammate["node_id"] for teammate in teammates}
+                    members = [*teammates, *(agent for agent in team_descendants(node_id, walk_context)
+                                             if agent["node_id"] not in direct)]
                 team = team or await get_agent_team_service().get_or_create_execution_team(
                     team_lead_node_id=node_id,
-                    teammates=employee_plan["members"] if hierarchical else teammates,
+                    teammates=members,
                     workflow_id=workflow_id,
                     execution_id=str(context.get("employee_job_id") or execution_id),
                     root_execution_id=root_execution_id,
@@ -1807,6 +1822,9 @@ async def prepare_agent_payload(context: Dict[str, Any]) -> Dict[str, Any]:
     talk_manager = (employee_plan or {}).get("talk_task_manager_node_id") if contact_turn else None
     instance_talk = bool(talk_manager or (instance_protocol_enabled(context) and employee_plan and contact_turn))
     role = context.get("agent_instance_role") or "teammate"
+    if context.get("agent_instance_id") and role == "teammate" and teammates:
+        # An agent with agents on its own team handle manages them.
+        role = "manager"
     manager_id = None
     if hierarchical and context.get("agent_instance_id"):
         if node_id == employee_plan["lead_node_id"]:
@@ -1814,8 +1832,6 @@ async def prepare_agent_payload(context: Dict[str, Any]) -> Dict[str, Any]:
         else:
             member = next((m for m in employee_plan["members"] if m["node_id"] == node_id), {})
             manager_id = member.get("task_manager_node_id")
-            if manager_id and teammates:
-                role = "manager"
         # A background reviewer can act on its task and read tools explicitly
         # assigned for the work. Only an owner chat turn can change the team.
         effective_tool_data = [tool for tool in effective_tool_data if tool.get("node_type") not in {"agentBuilder", "chatUi"}]
@@ -1966,7 +1982,7 @@ async def prepare_agent_payload(context: Dict[str, Any]) -> Dict[str, Any]:
         if role == "reviewer":
             from services.agent_role import REVIEW_FEEDBACK_NOTE
             system_message += "\n" + REVIEW_FEEDBACK_NOTE
-    elif hierarchical and role in {"reviewer", "manager"}:
+    elif role == "manager" or (hierarchical and role == "reviewer"):
         if role == "reviewer":
             system_message += ("\nYou are reviewing the Orchestrator's existing assignment for the original request. "
                                "The intake instructions for new owner messages apply only during chat intake.")

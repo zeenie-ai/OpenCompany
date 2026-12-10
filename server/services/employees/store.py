@@ -281,17 +281,21 @@ async def set_wake_rule(database: Any, workflow_id: str, rule: str) -> Optional[
     """Set the rule that decides which app events wake a team employee
     (services/employees/triage.py), or clear it with "". It is saved on the
     team plan, so a running generation takes it on Apply, as it takes any
-    other change to its team. None when the workflow has no employee row or
-    the employee has no team plan."""
+    other change to its team; a hire built as the editor builds a team keeps
+    it with its trigger, read at each event. None when the workflow has no
+    employee row or the employee has neither."""
+    from services.employees.builder import editor_team
+
     async with database.get_session() as session:
         result = await session.execute(select(Employee).where(Employee.workflow_id == workflow_id))
         row = result.scalar_one_or_none()
-        if row is None or not row.team_plan:
+        if row is None or not (row.team_plan or editor_team(row)):
             return None
-        plan = {key: value for key, value in row.team_plan.items() if key != "wake_rule"}
+        field = "team_plan" if row.team_plan else "trigger"
+        kept = {key: value for key, value in (getattr(row, field) or {}).items() if key != "wake_rule"}
         if rule:
-            plan["wake_rule"] = rule
-        row.team_plan = plan
+            kept["wake_rule"] = rule
+        setattr(row, field, kept)
         row.updated_at = _utcnow()
         await session.commit()
         return row

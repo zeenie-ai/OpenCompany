@@ -159,6 +159,7 @@ class WhatsAppBusinessReceiveNode(_WhatsAppBusinessTrigger):
     subtitle = "Inbound message"
     description = "Trigger when a WhatsApp user messages your business number"
     event_type_prefix = "com.opencompany.whatsapp_business.message."
+    event_message = "New WhatsApp message from {profile_name} ({from}):\n{text}"
     Output = WhatsAppBusinessReceiveOutput
 
 

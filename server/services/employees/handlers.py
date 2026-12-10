@@ -478,7 +478,7 @@ async def handle_set_employee_wake_rule(data: Dict[str, Any], websocket: WebSock
     if not workflow_id or not isinstance(rule, str):
         return {"success": False, "error": "invalid_request"}
     from core.container import container
-    from services.employees.triage import RULE_MAX, takes_wake_rule
+    from services.employees.triage import RULE_MAX, takes_wake_rule, wake_source
 
     database, auth_service = container.database(), container.auth_service()
     if not await _owns(database, websocket, workflow_id):
@@ -488,7 +488,7 @@ async def handle_set_employee_wake_rule(data: Dict[str, Any], websocket: WebSock
         employee = await store.get_by_workflow(database, workflow_id)
         if workflow is None or employee is None:
             return {"success": False, "error": "not_found", "workflow_id": workflow_id}
-        if not takes_wake_rule(employee.team_plan, (workflow.data or {}).get("nodes") or []):
+        if not takes_wake_rule(wake_source(employee), (workflow.data or {}).get("nodes") or []):
             return {"success": False, "error": "unsupported", "workflow_id": workflow_id}
         if await store.set_wake_rule(database, workflow_id, " ".join(rule.split())[:RULE_MAX]) is None:
             return await _answer(database, auth_service, workflow_id, "save_failed")
@@ -498,11 +498,13 @@ async def handle_set_employee_wake_rule(data: Dict[str, Any], websocket: WebSock
 
 from services.employees.hire import handle_hire_employee  # noqa: E402
 from services.employees.start import handle_start_employee  # noqa: E402
+from services.employees.work_progress import handle_get_employee_team_tasks  # noqa: E402
 
 WS_HANDLERS: Dict[str, Any] = {
     "list_employees": handle_list_employees,
     "get_employee": handle_get_employee,
     "get_employee_usage": handle_get_employee_usage,
+    "get_employee_team_tasks": handle_get_employee_team_tasks,
     "hire_employee": handle_hire_employee,
     "start_employee": handle_start_employee,
     "enable_employee_talk": handle_enable_employee_talk,

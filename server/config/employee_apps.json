@@ -19,8 +19,7 @@
           "filter": "any_contact",
           "ignore_own_messages": true,
           "forwarded_filter": "all"
-        },
-        "prompt": "New WhatsApp message (${trigger.message_type}) from +${trigger.sender_phone}:\n${trigger.text}"
+        }
       },
       "reply": {
         "type": "whatsappSend",
@@ -79,8 +78,7 @@
       "trigger": {
         "type": "whatsappBusinessReceive",
         "audience": "public",
-        "params": {},
-        "prompt": "New WhatsApp message from ${trigger.profile_name} (${trigger.from}):\n${trigger.text}"
+        "params": {}
       },
       "reply": {
         "type": "whatsappBusinessSend",
@@ -124,8 +122,7 @@
           "content_type_filter": "all",
           "sender_filter": "private",
           "ignore_bots": true
-        },
-        "prompt": "New Telegram message from ${trigger.from_first_name} (@${trigger.from_username}):\n${trigger.text}"
+        }
       },
       "reply": {
         "type": "telegramSend",
@@ -180,8 +177,7 @@
           "require_mention": false,
           "require_attachment": false,
           "ignore_bots": true
-        },
-        "prompt": "New Discord message from ${trigger.author_display_name} in #${trigger.channel_name}:\n${trigger.content}"
+        }
       },
       "reply": {
         "type": "discordSend",
@@ -228,8 +224,7 @@
           "label_filter": "INBOX",
           "mark_as_read": false,
           "poll_interval": 60
-        },
-        "prompt": "New email from ${trigger.from}\nSubject: ${trigger.subject}\n\n${trigger.body_text}"
+        }
       },
       "reply": {
         "type": "googleGmail",
@@ -297,8 +292,7 @@
           "folder": "inbox",
           "mark_as_read": false,
           "poll_interval": 60
-        },
-        "prompt": "New email from ${trigger.from_name} <${trigger.from}>\nSubject: ${trigger.subject}\n\n${trigger.body}"
+        }
       },
       "reply": {
         "type": "msMail",
@@ -363,8 +357,7 @@
           "folder": "INBOX",
           "mark_as_read": false,
           "poll_interval": 60
-        },
-        "prompt": "New email:\n${trigger.raw}"
+        }
       },
       "reply": null,
       "notify_owner": {

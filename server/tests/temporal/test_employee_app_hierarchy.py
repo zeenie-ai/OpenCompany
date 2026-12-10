@@ -15,14 +15,15 @@ from services.temporal.trigger_listener_workflow import _build_run_graph
 from tests.services.employees.test_team_plan_admission import hierarchical_inbox_assistant
 from tests.temporal.test_employee_hierarchy_runtime import hierarchy
 
+#: The wake rule frozen in the "gmail_rule" hire (and asked for, without
+#: effect, in the "schedule" one).
 RULE = "a customer asks about an order"
-SCHEDULE = {"kind": "schedule", "every": "day", "at": "08:00"}
 
 
 @pytest.fixture
 def hierarchy_graph(request):
-    trigger = SCHEDULE if request.param == "schedule" else None
-    return hierarchical_inbox_assistant(trigger, wake_rule=RULE if request.param == "gmail_rule" else "")
+    """An existing version-3 hire: "gmail", "gmail_rule" or "schedule"."""
+    return hierarchical_inbox_assistant(request.param)
 
 
 @pytest.fixture
@@ -121,9 +122,14 @@ async def test_an_admitted_email_is_never_dropped_by_a_retried_bootstrap(real_da
 
 
 def test_a_schedule_hire_keeps_no_wake_rule():
-    built = hierarchical_inbox_assistant(SCHEDULE, wake_rule=RULE)
+    from services.employees.triage import takes_wake_rule
 
-    assert "wake_rule" not in built.team_plan
+    schedule, email = hierarchical_inbox_assistant("schedule"), hierarchical_inbox_assistant("gmail")
+
+    # Its recipe kept no rule, and triage never takes one for a schedule.
+    assert schedule.trigger["kind"] == "schedule" and "wake_rule" not in schedule.team_plan
+    assert not takes_wake_rule(schedule.team_plan, schedule.nodes)
+    assert takes_wake_rule(email.team_plan, email.nodes)
 
 
 @pytest.mark.parametrize("hierarchy_graph", ["gmail", "schedule"], indirect=True)

@@ -42,6 +42,7 @@ from services.employee_team_connection import (
     EmployeeTeamValidationError, employee_team_connection_issues, is_employee_team_edge, validate_employee_team_connection,
 )
 from services.plugin.edge_walker import (
+    TEAM_DEPTH_LIMIT,
     TEAM_LEAD_TYPES,
     TEAMMATE_HANDLE,
     build_teammate_descriptors,
@@ -245,23 +246,13 @@ async def validate_workflow(
         team_edges.append((target["id"], source["id"]))
 
     for lead_id in sorted({lead for lead, _ in team_edges}):
+        # Teammates of one type are told apart by their labels
+        # (build_teammate_descriptors), so a lead may have several; only a
+        # name two of them would share is ambiguous.
         descriptors = build_teammate_descriptors(lead_id, {"nodes": nodes, "edges": edges})
-        managed_lead = any((plan := (n.get("data") or {}).get("employee_team_plan") or {}).get("version") == 3
-                           and any(m.get("node_id") == lead_id for m in plan.get("members", [])) for n in nodes)
-        by_type: Dict[str, List[Dict[str, Any]]] = {}
         by_name: Dict[str, List[Dict[str, Any]]] = {}
         for descriptor in descriptors:
-            by_type.setdefault(descriptor["node_type"], []).append(descriptor)
             by_name.setdefault(descriptor["delegate_tool_name"], []).append(descriptor)
-        for teammate_type, duplicates in sorted(by_type.items()):
-            if not managed_lead and teammate_type != "aiAgent" and len(duplicates) > 1:
-                errors.append({
-                    "code": "DUPLICATE_TEAMMATE_TYPE",
-                    "node_id": lead_id,
-                    "node_type": teammate_type,
-                    "nodes": sorted(item["node_id"] for item in duplicates),
-                    "message": f"Team lead {lead_id!r} may connect only one {teammate_type!r} teammate",
-                })
         for name, duplicates in sorted(by_name.items()):
             if len(duplicates) > 1:
                 errors.append({
@@ -284,11 +275,9 @@ async def validate_workflow(
             cycle_nodes.update(path[path.index(node_id):] + [node_id])
             return
         next_path = [*path, node_id]
-        # At most two delegated child layers beneath a root lead.
-        root_plan = (node_by_id[next_path[0]].get("data") or {}).get("employee_team_plan") or {}
-        depth_limit = 3 if root_plan.get("version") == 3 and (
-            len(next_path) > 1 and next_path[1] == root_plan.get("orchestrator_node_id")) else 2
-        if len(next_path) - 1 > depth_limit:
+        # At most three teammate layers beneath a root lead (an AI Employee,
+        # its Orchestrator, a manager and its workers).
+        if len(next_path) - 1 > TEAM_DEPTH_LIMIT:
             depth_nodes.update(next_path)
             return
         for child_id in delegation_graph.get(node_id, []):

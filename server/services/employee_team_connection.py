@@ -54,6 +54,34 @@ def manager_review_additions(owner: str, position: tuple[float, float], *, prefi
                           edges=(*board.edges, Edge(review.ref, "output-main", owner, "input-task")))
 
 
+def agent_additions(node_type: str, parameters: Mapping[str, Any], position: tuple[float, float], *,
+                    label: str | None = None, prefix: str = ""):
+    """One agent as every surface creates it (Dev's palette, Agent Builder, a
+    Home hire): the agent and its Context; a team lead (Orchestrator, AI
+    Employee) also gets its Task Manager, Task Completed trigger and Lead
+    instructions; a Coding Agent comes with its Pi tools. Node refs are
+    ``prefix`` + agent, context, task_manager, task_trigger and lead_skills."""
+    from services.agent_role import TEAM_LEAD_TYPES
+    from services.graph_build import GraphAdditions, NewNode, skill_edge
+    from services.node_registry import get_node_class
+
+    agent = prefix + "agent"
+    if node_type == "coding_agent":
+        from services.coding_agent_recipe import coding_agent_additions
+        return coding_agent_additions(agent_parameters=parameters, position=position, agent_ref=agent)
+    cls = get_node_class(node_type)
+    x, y = position
+    nodes = [NewNode(agent, node_type, label or getattr(cls, "display_name", "") or node_type, dict(parameters), position)]
+    if getattr(cls, "requires_context", False):
+        nodes.append(NewNode(prefix + "context", "context", "Context", position=(x, y + 180), context_of=agent))
+    if node_type not in TEAM_LEAD_TYPES:
+        return GraphAdditions(nodes=tuple(nodes))
+    manager = manager_review_additions(agent, position, prefix=prefix)
+    skills = NewNode(prefix + "lead_skills", "masterSkill", "Lead instructions", employee_skill_parameters("lead"),
+                     position=(x + 220, y + 180))
+    return GraphAdditions(nodes=(*nodes, *manager.nodes, skills), edges=(*manager.edges, skill_edge(skills.ref, agent)))
+
+
 def employee_skill_parameters(role: Literal["lead", "talk"]) -> dict:
     """Default editable skills for the employee's lead or conversational contact."""
     from services.employees.policy import SKILL_TOOL_ENTRY, SKILL_TOOL_NAME
@@ -111,6 +139,27 @@ def connected_task_manager_ids(graph: Mapping[str, Any], owner: str) -> list[str
 def connected_master_skill_ids(graph: Mapping[str, Any], owner: str) -> list[str]:
     """Master Skills on an agent's Skill input, one per edge including duplicates."""
     return _connected_ids(graph, owner, "masterSkill", "input-skill")
+
+
+def team_members(graph: Mapping[str, Any], root: str) -> dict[str, str]:
+    """Each agent below ``root`` on the team handles, with the manager it
+    reports to: the agents wired into ``root``'s Team input
+    (``input-teammates``), then the agents wired into theirs, and so on, in
+    that order. An agent reached twice keeps the first manager found."""
+    from services.workspace_capabilities import is_registered_agent
+
+    agents = {node.get("id") for node in graph.get("nodes", [])
+              if node.get("id") and is_registered_agent(str(node.get("type") or ""))}
+    members: dict[str, str] = {}
+    managers = [root]
+    for manager in managers:  # grows as members are found
+        for edge in graph.get("edges", []):
+            source = edge.get("source")
+            if (edge.get("target") == manager and source in agents and source != root and source not in members
+                    and (edge.get("targetHandle") or edge.get("target_handle")) == "input-teammates"):
+                members[source] = manager
+                managers.append(source)
+    return members
 
 
 def _validate_assigned_node(graph: Mapping[str, Any], owner: str, assigned: str, node_type: str,

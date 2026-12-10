@@ -126,6 +126,7 @@ def _query(params: Dict[str, Any]) -> Dict[str, Any]:
 class MailReceiveNode(PollingTriggerNode):
     type = "msMailReceive"
     event_type = "ms_mail_received"
+    event_message = "New email from {from_name} <{from}>\nSubject: {subject}\n\n{body}"
     display_name = "Outlook Mail Receive"
     subtitle = "Inbound Email"
     group = ("microsoft", "trigger")

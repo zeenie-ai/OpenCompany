@@ -308,7 +308,8 @@ async def plan_conversion(database: Any, workflow_id: str, owner_id: str, *, ena
     employee = await get_by_workflow(database, workflow_id)
     if not workflow or not employee or employee.owner_id != owner_id or (workflow.data or {}).get("owner_id", "owner") != owner_id:
         return {"success": False, "error": "not_found"}
-    if employee.team_plan:
+    from services.employees.builder import editor_team
+    if employee.team_plan or editor_team(employee):
         return {"success": True, "already_has_team": True}
     source = await _snapshot(database, workflow, employee)
     if not _recognizable(source):

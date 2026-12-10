@@ -2,22 +2,29 @@
 
 Read the existing ledgers and live phase cache only: polling must never
 dispatch work, reconcile Temporal, or fetch a task's execution trace.
+
+``get_employee_team_tasks {workflow_id}`` -> ``{success, generation, steps,
+truncated}``: the tasks of a hire wired as the editor wires an AI Employee
+(:func:`team_tasks`), for the workflow's owner only (``not_found`` for
+anyone else and for the internal socket, ``invalid_request`` without an id).
 """
 from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta, timezone
-from typing import Any, Mapping
+from typing import Any, Dict, Mapping
 
 from sqlalchemy import case
 from sqlalchemy.orm import load_only
 from sqlmodel import select
 
 from core.logging import get_logger
+from models.agent_instances import AgentInstance, AgentRun
 from models.chat import ChatRun, LIVE_STATES
 from models.database import AgentTeam, TeamMember, TeamTask
-from models.employees import EmployeeJob
+from models.employees import Employee, EmployeeJob
 from services.employees.graph_index import index_graph
+from services.plugin.ws import ws_response
 
 logger = get_logger(__name__)
 MAX_STEPS = 20
@@ -56,6 +63,41 @@ def _step(step_id: str, label: str, member: str, status: str, *, node_id: str | 
     return {"id": step_id, "label": label, "member": member, "node_id": node_id,
             "status": _state(status), "started_at": _iso(started_at), "updated_at": _iso(updated_at),
             "finished_at": _iso(finished_at)}
+
+
+def _task_step(task: Any, member: str) -> dict:
+    """One team task as a step: its title, who has it, its state and how it
+    ended. Never its mission, result, context or usage."""
+    status = "stopping" if task.cancellation_requested and task.status in ACTIVE_TASKS else task.status
+    step = _step(f"task:{task.id}", _label(task.title, "Assigned task"), member, status, node_id=task.assigned_to,
+                 started_at=task.started_at or task.created_at, updated_at=task.completed_at or task.started_at or task.created_at,
+                 finished_at=task.completed_at)
+    auto = (task.context or {}).get("auto_accepted") or {}
+    if task.reviewed_blocker:
+        step["outcome"] = "reviewed_blocker"
+    elif status == "cancelled" and task.cancellation_reason == "parent_attempt_closed":
+        step["outcome"] = "parent_closed"
+    elif status == "accepted" and auto.get("attempt") == task.current_attempt:
+        # Accepted by a calibrated judgment (agent_instances/auto_review.py).
+        step["outcome"] = "auto_accepted"
+    return step
+
+
+def _hold(steps: list[dict]) -> None:
+    """A paused generation moves nothing: its open steps wait."""
+    for step in steps:
+        if step["status"] in {"queued", "running", "reviewing", "stopping"}:
+            step["status"] = "waiting"
+
+
+async def _lists_team_tasks(session: Any, workflow_id: str) -> bool:
+    """Whether the employee is a hire wired as the editor wires an AI
+    Employee, whose page lists its team's tasks apart (:func:`team_tasks`)."""
+    from services.employees.builder import editor_team
+
+    row = (await session.execute(select(Employee.team_plan, Employee.builder_version)
+        .where(Employee.workflow_id == workflow_id).limit(1))).first()
+    return editor_team(row)
 
 
 def _live_steps(workflow_id: str, graph: Mapping, now: datetime, control: Any = None) -> list[dict]:
@@ -151,7 +193,8 @@ async def work_progress(database: Any, workflow: Any, *, control: Any = None,
             team = None
             if job and job.team_id:
                 team = (await session.execute(select(AgentTeam.id, AgentTeam.created_at).where(AgentTeam.id == job.team_id, AgentTeam.workflow_id == workflow.id))).first()
-            elif not job:
+            elif not job and not await _lists_team_tasks(session, workflow.id):
+                # An editor-team hire's tasks show in their own list, not twice.
                 team = (await session.execute(select(AgentTeam.id, AgentTeam.created_at).where(AgentTeam.workflow_id == workflow.id, AgentTeam.status == "active")
                     .order_by(AgentTeam.created_at.desc()).limit(1))).first()
             if job:
@@ -177,20 +220,7 @@ async def work_progress(database: Any, workflow: Any, *, control: Any = None,
                 truncated = len(tasks) > MAX_STEPS
                 for task in tasks[:MAX_STEPS]:
                     node_id = task.assigned_to
-                    status = "stopping" if task.cancellation_requested and task.status in ACTIVE_TASKS else task.status
-                    step = _step(f"task:{task.id}", _label(task.title, "Assigned task"),
-                        _label(index.labels.get(node_id) or member_labels.get(node_id), "Team member"), status, node_id=node_id,
-                        started_at=task.started_at or task.created_at, updated_at=task.completed_at or task.started_at or task.created_at,
-                        finished_at=task.completed_at)
-                    auto = (task.context or {}).get("auto_accepted") or {}
-                    if task.reviewed_blocker:
-                        step["outcome"] = "reviewed_blocker"
-                    elif status == "cancelled" and task.cancellation_reason == "parent_attempt_closed":
-                        step["outcome"] = "parent_closed"
-                    elif status == "accepted" and auto.get("attempt") == task.current_attempt:
-                        # Accepted by a calibrated judgment (agent_instances/auto_review.py).
-                        step["outcome"] = "auto_accepted"
-                    steps.append(step)
+                    steps.append(_task_step(task, _label(index.labels.get(node_id) or member_labels.get(node_id), "Team member")))
                     updates.append(_moment(task.completed_at or task.started_at or task.created_at))
             chats = (await session.execute(select(ChatRun.run_id, ChatRun.state, ChatRun.created_at, ChatRun.started_at, ChatRun.steps)
                 .where(ChatRun.workflow_id == workflow.id, ChatRun.state.in_(LIVE_STATES))
@@ -240,9 +270,7 @@ async def work_progress(database: Any, workflow: Any, *, control: Any = None,
     paused = getattr(control, "status", None) in {"paused", "pausing"} and (steps or state in {"queued", "running", "waiting", "reviewing", "stopping"})
     if paused:
         state = "waiting"
-        for step in steps:
-            if step["status"] in {"queued", "running", "reviewing", "stopping"}:
-                step["status"] = "waiting"
+        _hold(steps)
     active = [step["status"] for step in steps if step["status"] not in {"done", "failed", "cancelled"}]
     if not state and steps:
         statuses = {step["status"] for step in steps}
@@ -270,3 +298,62 @@ async def work_progress(database: Any, workflow: Any, *, control: Any = None,
             "started_at": _iso(min(filter(None, starts), default=None)),
             "updated_at": _iso(max(filter(None, updates), default=None)),
             "steps": steps[:MAX_STEPS], "truncated": truncated or len(steps) > MAX_STEPS}
+
+
+async def team_tasks(database: Any, workflow: Any, control: Any) -> dict:
+    """The task board of a hire wired as the editor wires an AI Employee, in
+    its live generation: what the AI Employee handed its Orchestrator and
+    what that handed its specialists. Each step adds ``parent_id``, the step
+    of the task it was assigned from, or null for the AI Employee's handoffs.
+
+    Open tasks first, then the newest, at most MAX_STEPS (``truncated`` when
+    there were more). Who has a task comes from the generation's graph, then
+    the team's members. No mission, result, context or usage leaves here.
+    Never started, or Reset since: no generation and no tasks.
+    """
+    generation = getattr(control, "generation", None)
+    if generation is None or getattr(control, "status", None) == "reset":
+        return {"generation": None, "steps": [], "truncated": False}
+    snapshot = getattr(control, "graph_snapshot", None)
+    index = index_graph(snapshot if isinstance(snapshot, Mapping) and snapshot.get("nodes") else getattr(workflow, "data", None))
+    async with database.get_session() as session:
+        rows = (await session.execute(select(TeamTask, AgentRun.task_id).options(load_only(
+            TeamTask.id, TeamTask.team_id, TeamTask.title, TeamTask.assigned_to, TeamTask.status, TeamTask.cancellation_requested,
+            TeamTask.cancellation_reason, TeamTask.assigning_run_id, TeamTask.current_attempt, TeamTask.context,
+            TeamTask.created_at, TeamTask.started_at, TeamTask.completed_at))
+            .join(AgentInstance, AgentInstance.id == TeamTask.assigned_instance_id)
+            # An agent assigns from a run on its own task: that is the parent.
+            .outerjoin(AgentRun, AgentRun.id == TeamTask.assigning_run_id)
+            .where(AgentInstance.workflow_id == workflow.id, AgentInstance.generation == generation,
+                   TeamTask.workflow_id == workflow.id, TeamTask.protocol_version == 1)
+            .order_by(case((TeamTask.status.in_(ACTIVE_TASKS), 0), else_=1), TeamTask.created_at.desc(), TeamTask.id)
+            .limit(MAX_STEPS + 1))).all()
+        team_ids = {task.team_id for task, _ in rows}
+        members = {member.agent_node_id: member.agent_label for member in (await session.execute(
+            select(TeamMember.agent_node_id, TeamMember.agent_label).where(TeamMember.team_id.in_(team_ids)).limit(100))).all()
+        } if team_ids else {}
+    steps = []
+    for task, parent in rows[:MAX_STEPS]:
+        step = _task_step(task, _label(index.labels.get(task.assigned_to) or members.get(task.assigned_to), "Team member"))
+        step["parent_id"] = f"task:{parent}" if parent else None
+        steps.append(step)
+    if getattr(control, "status", None) in {"paused", "pausing"}:
+        _hold(steps)
+    return {"generation": generation, "steps": steps, "truncated": len(rows) > MAX_STEPS}
+
+
+@ws_response
+async def handle_get_employee_team_tasks(data: Dict[str, Any], websocket: Any) -> Dict[str, Any]:
+    from core.container import container
+    from services.employees.handlers import _owns
+
+    workflow_id = str(data.get("workflow_id") or "").strip()
+    if not workflow_id:
+        return {"success": False, "error": "invalid_request"}
+    database = container.database()
+    # _owns refuses the internal socket and everyone but the workflow's owner.
+    workflow = await database.get_workflow(workflow_id) if await _owns(database, websocket, workflow_id) else None
+    if workflow is None:
+        return {"success": False, "error": "not_found", "workflow_id": workflow_id}
+    control = await database.get_latest_workflow_control(workflow_id)
+    return {"success": True, **await team_tasks(database, workflow, control)}
