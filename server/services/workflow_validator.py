@@ -297,7 +297,7 @@ async def validate_workflow(
             "code": "TEAM_DEPTH_EXCEEDED",
             "node_id": None,
             "nodes": sorted(depth_nodes),
-            "message": "Team delegation exceeds the maximum of two child layers",
+            "message": f"Team delegation exceeds the maximum of {TEAM_DEPTH_LIMIT} teammate layers",
         })
     # 2. Unknown node types — plugin not installed on this instance. Errors.
     # 3. Per-node Pydantic param validation. Warnings (matches runtime
