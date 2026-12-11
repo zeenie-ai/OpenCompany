@@ -1153,9 +1153,9 @@ class BaseNode:
         if payload is None:
             return
         try:
-            import orjson
+            from pydantic_core import to_json
 
-            size = len(orjson.dumps(payload, default=str))
+            size = len(to_json(payload, inf_nan_mode="null", fallback=str))
         except Exception:
             # Sizing is diagnostics; never fail a result over it.
             return

@@ -35,8 +35,7 @@ from collections import OrderedDict, deque
 from contextlib import suppress
 from typing import Any, AsyncIterator, Awaitable, Callable, Deque, Dict, List, Mapping, Optional, Protocol, Set
 
-import orjson
-from pydantic_core import to_jsonable_python
+from pydantic_core import to_json
 
 from core.logging import get_logger
 from services.chat.config import hub_setting
@@ -76,7 +75,7 @@ Connect = Callable[[], Awaitable[RelayConnection]]
 
 
 def _dumps(value: Any) -> str:
-    return orjson.dumps(value, default=to_jsonable_python).decode()
+    return to_json(value, inf_nan_mode="null").decode()
 
 
 class _LLMWaitCache:

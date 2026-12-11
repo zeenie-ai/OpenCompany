@@ -45,9 +45,8 @@ dependencies = [
     # Google Maps
     "googlemaps>=4.10.0",
 
-    # Logging & Serialization
+    # Logging
     "structlog>=24.1.0",
-    "orjson>=3.9.0",
 
     # Tracing / benchmarking (OpenTelemetry — industry standard)
     # Security floor: <1.45.1 carries GHSA-xcq7-p3pf-p88h (CVE-2026-114603),

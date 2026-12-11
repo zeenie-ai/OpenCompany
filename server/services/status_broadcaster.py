@@ -5,9 +5,9 @@ Supports all node types, variable updates, and workflow state changes.
 """
 
 import asyncio
-import orjson
 from typing import Set, Dict, Any, Optional, List
 from fastapi import WebSocket
+from pydantic_core import to_json
 from starlette.websockets import WebSocketState
 from opentelemetry import trace
 
@@ -38,9 +38,7 @@ def _elide_for_cache(output: Any) -> Any:
     if output is None:
         return output
     try:
-        import orjson
-
-        size = len(orjson.dumps(output, default=str))
+        size = len(to_json(output, inf_nan_mode="null", fallback=str))
     except Exception:
         # Unsizeable means unknown, and unknown is not a reason to discard.
         return output
@@ -257,7 +255,7 @@ class StatusBroadcaster:
         if not connections_list:
             return
 
-        message_bytes = orjson.dumps(message).decode()
+        message_bytes = to_json(message, inf_nan_mode="null").decode()
         disconnected: set[WebSocket] = set()
 
         async def send_to_client(connection: WebSocket):

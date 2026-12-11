@@ -64,7 +64,7 @@ class TestAudioRefCannotCarryBytes:
             AudioRef(path="audio/a.wav", filename="a.wav", audio_base64="AAAA")
 
     def test_serializes_far_below_the_temporal_warning_threshold(self):
-        import orjson
+        from pydantic_core import to_json
 
         ref = AudioRef(
             path="audio/some-fairly-long-generated-name-1a2b3c.wav",
@@ -79,7 +79,7 @@ class TestAudioRefCannotCarryBytes:
             sha256="a" * 64,
             url="/api/workspace/019f99e2/files/audio/some-name.wav",
         )
-        size = len(orjson.dumps(ref.model_dump(mode="json")))
+        size = len(to_json(ref.model_dump(mode="json")))
         assert size < 1024
         # The whole point: thousands of refs still fit inside one payload.
         assert TEMPORAL_PAYLOAD_WARN_BYTES // size > 500

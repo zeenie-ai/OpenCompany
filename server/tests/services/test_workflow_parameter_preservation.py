@@ -106,8 +106,8 @@ def patched_handlers(recording_db, tmp_path):
     """Wire the storage handlers to the recording DB.
 
     Mirrors the fixture in ``test_workflow_rename.py``: ``status_broadcaster``
-    is stubbed at the ``sys.modules`` level because the real module imports
-    ``orjson``, which the unit-test env does not install.
+    is stubbed at the ``sys.modules`` level, where the handler's lazy import
+    finds the spy.
     """
     from services.workflow_storage import handlers
 

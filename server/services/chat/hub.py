@@ -32,7 +32,7 @@ from collections import OrderedDict, deque
 from typing import Any, Deque, Dict, Mapping, Optional, Set
 from uuid import uuid4
 
-import orjson
+from pydantic_core import to_json
 from starlette.websockets import WebSocketState
 
 from core.logging import get_logger
@@ -206,7 +206,7 @@ class ChatRunHub:
         self._live[run_id] = reducer.apply_event(self._live.get(run_id) or reducer.empty_snapshot(run_id), payload)
         if suffix in TERMINAL_SUFFIXES:
             self._end(run_id)
-        self._fan_out(session_id, orjson.dumps({"type": RUN_WIRE_KEY, "data": payload}).decode())
+        self._fan_out(session_id, to_json({"type": RUN_WIRE_KEY, "data": payload}, inf_nan_mode="null").decode())
         return event
 
     def _end(self, run_id: str) -> None:
@@ -248,7 +248,7 @@ class ChatRunHub:
                 "value": {},
             },
         )
-        return orjson.dumps({"type": RUN_WIRE_KEY, "data": event.model_dump(mode="json", exclude_none=True)}).decode()
+        return to_json({"type": RUN_WIRE_KEY, "data": event.model_dump(mode="json", exclude_none=True)}, inf_nan_mode="null").decode()
 
 
 _hub: Optional[ChatRunHub] = None

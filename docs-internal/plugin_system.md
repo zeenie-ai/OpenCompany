@@ -139,7 +139,7 @@ Practical rules for plugin authors:
 
 1. Prefer returning the `Output` model instance (`return ExampleOutput(...)`). Dicts work but get validated.
 2. `Output` models declare `extra="allow"` + all-`Optional` fields by convention — extra context keys pass through; only type mismatches fail.
-3. Never put raw backend or SDK objects (for example a native filesystem `ReadResult` or provider response object) into the result — unwrap to plain fields. Everything downstream (JSON column, orjson WS broadcast, `_serialise_tool_result`) expects JSON-compatible data.
+3. Never put raw backend or SDK objects (for example a native filesystem `ReadResult` or provider response object) into the result — unwrap to plain fields. Everything downstream (JSON column, WS broadcast, `_serialise_tool_result`) expects JSON-compatible data.
 4. LLM-facing string formatting is the dispatcher's job (`_serialise_tool_result` JSON-dumps the whole payload) — return real lists/dicts, not pre-stringified JSON.
 5. Params fields that may receive LLM-stringified JSON (Gemini sometimes stringifies array/object args in tool calls) coerce at the boundary with `field_validator(..., mode="before")` — see `AndroidServiceParams._coerce_parameters` and `WriteTodosParams._coerce_todos` for the canonical shape.
 

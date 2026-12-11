@@ -269,7 +269,7 @@ class TestNodeExecution:
 
     async def test_output_stays_well_under_the_temporal_warning_budget(self, tmp_path):
         """1000 FileRef rows must not approach the payload ceiling."""
-        import orjson
+        from pydantic_core import to_json
 
         from nodes.filesystem.gallery import GalleryNode, GalleryParams
         from services.media.limits import TEMPORAL_PAYLOAD_ERROR_BYTES
@@ -286,7 +286,7 @@ class TestNodeExecution:
         )
         result = await GalleryNode().list_files(ctx, GalleryParams(limit=1000))
 
-        size = len(orjson.dumps(result.model_dump(mode="json")))
+        size = len(to_json(result.model_dump(mode="json")))
         assert size < TEMPORAL_PAYLOAD_ERROR_BYTES
 
 

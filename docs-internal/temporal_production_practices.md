@@ -330,7 +330,7 @@ Items are grouped by the owner's four problem areas: runs that wedge or hang; re
 - **How it happens.** The default converter calls `json.dumps` with `ensure_ascii` left on (`temporalio/converter/_payload_converter.py:793-795`). Every non-ASCII character becomes a 6-byte `\uXXXX` escape.
 - **Effects.**
   - Byte budgets hold 2 to 3 times fewer characters of Hindi, Chinese or Russian context.
-  - The node-result guard measures UTF-8 with orjson (`server/services/plugin/base.py:1139`), so its readable error fires late or not at all for such text.
+  - The node-result guard measures UTF-8 bytes (`server/services/plugin/base.py`), so its readable error fires late or not at all for such text.
 - **Change.** Measure node results with `json.dumps`, as the converter does. One line.
 - **Open question 4.** Writing raw UTF-8 instead would halve those payloads. The byte budgets would have to change with it, under a new `context_pressure_version`.
 

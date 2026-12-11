@@ -642,7 +642,7 @@ Full reference: [docs-internal/plugin_system.md → "Self-contained plugin folde
   SDK result objects (native filesystem `ReadResult`, httpx
   responses, …) must be unwrapped to plain fields before returning —
   the Output validation rejects them, and everything downstream
-  (`node_outputs` JSON column, orjson WS broadcast,
+  (`node_outputs` JSON column, WS broadcast,
   `_serialise_tool_result`) expects JSON-compatible data. Likewise
   return real lists/dicts, not pre-stringified JSON — LLM-facing
   serialization is the dispatcher's job.

@@ -91,9 +91,8 @@ def patched_handler_deps(fake_db, workspace_root):
 
     All three are patched here so the handler runs against the in-memory
     store + tmpdir workspace + spy broadcaster. ``status_broadcaster`` is
-    stubbed at the ``sys.modules`` level because the real module pulls in
-    ``orjson`` (not installed in the unit-test env) — the handler does a
-    lazy ``from services.status_broadcaster import get_status_broadcaster``
+    stubbed at the ``sys.modules`` level: the handler does a lazy
+    ``from services.status_broadcaster import get_status_broadcaster``
     inside the function body, so the sys.modules entry intercepts cleanly.
     """
     from services.workflow_storage import handlers
