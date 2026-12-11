@@ -12,9 +12,7 @@
       "type": "chatTrigger",
       "data": {
         "label": "Chat Trigger"
-      },
-      "width": 69,
-      "height": 86
+      }
     },
     {
       "id": "1:console:1",
@@ -25,9 +23,7 @@
       "type": "console",
       "data": {
         "label": "Console"
-      },
-      "width": 64,
-      "height": 86
+      }
     },
     {
       "id": "1:simpleMemory:1",
@@ -38,48 +34,29 @@
       "type": "simpleMemory",
       "data": {
         "label": "Memory"
-      },
-      "width": 64,
-      "height": 86
+      }
     },
     {
       "id": "1:writeTodos:1",
       "position": {
-        "x": 1440,
+        "x": 1420,
         "y": 740
       },
       "type": "writeTodos",
       "data": {
         "label": "Write Todos"
-      },
-      "width": 66,
-      "height": 86
+      }
     },
     {
       "id": "1:duckduckgoSearch:1",
       "position": {
-        "x": 1520,
+        "x": 1500,
         "y": 740
       },
       "type": "duckduckgoSearch",
       "data": {
         "label": "DuckDuckGo Search"
-      },
-      "width": 116,
-      "height": 86
-    },
-    {
-      "id": "1:browser:1",
-      "position": {
-        "x": 1660,
-        "y": 740
-      },
-      "type": "browser",
-      "data": {
-        "label": "Browser"
-      },
-      "width": 64,
-      "height": 86
+      }
     },
     {
       "id": "1:fileRead:1",
@@ -90,9 +67,7 @@
       "type": "fileRead",
       "data": {
         "label": "File Read"
-      },
-      "width": 64,
-      "height": 86
+      }
     },
     {
       "id": "1:fileModify:1",
@@ -103,9 +78,7 @@
       "type": "fileModify",
       "data": {
         "label": "File Modify"
-      },
-      "width": 64,
-      "height": 86
+      }
     },
     {
       "id": "1:shell:1",
@@ -116,9 +89,7 @@
       "type": "shell",
       "data": {
         "label": "Shell"
-      },
-      "width": 64,
-      "height": 86
+      }
     },
     {
       "id": "1:fsSearch:1",
@@ -129,9 +100,7 @@
       "type": "fsSearch",
       "data": {
         "label": "FS Search"
-      },
-      "width": 64,
-      "height": 86
+      }
     },
     {
       "id": "1:processManager:1",
@@ -142,9 +111,7 @@
       "type": "processManager",
       "data": {
         "label": "Process Manager"
-      },
-      "width": 98,
-      "height": 86
+      }
     },
     {
       "id": "1:pythonExecutor:1",
@@ -155,9 +122,7 @@
       "type": "pythonExecutor",
       "data": {
         "label": "Python Executor"
-      },
-      "width": 93,
-      "height": 86
+      }
     },
     {
       "id": "1:aiAgent:1",
@@ -168,9 +133,7 @@
       "type": "aiAgent",
       "data": {
         "label": "AI Agent"
-      },
-      "width": 300,
-      "height": 200
+      }
     },
     {
       "id": "1:masterSkill:1",
@@ -181,9 +144,7 @@
       "type": "masterSkill",
       "data": {
         "label": "Master Skill"
-      },
-      "width": 67,
-      "height": 86
+      }
     },
     {
       "id": "1:vercelAction:1",
@@ -194,22 +155,18 @@
       "type": "vercelAction",
       "data": {
         "label": "Vercel"
-      },
-      "width": 64,
-      "height": 86
+      }
     },
     {
       "id": "1:perplexitySearch:1",
       "position": {
-        "x": 2460,
+        "x": 1640,
         "y": 740
       },
       "type": "perplexitySearch",
       "data": {
         "label": "Perplexity Search"
-      },
-      "width": 99,
-      "height": 86
+      }
     },
     {
       "id": "1:context:1",
@@ -222,15 +179,13 @@
         "agentNodeId": "1:aiAgent:1",
         "label": "Context",
         "systemManaged": true
-      },
-      "width": 64,
-      "height": 86
+      }
     },
     {
       "id": "1:chatReply:1",
       "position": {
-        "x": 1580,
-        "y": 360
+        "x": 1720,
+        "y": 400
       },
       "type": "chatReply",
       "data": {
@@ -241,7 +196,7 @@
   "edges": [
     {
       "animated": true,
-      "id": "e-chatTrigger-17883377587790-a4adc2-aiAgent-178833775877912-a4adc2-1788337758779-a4adc2",
+      "id": "e-chatTrigger-17967399352520-8e4ac2-aiAgent-179673993525212-8e4ac2-1796739935252-8e4ac2",
       "source": "1:chatTrigger:1",
       "sourceHandle": "output-main",
       "target": "1:aiAgent:1",
@@ -250,7 +205,7 @@
     },
     {
       "animated": true,
-      "id": "e-aiAgent-178833775877912-a4adc2-console-17883377587791-a4adc2-1788337758779-a4adc2",
+      "id": "e-aiAgent-179673993525212-8e4ac2-console-17967399352521-8e4ac2-1796739935252-8e4ac2",
       "source": "1:aiAgent:1",
       "sourceHandle": "output-main",
       "target": "1:console:1",
@@ -259,7 +214,7 @@
     },
     {
       "animated": true,
-      "id": "e-masterSkill-178833775877913-a4adc2-aiAgent-178833775877912-a4adc2-1788337758779-a4adc2",
+      "id": "e-masterSkill-179673993525213-8e4ac2-aiAgent-179673993525212-8e4ac2-1796739935252-8e4ac2",
       "source": "1:masterSkill:1",
       "sourceHandle": "output-tool",
       "target": "1:aiAgent:1",
@@ -268,7 +223,7 @@
     },
     {
       "animated": true,
-      "id": "e-writeTodos-17883377587793-a4adc2-aiAgent-178833775877912-a4adc2-1788337758779-a4adc2",
+      "id": "e-writeTodos-17967399352523-8e4ac2-aiAgent-179673993525212-8e4ac2-1796739935252-8e4ac2",
       "source": "1:writeTodos:1",
       "sourceHandle": "output-tool",
       "target": "1:aiAgent:1",
@@ -277,7 +232,7 @@
     },
     {
       "animated": true,
-      "id": "e-fsSearch-17883377587799-a4adc2-aiAgent-178833775877912-a4adc2-1788337758779-a4adc2",
+      "id": "e-fsSearch-17967399352529-8e4ac2-aiAgent-179673993525212-8e4ac2-1796739935252-8e4ac2",
       "source": "1:fsSearch:1",
       "sourceHandle": "output-tool",
       "target": "1:aiAgent:1",
@@ -286,7 +241,7 @@
     },
     {
       "animated": true,
-      "id": "e-shell-17883377587798-a4adc2-aiAgent-178833775877912-a4adc2-1788337758779-a4adc2",
+      "id": "e-shell-17967399352528-8e4ac2-aiAgent-179673993525212-8e4ac2-1796739935252-8e4ac2",
       "source": "1:shell:1",
       "sourceHandle": "output-tool",
       "target": "1:aiAgent:1",
@@ -295,7 +250,7 @@
     },
     {
       "animated": true,
-      "id": "e-fileRead-17883377587796-a4adc2-aiAgent-178833775877912-a4adc2-1788337758779-a4adc2",
+      "id": "e-fileRead-17967399352526-8e4ac2-aiAgent-179673993525212-8e4ac2-1796739935252-8e4ac2",
       "source": "1:fileRead:1",
       "sourceHandle": "output-tool",
       "target": "1:aiAgent:1",
@@ -304,7 +259,7 @@
     },
     {
       "animated": true,
-      "id": "e-fileModify-17883377587797-a4adc2-aiAgent-178833775877912-a4adc2-1788337758779-a4adc2",
+      "id": "e-fileModify-17967399352527-8e4ac2-aiAgent-179673993525212-8e4ac2-1796739935252-8e4ac2",
       "source": "1:fileModify:1",
       "sourceHandle": "output-tool",
       "target": "1:aiAgent:1",
@@ -313,7 +268,7 @@
     },
     {
       "animated": true,
-      "id": "e-pythonExecutor-178833775877911-a4adc2-aiAgent-178833775877912-a4adc2-1788337758779-a4adc2",
+      "id": "e-pythonExecutor-179673993525211-8e4ac2-aiAgent-179673993525212-8e4ac2-1796739935252-8e4ac2",
       "source": "1:pythonExecutor:1",
       "sourceHandle": "output-tool",
       "target": "1:aiAgent:1",
@@ -322,7 +277,7 @@
     },
     {
       "animated": true,
-      "id": "e-processManager-178833775877910-a4adc2-aiAgent-178833775877912-a4adc2-1788337758779-a4adc2",
+      "id": "e-processManager-179673993525210-8e4ac2-aiAgent-179673993525212-8e4ac2-1796739935252-8e4ac2",
       "source": "1:processManager:1",
       "sourceHandle": "output-tool",
       "target": "1:aiAgent:1",
@@ -331,7 +286,7 @@
     },
     {
       "animated": true,
-      "id": "e-duckduckgoSearch-17883377587794-a4adc2-aiAgent-178833775877912-a4adc2-1788337758779-a4adc2",
+      "id": "e-duckduckgoSearch-17967399352524-8e4ac2-aiAgent-179673993525212-8e4ac2-1796739935252-8e4ac2",
       "source": "1:duckduckgoSearch:1",
       "sourceHandle": "output-tool",
       "target": "1:aiAgent:1",
@@ -340,16 +295,7 @@
     },
     {
       "animated": true,
-      "id": "e-browser-17883377587795-a4adc2-aiAgent-178833775877912-a4adc2-1788337758779-a4adc2",
-      "source": "1:browser:1",
-      "sourceHandle": "output-tool",
-      "target": "1:aiAgent:1",
-      "targetHandle": "input-tools",
-      "type": "smoothstep"
-    },
-    {
-      "animated": true,
-      "id": "e-vercelAction-178833775877914-a4adc2-aiAgent-178833775877912-a4adc2-1788337758779-a4adc2",
+      "id": "e-vercelAction-179673993525214-8e4ac2-aiAgent-179673993525212-8e4ac2-1796739935252-8e4ac2",
       "source": "1:vercelAction:1",
       "sourceHandle": "output-tool",
       "target": "1:aiAgent:1",
@@ -358,7 +304,7 @@
     },
     {
       "animated": true,
-      "id": "e-perplexitySearch-178833775877915-a4adc2-aiAgent-178833775877912-a4adc2-1788337758779-a4adc2",
+      "id": "e-perplexitySearch-179673993525215-8e4ac2-aiAgent-179673993525212-8e4ac2-1796739935252-8e4ac2",
       "source": "1:perplexitySearch:1",
       "sourceHandle": "output-tool",
       "target": "1:aiAgent:1",
@@ -366,14 +312,14 @@
       "type": "smoothstep"
     },
     {
-      "id": "e-simpleMemory-17883377587792-a4adc2-aiAgent-178833775877912-a4adc2-1788337758779-a4adc2",
+      "id": "e-simpleMemory-17967399352522-8e4ac2-aiAgent-179673993525212-8e4ac2-1796739935252-8e4ac2",
       "source": "1:simpleMemory:1",
       "sourceHandle": "output-tool",
       "target": "1:aiAgent:1",
       "targetHandle": "input-tools"
     },
     {
-      "id": "context-__context__-1-aiAgent-178833775877912-a4adc2-aiAgent-178833775877912-a4adc2",
+      "id": "e-context-179673993525216-8e4ac2-aiAgent-179673993525212-8e4ac2-1796739935252-8e4ac2",
       "source": "1:context:1",
       "sourceHandle": "output-context",
       "target": "1:aiAgent:1",
@@ -383,7 +329,7 @@
       }
     },
     {
-      "id": "e-1:aiAgent:1-output-main-1:chatReply:1-input-main",
+      "id": "e-aiAgent-179673993525212-8e4ac2-chatReply-179673993525217-8e4ac2-1796739935252-8e4ac2",
       "source": "1:aiAgent:1",
       "sourceHandle": "output-main",
       "target": "1:chatReply:1",
@@ -397,9 +343,9 @@
       }
     }
   ],
-  "createdAt": "2026-09-02T02:59:18.803Z",
-  "lastModified": "2026-09-03T15:52:13.809Z",
-  "version": "0.1.1",
+  "createdAt": "2026-12-08T08:55:35.325Z",
+  "lastModified": "2026-12-11T14:11:21.990Z",
+  "version": "0.3.2",
   "nodeParameters": {
     "1:console:1": {
       "label": "Console",
@@ -410,35 +356,6 @@
     },
     "1:simpleMemory:1": {
       "label": "Memory"
-    },
-    "1:browser:1": {
-      "operation": "navigate",
-      "url": "",
-      "selector": "",
-      "text": "",
-      "value": "",
-      "annotate": false,
-      "expression": "",
-      "direction": "down",
-      "amount": 500,
-      "commands": "[]",
-      "headed": true,
-      "browser": "chrome",
-      "proxy": "",
-      "session": "",
-      "timeout": 30,
-      "label": "Browser",
-      "tool_name": "browser",
-      "tool_description": "Control a web browser. Use snapshot to see the page (returns accessibility tree with @eN refs). Then click/type/fill with those refs. Workflow: navigate -> snapshot -> click/fill -> snapshot.",
-      "full_page": false,
-      "screenshot_format": "png",
-      "screenshot_quality": 80,
-      "auto_connect": false,
-      "executable_path": "",
-      "new_window": true,
-      "chrome_profile": "",
-      "action_delay": 0,
-      "user_agent": ""
     },
     "1:fileRead:1": {
       "file_path": "",
@@ -484,8 +401,8 @@
     },
     "1:aiAgent:1": {
       "prompt": "{{chattrigger.message}} {{telegramreceive.text}}",
-      "provider": "gemini",
-      "model": "gemini-3.5-flash",
+      "provider": "openrouter",
+      "model": "deepseek/deepseek-v4.1-flash",
       "system_message": "You are a helpful assistant",
       "label": "AI Agent"
     },
@@ -517,7 +434,7 @@
           "isCustomized": false
         },
         "browser-skill": {
-          "enabled": true,
+          "enabled": false,
           "instructions": "",
           "isCustomized": false
         },
@@ -671,10 +588,6 @@
       },
       {
         "type": "duckduckgoSearch",
-        "version": 1
-      },
-      {
-        "type": "browser",
         "version": 1
       },
       {

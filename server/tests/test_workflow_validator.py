@@ -464,14 +464,18 @@ class TestRemapNodeIds:
         """A Master Skill entry loads the skill named by its key, so a key no
         SKILL.md declares never reaches the file. The AI Employee example once
         enabled "subagent-skill" (the file is subagent-orchestration) with a
-        stored copy that taught the retired delegate_to_* calls."""
+        stored copy that taught the retired delegate_to_* calls. The skill the
+        editor writes for a team lead or a Talk contact has no file: its
+        instructions are in the entry."""
         import glob
         import json
 
         from core.paths import example_workflows_dir
+        from services.employee_team_connection import employee_skill_parameters
         from services.skill_loader import get_skill_loader
 
         known = {skill["name"] for skill in get_skill_loader().get_available_skills()}
+        known |= {key for role in ("lead", "talk") for key in employee_skill_parameters(role)["skills_config"]}
         unknown = []
         for path in sorted(glob.glob(str(example_workflows_dir() / "*.json"))):
             with open(path, encoding="utf-8") as fh:

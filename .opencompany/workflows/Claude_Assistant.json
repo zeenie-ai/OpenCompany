@@ -12,9 +12,7 @@
       "type": "chatTrigger",
       "data": {
         "label": "Chat Trigger"
-      },
-      "width": 69,
-      "height": 86
+      }
     },
     {
       "id": "3:console:1",
@@ -25,9 +23,7 @@
       "type": "console",
       "data": {
         "label": "Console"
-      },
-      "width": 64,
-      "height": 86
+      }
     },
     {
       "id": "3:simpleMemory:1",
@@ -38,9 +34,7 @@
       "type": "simpleMemory",
       "data": {
         "label": "Memory"
-      },
-      "width": 64,
-      "height": 86
+      }
     },
     {
       "id": "3:writeTodos:1",
@@ -51,35 +45,29 @@
       "type": "writeTodos",
       "data": {
         "label": "Write Todos"
-      },
-      "width": 66,
-      "height": 86
+      }
     },
     {
       "id": "3:telegramReceive:1",
       "position": {
-        "x": 920,
+        "x": 900,
         "y": 340
       },
       "type": "telegramReceive",
       "data": {
         "label": "Telegram Receive"
-      },
-      "width": 99,
-      "height": 86
+      }
     },
     {
       "id": "3:telegramSend:1",
       "position": {
-        "x": 1720,
-        "y": 380
+        "x": 2060,
+        "y": 360
       },
       "type": "telegramSend",
       "data": {
         "label": "Telegram Send"
-      },
-      "width": 84,
-      "height": 86
+      }
     },
     {
       "id": "3:masterSkill:1",
@@ -90,9 +78,7 @@
       "type": "masterSkill",
       "data": {
         "label": "Master Skill"
-      },
-      "width": 67,
-      "height": 86
+      }
     },
     {
       "id": "3:claude_code_agent:1",
@@ -103,22 +89,7 @@
       "type": "claude_code_agent",
       "data": {
         "label": "Claude Code"
-      },
-      "width": 300,
-      "height": 200
-    },
-    {
-      "id": "3:duckduckgoSearch:1",
-      "position": {
-        "x": 1680,
-        "y": 720
-      },
-      "type": "duckduckgoSearch",
-      "data": {
-        "label": "DuckDuckGo Search"
-      },
-      "width": 116,
-      "height": 86
+      }
     },
     {
       "id": "3:processManager:1",
@@ -129,22 +100,7 @@
       "type": "processManager",
       "data": {
         "label": "Process Manager"
-      },
-      "width": 98,
-      "height": 86
-    },
-    {
-      "id": "3:browser:1",
-      "position": {
-        "x": 1820,
-        "y": 720
-      },
-      "type": "browser",
-      "data": {
-        "label": "Browser"
-      },
-      "width": 64,
-      "height": 86
+      }
     },
     {
       "id": "3:fileModify:1",
@@ -155,9 +111,7 @@
       "type": "fileModify",
       "data": {
         "label": "File Modify"
-      },
-      "width": 64,
-      "height": 86
+      }
     },
     {
       "id": "3:fileRead:1",
@@ -168,9 +122,7 @@
       "type": "fileRead",
       "data": {
         "label": "File Read"
-      },
-      "width": 64,
-      "height": 86
+      }
     },
     {
       "id": "3:fsSearch:1",
@@ -181,22 +133,18 @@
       "type": "fsSearch",
       "data": {
         "label": "FS Search"
-      },
-      "width": 64,
-      "height": 86
+      }
     },
     {
       "id": "3:shell:1",
       "position": {
-        "x": 2260,
+        "x": 1820,
         "y": 720
       },
       "type": "shell",
       "data": {
         "label": "Shell"
-      },
-      "width": 64,
-      "height": 86
+      }
     },
     {
       "id": "3:context:1",
@@ -209,175 +157,199 @@
         "agentNodeId": "3:claude_code_agent:1",
         "label": "Context",
         "systemManaged": true
-      },
-      "width": 64,
-      "height": 86
+      }
     },
     {
       "id": "3:chatReply:1",
       "position": {
-        "x": 1720,
-        "y": 240
+        "x": 1760,
+        "y": 400
       },
       "type": "chatReply",
       "data": {
         "label": "Reply in Chat"
       }
+    },
+    {
+      "id": "3:gallery:1",
+      "position": {
+        "x": 2040,
+        "y": 500
+      },
+      "type": "gallery",
+      "data": {
+        "label": "Gallery"
+      }
+    },
+    {
+      "id": "3:pythonExecutor:1",
+      "position": {
+        "x": 2460,
+        "y": 720
+      },
+      "type": "pythonExecutor",
+      "data": {
+        "label": "Python Executor"
+      }
+    },
+    {
+      "id": "3:httpRequest:1",
+      "position": {
+        "x": 2360,
+        "y": 720
+      },
+      "type": "httpRequest",
+      "data": {
+        "label": "HTTP Request"
+      }
+    },
+    {
+      "id": "3:perplexitySearch:1",
+      "position": {
+        "x": 2240,
+        "y": 720
+      },
+      "type": "perplexitySearch",
+      "data": {
+        "label": "Perplexity Search"
+      }
+    },
+    {
+      "id": "3:vercelAction:1",
+      "position": {
+        "x": 1700,
+        "y": 720
+      },
+      "type": "vercelAction",
+      "data": {
+        "label": "Vercel"
+      }
     }
   ],
   "edges": [
     {
-      "animated": true,
-      "id": "e-telegramReceive-17883377602504-49d18b-claude_code_agent-17883377602507-49d18b-1788337760250-49d18b",
+      "id": "e-telegramReceive-17967399364844-6a1e27-claude_code_agent-17967399364847-6a1e27-1796739936484-6a1e27",
       "source": "3:telegramReceive:1",
       "sourceHandle": "output-main",
       "target": "3:claude_code_agent:1",
-      "targetHandle": "input-main",
-      "type": "smoothstep"
+      "targetHandle": "input-main"
     },
     {
-      "animated": true,
-      "id": "e-chatTrigger-17883377602500-49d18b-claude_code_agent-17883377602507-49d18b-1788337760250-49d18b",
+      "id": "e-chatTrigger-17967399364840-6a1e27-claude_code_agent-17967399364847-6a1e27-1796739936484-6a1e27",
       "source": "3:chatTrigger:1",
       "sourceHandle": "output-main",
       "target": "3:claude_code_agent:1",
-      "targetHandle": "input-main",
-      "type": "smoothstep"
+      "targetHandle": "input-main"
     },
     {
-      "animated": true,
-      "id": "e-claude_code_agent-17883377602507-49d18b-telegramSend-17883377602505-49d18b-1788337760250-49d18b",
-      "source": "3:claude_code_agent:1",
-      "sourceHandle": "output-main",
-      "target": "3:telegramSend:1",
-      "targetHandle": "input-main",
-      "type": "smoothstep"
-    },
-    {
-      "animated": true,
-      "id": "e-claude_code_agent-17883377602507-49d18b-console-17883377602501-49d18b-1788337760250-49d18b",
+      "id": "e-claude_code_agent-17967399364847-6a1e27-console-17967399364841-6a1e27-1796739936484-6a1e27",
       "source": "3:claude_code_agent:1",
       "sourceHandle": "output-main",
       "target": "3:console:1",
-      "targetHandle": "input-main",
-      "type": "smoothstep"
+      "targetHandle": "input-main"
     },
     {
-      "animated": true,
-      "id": "e-masterSkill-17883377602506-49d18b-claude_code_agent-17883377602507-49d18b-1788337760250-49d18b",
+      "id": "e-masterSkill-17967399364846-6a1e27-claude_code_agent-17967399364847-6a1e27-1796739936484-6a1e27",
       "source": "3:masterSkill:1",
       "sourceHandle": "output-tool",
       "target": "3:claude_code_agent:1",
-      "targetHandle": "input-skill",
-      "type": "smoothstep"
+      "targetHandle": "input-skill"
     },
     {
-      "animated": true,
-      "id": "e-writeTodos-17883377602503-49d18b-claude_code_agent-17883377602507-49d18b-1788337760250-49d18b",
+      "id": "e-writeTodos-17967399364843-6a1e27-claude_code_agent-17967399364847-6a1e27-1796739936484-6a1e27",
       "source": "3:writeTodos:1",
       "sourceHandle": "output-tool",
       "target": "3:claude_code_agent:1",
-      "targetHandle": "input-tools",
-      "type": "smoothstep"
+      "targetHandle": "input-tools"
     },
     {
-      "animated": true,
-      "id": "e-browser-178833776025010-49d18b-claude_code_agent-17883377602507-49d18b-1788337760250-49d18b",
-      "source": "3:browser:1",
-      "sourceHandle": "output-tool",
-      "target": "3:claude_code_agent:1",
-      "targetHandle": "input-tools",
-      "type": "smoothstep"
-    },
-    {
-      "animated": true,
-      "id": "e-processManager-17883377602509-49d18b-claude_code_agent-17883377602507-49d18b-1788337760250-49d18b",
+      "id": "e-processManager-17967399364849-6a1e27-claude_code_agent-17967399364847-6a1e27-1796739936484-6a1e27",
       "source": "3:processManager:1",
       "sourceHandle": "output-tool",
       "target": "3:claude_code_agent:1",
-      "targetHandle": "input-tools",
-      "type": "smoothstep"
+      "targetHandle": "input-tools"
     },
     {
-      "animated": true,
-      "id": "e-duckduckgoSearch-17883377602508-49d18b-claude_code_agent-17883377602507-49d18b-1788337760250-49d18b",
-      "source": "3:duckduckgoSearch:1",
-      "sourceHandle": "output-tool",
-      "target": "3:claude_code_agent:1",
-      "targetHandle": "input-tools",
-      "type": "smoothstep"
-    },
-    {
-      "animated": true,
-      "id": "e-fileModify-178833776025011-49d18b-claude_code_agent-17883377602507-49d18b-1788337760250-49d18b",
+      "id": "e-fileModify-179673993648411-6a1e27-claude_code_agent-17967399364847-6a1e27-1796739936484-6a1e27",
       "source": "3:fileModify:1",
       "sourceHandle": "output-tool",
       "target": "3:claude_code_agent:1",
-      "targetHandle": "input-tools",
-      "type": "smoothstep"
+      "targetHandle": "input-tools"
     },
     {
-      "animated": true,
-      "id": "e-fileRead-178833776025012-49d18b-claude_code_agent-17883377602507-49d18b-1788337760250-49d18b",
+      "id": "e-fileRead-179673993648412-6a1e27-claude_code_agent-17967399364847-6a1e27-1796739936484-6a1e27",
       "source": "3:fileRead:1",
       "sourceHandle": "output-tool",
       "target": "3:claude_code_agent:1",
-      "targetHandle": "input-tools",
-      "type": "smoothstep"
+      "targetHandle": "input-tools"
     },
     {
-      "animated": true,
-      "id": "e-fsSearch-178833776025013-49d18b-claude_code_agent-17883377602507-49d18b-1788337760250-49d18b",
+      "id": "e-fsSearch-179673993648413-6a1e27-claude_code_agent-17967399364847-6a1e27-1796739936484-6a1e27",
       "source": "3:fsSearch:1",
       "sourceHandle": "output-tool",
       "target": "3:claude_code_agent:1",
-      "targetHandle": "input-tools",
-      "type": "smoothstep"
+      "targetHandle": "input-tools"
     },
     {
-      "animated": true,
-      "id": "e-shell-178833776025014-49d18b-claude_code_agent-17883377602507-49d18b-1788337760250-49d18b",
+      "id": "e-shell-179673993648414-6a1e27-claude_code_agent-17967399364847-6a1e27-1796739936484-6a1e27",
       "source": "3:shell:1",
       "sourceHandle": "output-tool",
       "target": "3:claude_code_agent:1",
-      "targetHandle": "input-tools",
-      "type": "smoothstep"
+      "targetHandle": "input-tools"
     },
     {
-      "id": "e-simpleMemory-17883377602502-49d18b-claude_code_agent-17883377602507-49d18b-1788337760250-49d18b",
+      "id": "e-simpleMemory-17967399364842-6a1e27-claude_code_agent-17967399364847-6a1e27-1796739936484-6a1e27",
       "source": "3:simpleMemory:1",
       "sourceHandle": "output-tool",
       "target": "3:claude_code_agent:1",
       "targetHandle": "input-tools"
     },
     {
-      "id": "context-__context__-1-claude_code_agent-17883377602507-49d18b-claude_code_agent-17883377602507-49d18b",
+      "id": "e-context-179673993648415-6a1e27-claude_code_agent-17967399364847-6a1e27-1796739936484-6a1e27",
       "source": "3:context:1",
       "sourceHandle": "output-context",
       "target": "3:claude_code_agent:1",
-      "targetHandle": "input-context",
-      "data": {
-        "systemManaged": true
-      }
+      "targetHandle": "input-context"
     },
     {
-      "id": "e-3:claude_code_agent:1-output-main-3:chatReply:1-input-main",
+      "id": "e-claude_code_agent-17967399364847-6a1e27-chatReply-179673993648416-6a1e27-1796739936484-6a1e27",
       "source": "3:claude_code_agent:1",
       "sourceHandle": "output-main",
       "target": "3:chatReply:1",
-      "targetHandle": "input-main",
-      "data": {
-        "condition": {
-          "field": "result.response",
-          "operator": "neq",
-          "value": "NO_REPLY"
-        }
-      }
+      "targetHandle": "input-main"
+    },
+    {
+      "id": "reactflow__edge-3:perplexitySearch:1output-tool-3:claude_code_agent:1input-tools",
+      "source": "3:perplexitySearch:1",
+      "sourceHandle": "output-tool",
+      "target": "3:claude_code_agent:1",
+      "targetHandle": "input-tools"
+    },
+    {
+      "id": "reactflow__edge-3:httpRequest:1output-tool-3:claude_code_agent:1input-tools",
+      "source": "3:httpRequest:1",
+      "sourceHandle": "output-tool",
+      "target": "3:claude_code_agent:1",
+      "targetHandle": "input-tools"
+    },
+    {
+      "id": "reactflow__edge-3:pythonExecutor:1output-tool-3:claude_code_agent:1input-tools",
+      "source": "3:pythonExecutor:1",
+      "sourceHandle": "output-tool",
+      "target": "3:claude_code_agent:1",
+      "targetHandle": "input-tools"
+    },
+    {
+      "id": "reactflow__edge-3:vercelAction:1output-tool-3:claude_code_agent:1input-tools",
+      "source": "3:vercelAction:1",
+      "sourceHandle": "output-tool",
+      "target": "3:claude_code_agent:1",
+      "targetHandle": "input-tools"
     }
   ],
-  "createdAt": "2026-09-02T02:59:20.274Z",
-  "lastModified": "2026-09-03T15:52:09.248Z",
-  "version": "0.1.1",
+  "createdAt": "2026-12-08T08:55:36.501Z",
+  "lastModified": "2026-12-11T00:16:00.000Z",
+  "version": "0.3.2",
   "nodeParameters": {
     "3:console:1": {
       "label": "Console",
@@ -428,12 +400,12 @@
           "isCustomized": false
         },
         "duckduckgo-search-skill": {
-          "enabled": true,
+          "enabled": false,
           "instructions": "",
           "isCustomized": false
         },
         "browser-skill": {
-          "enabled": true,
+          "enabled": false,
           "instructions": "",
           "isCustomized": false
         },
@@ -463,7 +435,7 @@
           "isCustomized": false
         },
         "python-skill": {
-          "enabled": false,
+          "enabled": true,
           "instructions": "",
           "isCustomized": false
         },
@@ -506,22 +478,30 @@
           "enabled": false,
           "instructions": "",
           "isCustomized": false
+        },
+        "http-request-skill": {
+          "enabled": true,
+          "instructions": "",
+          "isCustomized": false
+        },
+        "vercel-skill": {
+          "enabled": true,
+          "instructions": "",
+          "isCustomized": false
         }
       }
     },
     "3:claude_code_agent:1": {
+      "prompt": "{{chattrigger.message}}",
       "tasks": null,
-      "prompt": "{{telegramreceive.text}}",
       "model": "claude-sonnet-4-6",
       "system_prompt": null,
       "working_directory": null,
       "max_parallel": 5,
       "allowed_credentials": null,
+      "effort": null,
+      "fallback_model": null,
       "label": "Claude Code"
-    },
-    "3:duckduckgoSearch:1": {
-      "max_results": 5,
-      "label": "DuckDuckGo Search"
     },
     "3:processManager:1": {
       "operation": "list",
@@ -532,33 +512,6 @@
       "stream": "stdout",
       "tail": 100,
       "label": "Process Manager"
-    },
-    "3:browser:1": {
-      "operation": "navigate",
-      "url": "",
-      "selector": "",
-      "text": "",
-      "value": "",
-      "expression": "",
-      "direction": "down",
-      "amount": 500,
-      "commands": "[]",
-      "full_page": false,
-      "annotate": false,
-      "screenshot_format": "png",
-      "screenshot_quality": 85,
-      "session": "",
-      "browser": "chrome",
-      "executable_path": "",
-      "headed": true,
-      "new_window": true,
-      "auto_connect": false,
-      "chrome_profile": "",
-      "user_agent": "",
-      "proxy": "",
-      "action_delay": 0,
-      "timeout": 30,
-      "label": "Browser"
     },
     "3:fileModify:1": {
       "operation": "write",
@@ -586,12 +539,66 @@
     },
     "3:chatReply:1": {
       "message": "{{claudecode.response}}"
+    },
+    "3:gallery:1": {
+      "path": "",
+      "pattern": "",
+      "include_dirs": false,
+      "limit": 200,
+      "label": "Gallery"
+    },
+    "3:pythonExecutor:1": {
+      "timeout": 30,
+      "label": "Python Executor"
+    },
+    "3:httpRequest:1": {
+      "method": "GET",
+      "body": null,
+      "timeout": 30,
+      "use_proxy": false,
+      "proxy_provider": "auto",
+      "proxy_country": "",
+      "session_type": "rotating",
+      "sticky_duration": 600,
+      "label": "HTTP Request"
+    },
+    "3:perplexitySearch:1": {
+      "tool_name": "perplexity_search",
+      "tool_description": "AI-powered search using Perplexity Sonar. Returns a markdown-formatted answer with inline citation references and source URLs.",
+      "model": "sonar",
+      "search_recency_filter": "all",
+      "return_images": false,
+      "return_related_questions": false,
+      "label": "Perplexity Search"
+    },
+    "3:vercelAction:1": {
+      "operation": "deploy",
+      "path": "",
+      "prod": false,
+      "prebuilt": false,
+      "archive": false,
+      "scope": "",
+      "extra_args": "",
+      "project": "",
+      "deployment": "",
+      "logs": false,
+      "wait": false,
+      "timeout": "3m",
+      "status": "",
+      "command": "",
+      "label": "Vercel"
     }
   },
   "requirements": {
     "credentials": [
       {
         "provider_id": "telegram"
+      },
+      {
+        "provider_id": "perplexity"
+      },
+      {
+        "provider_id": "vercel"
       }
     ],
     "nodes": [
@@ -628,15 +635,7 @@
         "version": 1
       },
       {
-        "type": "duckduckgoSearch",
-        "version": 1
-      },
-      {
         "type": "processManager",
-        "version": 1
-      },
-      {
-        "type": "browser",
         "version": 1
       },
       {
@@ -661,6 +660,26 @@
       },
       {
         "type": "chatReply",
+        "version": 1
+      },
+      {
+        "type": "gallery",
+        "version": 1
+      },
+      {
+        "type": "pythonExecutor",
+        "version": 1
+      },
+      {
+        "type": "httpRequest",
+        "version": 1
+      },
+      {
+        "type": "perplexitySearch",
+        "version": 1
+      },
+      {
+        "type": "vercelAction",
         "version": 1
       }
     ]
