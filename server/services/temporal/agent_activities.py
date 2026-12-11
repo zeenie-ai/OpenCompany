@@ -1132,6 +1132,9 @@ async def forward_employee_progress_stream(payload: Dict[str, Any]) -> Dict[str,
     review and completion remain in the database inbox and task receipts. A
     disconnected broadcaster or an unavailable stream must never change the
     work outcome.
+
+    A forwarder reads the run that started it. A run that continues as new
+    starts its own forwarder, which reads the carried stream from the start.
     """
     from temporalio.contrib.workflow_streams import WorkflowStreamClient
     from services.status_broadcaster import get_status_broadcaster
@@ -1140,7 +1143,16 @@ async def forward_employee_progress_stream(payload: Dict[str, Any]) -> Dict[str,
     heartbeat_task = cancel_task = stream_task = None
     try:
         broadcaster = get_status_broadcaster()
-        client = WorkflowStreamClient.from_within_activity()
+        # A handle to this run, and no Temporal client. Given the client
+        # (from_within_activity), the stream client follows continue-as-new,
+        # and in temporalio 1.34 a follower polls without end once the last
+        # run has closed and takes a cancellation that lands in a poll for a
+        # rollover, so this activity never ended (errors.md entry 49). Items
+        # are then decoded with the default payload converter, which every
+        # OpenCompany client keeps: payload_store adds only external storage.
+        info = activity.info()
+        client = WorkflowStreamClient(
+            activity.client().get_workflow_handle(info.workflow_id, run_id=info.workflow_run_id))
         topic = client.topic("employee_progress", type=dict)
         async def consume() -> None:
             nonlocal forwarded

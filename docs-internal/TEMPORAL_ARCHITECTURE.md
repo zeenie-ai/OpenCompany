@@ -687,7 +687,9 @@ then runs `agent.instance.park` in place of `agent.instance.complete` for a
 parked result. The second marker is evaluated only after the first was taken:
 behind it an agent-instance turn starts the `agent.progress.stream_forward`
 activity (one attempt, `PROGRESS_FORWARD_RETRY`, cancelled when the turn ends)
-and publishes its milestones. The third is evaluated only on a run that took
+and publishes its milestones. A forwarder reads the run that started it and
+does not follow a rollover, because the continued run starts its own
+([errors.md](errors.md) entry 49). The third is evaluated only on a run that took
 the second, and only where it is used: at the history-pressure rollover and
 when the run exits. The forwarder always holds one stream poll open, and that
 poll is an Update that ends only on a publish or a detach. Behind the marker

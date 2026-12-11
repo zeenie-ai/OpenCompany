@@ -307,6 +307,8 @@ async def _rollover(client) -> None:
             histories = await _chain_histories(client, handle)
             offset = await client.get_workflow_handle(handle.id).query("__temporal_workflow_stream_offset", result_type=int)
             await _until(lambda: {0, 1, 2} <= set(_milestones(run_id)), "each run's first milestone")
+            # A forwarder ends with its own run. It is not the worker's shutdown that ends it.
+            await _until(lambda: len(ENDED) == 3, "each run's forwarder to end")
         finally:
             await _close(client, handle)
     assert result["success"], result
@@ -318,6 +320,9 @@ async def _rollover(client) -> None:
     for index, history in enumerate(histories):
         assert _has_patch(history, _STREAM) and _has_patch(history, _DETACH), index
         assert not _open_polls(history), index
+        # Only its own forwarder reads a run: one poll that returned at once and one that waited.
+        # A forwarder that followed the rollover would add its polls to the next run.
+        assert len(_polls(history)[0]) <= 2, (index, len(_polls(history)[0]))
         if index:
             [started] = _events(history, EventType.EVENT_TYPE_WORKFLOW_EXECUTION_STARTED)
             context, state = await client.data_converter.decode(started.workflow_execution_started_event_attributes.input.payloads)
