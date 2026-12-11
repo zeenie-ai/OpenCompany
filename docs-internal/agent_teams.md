@@ -95,7 +95,9 @@ What keeps this lead's conversation and what ends it:
   generation is part of its id, and it starts with an empty transcript.
 - The chat's Clear does not clear it. Clear deletes the chat thread and the
   Context store's conversations (`nodes/context`); no listener clears an
-  instance transcript, so the lead still remembers the cleared messages.
+  instance transcript, so the lead still remembers the cleared messages,
+  although Home's New conversation and the editor's Clear say it forgets
+  ([errors.md](./errors.md) entry 47).
 
 The canonical `input-teammates` connections authorize templates. A bound spawn
 tool selects one of those templates; model arguments cannot select another

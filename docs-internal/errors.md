@@ -1022,3 +1022,27 @@ The `url` and `title` in that answer are the profile's active tab, which can be 
 **Not fixed**: the block still outlives a Reset and a restart, its message still names the active tab, and Stop still waits for a `request_user` call.
 
 **Recovery**: open the employee's Workspace, go to the Browser tab, press Take over and then Hand back. There may be nothing on the page to solve. Press Resume if the employee was stopped. Restart the backend to load the new tool description. A Browser AI Agent made earlier keeps the copy of the skill body that its Master Skill node saved; Reset to Default in that node takes the new one.
+
+## 47. OPEN: New conversation (or Clear) leaves a new hire remembering the conversation
+
+**Status**: open, found on 2026-12-08. Affects an AI Employee or Orchestrator that answers with no employee job: one a trigger is wired straight into, as in the editor's AI Employee example and, since 2026-12-10, in every new Home hire (the summary's `editor_team`).
+
+**Symptom**: the owner presses New conversation on an employee's page in Home, or Clear in the editor's chat pane, and the thread empties. The employee's next answers still draw on the cleared conversation: it refers to earlier requests and follows earlier instructions. Home's dialog says "{name} forgets it too", and the editor's button says it clears "what the agent remembers of it".
+
+**Root cause**: `clear_chat_messages` deletes the thread and tells the chat-cleared listeners (`clear_chat_session` in `server/services/chat_thread.py`). One listener is registered, the Context plugin's (`on_chat_cleared` in `server/nodes/context/_handlers.py`), and it deletes the workflow's conversations in the Context store (`agent_conversations`). This lead's conversation is not kept there. It is the lead's instance transcript (`agent_instance_conversations`), which the lead keeps for its whole generation ([Agent Teams](./agent_teams.md#identities-and-isolation)), and nothing clears it. An agent whose conversation is in the Context store does forget, as the dialog says: a plain AI Agent with a Context node, or an older hire's talk agent.
+
+**Workaround**: Reset, then Start. The lead of the next Start is a new instance with an empty transcript. A Reset deletes more than the conversation (entry 48), and Home offers no Reset for an employee that is running or paused, so open the employee in Dev mode and use the toolbar's Reset.
+
+**Fix (not built)**: a second chat-cleared listener, for the workflow's lead with no employee job in the live generation: empty its transcript under the transcript's revision check, and end a provider session (Claude Code, Codex) that still holds the conversation.
+
+## 48. OPEN: Reset deletes the chat and the agents' memory, and nothing says so
+
+**Status**: open, found on 2026-12-08. Reset works as designed; the missing warning is the defect.
+
+**Symptom**: the owner presses Reset in the editor's toolbar, or runs "Reset Workflow Execution" from the command palette, to get a stuck or failing employee going again. After the next Start the chat is empty and the employee remembers nothing of the earlier conversation. The toolbar's dialog says that active work stops, phone tasks are cancelled and the generation is archived, and that "Task history remains available". The palette's command asks nothing.
+
+**Root cause**: a Reset ends the generation and what is kept with it ([Normal Mode](./normal_mode.md#turn-on-talk-and-apply)): the chat thread (`reset_execution_state` of `chatTrigger` and `chatReply`), the agents' conversations (the Context node's hook; an agent instance's transcript ends with the instance), a Memory node's items when its Workflow Reset setting is `clear`, messages queued while paused and drafts waiting for approval. An employee's own usage figures start over as well. The dialog in `client/src/components/ui/TopToolbar.tsx` names none of these, and the palette's command (`buildWorkflowLifecycleCommands` in `client/src/components/ui/CommandPaletteHost.tsx`) calls the same handler without a dialog.
+
+**What to do instead**: to pause an employee and go on later, press Stop and then Resume. Both keep the chat and the agents' memory, also across a backend restart. One case can leave a run paused after Resume (entry 42), and nothing is lost there either. Apply and Turn on Talk keep them too. Reset is for starting over.
+
+**Fix (not built)**: name the chat and the agents' memory in the dialog, and send the palette's command through the same dialog.
