@@ -238,7 +238,7 @@ Items are grouped by the owner's four problem areas: runs that wedge or hang; re
 
 **6. A Coding Agent host that cannot start retries forever.**
 *Shape: Both. Marker: none.*
-- **How it happens.** A host that exits before its first frame raises the retryable `PiTransportFailure` (`pi_activities.py:239-240`). Its attempts are unlimited, and `coding.pi_drive_turn` is exempt from the stuck-retry alert (`server/services/temporal/_interceptors.py:50`).
+- **How it happens.** A host that exits before its first frame raises the retryable `PiTransportFailure` (`pi_activities.py:239-240`). Its attempts are unlimited, and `coding.pi_drive_turn` is exempt from the stuck-retry alert (`server/services/temporal/_interceptors.py:57`).
 - **Change.** Raise the existing non-retryable `PiRuntimeMissing` (`pi_activities.py:203`) when the host exits before any frame.
 - **Trade-off.** A host that crashes at launch for a passing reason then fails the run instead of retrying.
 
@@ -349,7 +349,7 @@ Applies to both shapes; none of these needs a marker.
 
 | # | Problem | Change |
 |---|---|---|
-| 21 | The hold key is `workflow_id:execution_id:tool_call_id` (`server/services/approvals/tool_calls.py:138-139`), and every firing of a generation shares the `execution_id`. A provider that sends empty or repeated call ids makes a later firing reuse an earlier firing's draft; the fallback id is a position (`agent_workflow.py:2357-2359`). OpenAI, Anthropic and Gemini ids are unique. | Add the calling agent's Temporal workflow id to the key. One line. |
+| 21 | The hold key is `workflow_id:execution_id:tool_call_id` (`server/services/approvals/tool_calls.py:141-142`), and every firing of a generation shares the `execution_id`. A provider that sends empty or repeated call ids makes a later firing reuse an earlier firing's draft; the fallback id is a position (`agent_workflow.py:2357-2359`). OpenAI, Anthropic and Gemini ids are unique. | Add the calling agent's Temporal workflow id to the key. One line. |
 | 22 | An approved draft runs under a 10-minute limit whatever its node declares (`server/services/temporal/approved_tool_call_workflow.py`, not re-read). Some tools declare up to 3 hours. | Use the node's declared timeout. Needed before AP.7 widens what is held. |
 | 23 | In local mode at most 50 drafts can wait at once, because of the `triggers-event` queue's slot count in `server/services/temporal/worker.py` (not re-read). Later gates get no card. | Raise the slot count (configuration). |
 

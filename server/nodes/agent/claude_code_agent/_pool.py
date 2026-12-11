@@ -85,6 +85,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Literal, Optional, Union
 
 from core.logging import get_logger
+from services._supervisor.util import kill_tree
 from services.cli_agent.factory import create_cli_provider
 from services.cli_agent.protocol import AICliProvider, SessionResult
 from services.cli_agent.types import ClaudeTaskSpec
@@ -1054,9 +1055,10 @@ class ClaudeSessionPool:
         *,
         reason: str = "explicit",
     ) -> None:
-        """Caller holds ``self._pool_lock``. Stop the watcher, close
-        stdin (graceful exit), wait briefly, then kill if still alive.
-        Emits the ``claude.session.terminated`` CloudEvent."""
+        """Caller holds ``self._pool_lock``. Close stdin so an idle claude
+        exits by itself, wait briefly, kill the process tree if it is still
+        alive, and end a turn still waiting on the session. Emits the
+        ``claude.session.terminated`` CloudEvent."""
         session = self._pool.pop(memory_node_id, None)
         if session is None:
             return
@@ -1080,7 +1082,7 @@ class ClaudeSessionPool:
                     exc,
                 )
 
-        # 1. Close stdin so claude can exit gracefully.
+        # 1. Close stdin so an idle claude exits by itself.
         process = session.process
         if process.returncode is None and process.stdin is not None:
             try:
@@ -1088,25 +1090,29 @@ class ClaudeSessionPool:
             except (ConnectionError, BrokenPipeError, AttributeError):
                 pass
 
-        # 2. Brief grace period for graceful exit.
-        if process.returncode is None:
+        # 2. Brief grace period for that exit. A turn still waiting for its
+        # result gets none: nothing wants the result any more, and claude
+        # would spend the wait running the turn's tools.
+        if process.returncode is None and session.result_event.is_set():
             try:
                 await asyncio.wait_for(process.wait(), timeout=_SHUTDOWN_GRACE)
             except asyncio.TimeoutError:
                 pass
 
-        # 3. Escalate to kill if still alive.
+        # 3. Still alive: kill the whole process tree. On Windows the binary
+        # is bun's launcher shim, and killing only the shim leaves claude
+        # itself running the turn with the pipes open, which
+        # ``process.wait()`` waits for. The wait is bounded for the same
+        # reason: a process that left the tree can hold a pipe open.
         if process.returncode is None:
+            kill_tree(process.pid)
             try:
-                process.kill()
-                await process.wait()
-            except ProcessLookupError:
-                pass
-            except Exception as exc:  # pragma: no cover
-                logger.debug(
-                    "[ClaudeSessionPool] kill memory_node=%s exc=%s",
+                await asyncio.wait_for(process.wait(), timeout=_SHUTDOWN_GRACE)
+            except asyncio.TimeoutError:
+                logger.warning(
+                    "[ClaudeSessionPool] pipes still open after the kill memory_node=%s pid=%s",
                     memory_node_id,
-                    exc,
+                    process.pid,
                 )
 
         # 4. Cancel reader/drain tasks (they'll exit on their own when
@@ -1118,6 +1124,9 @@ class ClaudeSessionPool:
                     await task
                 except (asyncio.CancelledError, Exception):
                     pass
+
+        # 5. No result can arrive any more: end a turn still waiting for one.
+        session.result_event.set()
 
         logger.info(
             "[ClaudeSessionPool] terminated memory_node=%s pid=%s reason=%s",

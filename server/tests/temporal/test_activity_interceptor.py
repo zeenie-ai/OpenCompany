@@ -1,9 +1,12 @@
-"""The retry alert (1b.30): a quieter retry log, and stuck work on Home."""
+"""The retry alert (1b.30): a quieter retry log, and stuck work on Home.
+An activity the server no longer has ends without a failure."""
 
+import asyncio
 from dataclasses import replace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from temporalio.activity import ActivityCancellationDetails
 from temporalio.exceptions import ApplicationError, ApplicationErrorCategory
 from temporalio.testing import ActivityEnvironment
 from temporalio.worker import ExecuteActivityInput
@@ -112,3 +115,52 @@ async def test_any_other_failure_still_warns(store, failure):
         "activity_end", outcome="failure", error=type(failure).__name__,
         activity_name="agent.execute_llm_step", activity_id="act-1", workflow_id="wf", attempt=1,
     )
+
+
+class _Waits:
+    """An activity body that waits until it is cancelled."""
+
+    def __init__(self):
+        self.started = asyncio.Event()
+
+    async def execute_activity(self, input):
+        self.started.set()
+        await asyncio.Event().wait()
+
+
+async def _cancelled_with(details):
+    env = ActivityEnvironment()
+    env.info = replace(env.info, activity_type="agent.execute_llm_step", attempt=1, workflow_id="wf", activity_id="act-1")
+    body = _Waits()
+    interceptor = ActivityObservabilityInterceptor(body)
+
+    async def call():
+        return await interceptor.execute_activity(ExecuteActivityInput(fn=None, args=[], executor=None, headers={}))
+
+    task = asyncio.ensure_future(env.run(call))
+    await asyncio.wait_for(body.started.wait(), 5)
+    env.cancel(details)
+    return task
+
+
+async def test_an_activity_whose_run_has_closed_ends_without_a_failure(store):
+    # A Reset terminates the run, and its next heartbeat answers NotFound
+    # (errors.md #46). Raised on, the SDK logs a failed activity and a traceback.
+    task = await _cancelled_with(ActivityCancellationDetails(not_found=True))
+    assert await asyncio.wait_for(task, 5) is None
+    _interceptors.logger.info.assert_called_once_with(
+        "activity_end", outcome="not_found",
+        activity_name="agent.execute_llm_step", activity_id="act-1", workflow_id="wf", attempt=1,
+    )
+    _interceptors.logger.warning.assert_not_called()
+
+
+@pytest.mark.parametrize("details", [
+    ActivityCancellationDetails(cancel_requested=True),
+    ActivityCancellationDetails(not_found=True, timed_out=True),  # A local timeout also reports NotFound.
+    ActivityCancellationDetails(worker_shutdown=True),
+])
+async def test_any_other_cancel_stays_a_cancel(store, details):
+    task = await _cancelled_with(details)
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, 5)

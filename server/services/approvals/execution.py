@@ -150,14 +150,23 @@ async def claim_send(database: Any, approval_id: str, revision: int, token: str)
     return {"claimed": True, "activity": activity_name, "context": node_context(claimed, token)}
 
 
+def generation_ended(generation: int, control: Any) -> bool:
+    """Whether a generation is over, given its workflow's latest control
+    row: no control, a newer generation, or one that no longer lives (a
+    Reset, a failed Start). A manual run (generation 0) has none to end."""
+    if not generation:
+        return False
+    return control is None or control.generation != generation or control.status not in LIVE_STATES
+
+
 def send_state(row: Any, control: Any) -> str:
     """Whether an approved draft may go now, given its workflow's latest
     control row: ``send``; ``wait`` while its employee is stopped; ``ended``
-    when its generation is over (no control, a newer generation, or one
-    that no longer lives). A manual run's draft (generation 0) always goes."""
+    when its generation is over (:func:`generation_ended`). A manual run's
+    draft (generation 0) always goes."""
     if not row.generation:
         return "send"
-    if control is None or control.generation != row.generation or control.status not in LIVE_STATES:
+    if generation_ended(row.generation, control):
         return "ended"
     return "wait" if control.status in STOPPED_STATES else "send"
 
@@ -285,6 +294,7 @@ __all__ = [
     "WORKFLOW_NAME",
     "cancel_ended",
     "claim_send",
+    "generation_ended",
     "node_activity_name",
     "node_context",
     "outcome_of",

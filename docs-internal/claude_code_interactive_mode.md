@@ -156,8 +156,8 @@ the stdout reader on `result`, and a per-turn event buffer.
 | `send_turn(session, prompt, ...)` | Holds `session.lock`. Clears `result_event` + `events_this_turn`. Writes one stream-json line to `proc.stdin`, awaits `result_event` (timeout = 600s default). Returns a `SessionResult` built from the per-turn event buffer. Persists `result.session_id` onto `session.current_session_uuid`. |
 | `clear(session, ...)` | Kill the subprocess, drop the captured UUID. Next `acquire` spawns fresh with a newly minted `--session-id`. Emits `claude.session.cleared`. Has no production caller today. |
 | `release(session)` | Releases the `turn_lease` and updates `last_used_at` so the reaper measures idle from now. |
-| `terminate(memory_node_id)` | Force-drop a specific entry: close stdin → 2s grace → `proc.kill()` → cancel reader/drain tasks. |
-| `terminate_conversations(workflow_id, ...)` | Terminate the Context-keyed entries of a workflow (optionally one agent); the Context panel's Clear calls it (reason `conversation_cleared`). |
+| `terminate(memory_node_id)` | Force-drop a specific entry (see "Termination" below). |
+| `terminate_conversations(workflow_id, ...)` | Terminate the Context-keyed entries of a workflow (optionally one agent), with reason `conversation_cleared`. Called when the stored conversation is cleared: the Context panel's Clear, the chat's Clear, and a workflow Reset. |
 | `shutdown_all()` | Stop the reaper + terminate every entry. Wire into FastAPI's lifespan `shutdown`. |
 
 Lifecycle policy:
@@ -173,6 +173,18 @@ Lifecycle policy:
   the session but before its turn ran. The narrower `lock` is held
   inside `send_turn` so two calls can't interleave their stream-json
   lines on stdin.
+- **Termination** (`_terminate_locked`, under the pool lock). Close
+  stdin, so an idle claude exits by itself within the 2 s grace period.
+  A session whose turn has no result yet gets no grace period: nothing
+  wants that result any more, and claude would spend the wait running
+  the turn's tools. A process still alive is killed as a tree
+  (`kill_tree`), because on Windows the binary is bun's launcher shim
+  and killing only the shim leaves claude itself running the turn. The
+  wait after the kill is bounded by the same 2 s, since
+  `process.wait()` returns only when the pipes close and a process that
+  left the tree can hold one open. Last, `result_event` is set, so a
+  `send_turn` still waiting returns a failed turn at once. See
+  [errors.md](./errors.md) entry 46.
 
 ## Stream-json event dispatch
 

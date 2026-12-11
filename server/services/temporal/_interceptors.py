@@ -10,6 +10,12 @@ and every 10th attempt after it; DEBUG otherwise) so "first attempt" vs
 the Temporal Web UI, and an activity still retrying past its limit shows
 on Home as an attention item (services/attention.py).
 
+An activity the server no longer has ends without a failure: Temporal answers
+its next heartbeat with NotFound and the SDK cancels it, which the SDK would
+otherwise report as a failed activity with a traceback. A Reset terminates a
+generation's runs, so every activity then in flight ends this way; so does
+an attempt the server timed out while its run lives.
+
 Registration: both Worker constructions in ``worker.py`` pass
 ``interceptors=[ObservabilityWorkerInterceptor()]``.
 
@@ -24,6 +30,7 @@ on live executions — no guard needed.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Optional, Type
 
 from temporalio import activity, workflow
@@ -103,6 +110,18 @@ class ActivityObservabilityInterceptor(ActivityInboundInterceptor):
         try:
             async with log_context(**bound):
                 result = await self.next.execute_activity(input)
+        except asyncio.CancelledError:
+            # NotFound on a heartbeat: the server no longer has this attempt.
+            # Its run has closed (a Reset terminates a generation's runs), or
+            # the server timed the attempt out. It takes no outcome for it,
+            # so the attempt ends here; raised on, the SDK would log it as a
+            # failed activity with a traceback. A local timeout also reports
+            # NotFound and stays a failure.
+            details = activity.cancellation_details()
+            if details is None or not details.not_found or details.timed_out:
+                raise
+            logger.info("activity_end", outcome="not_found", **extra)
+            return None
         except Exception as exc:
             # A BENIGN error is an expected outcome, such as a retryable LLM
             # error or a stop only the owner can fix: DEBUG, as the SDK logs

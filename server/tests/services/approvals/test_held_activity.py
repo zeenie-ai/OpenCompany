@@ -299,6 +299,53 @@ async def test_a_graph_call_cut_by_a_cancel_leaves_a_card_and_stays_cancelled(ha
     assert (row.kind, row.tool_call_id, row.idempotency_key[:2]) == ("effect", "", "e:")
 
 
+def _latest_control(harness, monkeypatch, **control):
+    async def latest(workflow_id):
+        return SimpleNamespace(**control)
+
+    monkeypatch.setattr(harness.database, "get_latest_workflow_control", latest)
+
+
+@pytest.mark.parametrize(
+    "ended",
+    [{"generation": 3, "status": "resetting"}, {"generation": 3, "status": "reset"}, {"generation": 4, "status": "running"}],
+    ids=["resetting", "reset", "newer generation"],
+)
+async def test_a_call_cut_after_its_generation_ended_leaves_nothing(harness, service, monkeypatch, ended):
+    # The owner's Reset terminated its run and cleared what it showed
+    # (errors.md #46): no card and no error on the node, only the cancel.
+    _latest_control(harness, monkeypatch, **ended)
+    command = {"command": "git push origin main"}
+    call = graph_context(node_id="wf:shell:1", node_data=dict(command), generation=3)
+    task = await cut(service, "shell", call, not_found=True)
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert await store.list_approvals(harness.database) == []
+    assert ("wf:shell:1", "error") not in [(node_id, status) for node_id, status, *_ in harness.broadcaster.statuses]
+
+
+async def test_a_call_cut_in_a_live_generation_still_leaves_its_card(harness, service, monkeypatch):
+    _latest_control(harness, monkeypatch, generation=3, status="running")
+    command = {"command": "git push origin main"}
+    call = graph_context(node_id="wf:shell:1", node_data=dict(command), generation=3)
+    task = await cut(service, "shell", call, not_found=True)
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    (row,) = await store.list_approvals(harness.database, status="failed")
+    assert (row.kind, row.generation, row.outcome) == ("effect", 3, "unknown")
+
+
+async def test_a_manual_run_or_an_unreadable_state_counts_as_live(harness, service, monkeypatch):
+    from services.approvals import tool_calls
+
+    async def unreadable(workflow_id):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(harness.database, "get_latest_workflow_control", unreadable)
+    assert await tool_calls.outlived_generation({"workflow_id": "wf"}) is False
+    assert await tool_calls.outlived_generation({"workflow_id": "wf", "generation": 3}) is False
+
+
 async def test_an_approved_send_cut_midway_is_left_to_its_workflow(harness, service, monkeypatch):
     # ApprovedToolCallWorkflow records how its own send went.
     from services.approvals import tool_calls

@@ -206,6 +206,13 @@ flowchart TD
 - **Per-workflow skill isolation**: SKILL.md trees materialise under the
   workspace's `.claude/skills/`, not the repo, so workflow A's skills can't
   leak into workflow B's subprocess.
+- **A Reset or a Clear during a turn** ends the warm process at once: the
+  pool kills its whole process tree (on Windows the binary is bun's launcher
+  shim, and claude runs under it) and the turn's task ends with
+  `claude exited (code ...) before emitting a result event`. After a Reset
+  nothing of the turn is shown: no "may have happened" card and no error on
+  the node. See [errors.md](../../errors.md) entry 46 and
+  [Claude Code Interactive Mode](../../claude_code_interactive_mode.md).
 
 ## Related
 

@@ -5,7 +5,10 @@ Covers the stream-json runtime contract without spawning claude:
     event arrives;
   - a turn completes on the ``result`` stdout event;
   - stdout EOF (the child died) wakes ``send_turn`` immediately with the
-    exit code instead of burning the full turn timeout (GitHub #133).
+    exit code instead of burning the full turn timeout (GitHub #133);
+  - terminating a session kills the process tree (the binary is a launcher
+    shim on Windows), at once when a turn is under way, and never waits on
+    a pipe that stays open (errors.md #46).
 """
 
 from __future__ import annotations
@@ -158,6 +161,70 @@ async def test_exit_before_turn_reports_exit_code(spawned):
     result = await pool.send_turn(session, "hi", timeout_seconds=1)
     assert result.success is False
     assert "code 3" in (result.error or "")
+
+
+async def _turn_under_way(pool, session, proc) -> asyncio.Task:
+    turn = asyncio.create_task(pool.send_turn(session, "hi", timeout_seconds=600))
+    while not proc.stdin.written:
+        await asyncio.sleep(0)
+    return turn
+
+
+async def test_terminating_mid_turn_kills_the_tree_at_once_and_ends_the_turn(spawned, monkeypatch):
+    pool, session, proc, _argv = await spawned()
+    pool._pool[session.memory_node_id] = session
+    killed: list[int] = []
+
+    def kill_tree(pid: int) -> None:
+        killed.append(pid)
+        proc.exit(15)
+
+    monkeypatch.setattr(pool_mod, "kill_tree", kill_tree)
+    # The fake ignores stdin closing, as claude does mid-turn, so a grace
+    # period given to this turn would run out the guard below.
+    monkeypatch.setattr(pool_mod, "_SHUTDOWN_GRACE", 600.0)
+    turn = await _turn_under_way(pool, session, proc)
+
+    await asyncio.wait_for(pool.terminate(session.memory_node_id), timeout=10)
+
+    assert killed == [proc.pid]
+    result = await asyncio.wait_for(turn, timeout=5)
+    assert result.success is False
+    assert "code 15" in (result.error or "")
+
+
+async def test_an_idle_session_exits_by_itself_when_stdin_closes(spawned, monkeypatch):
+    pool, session, proc, _argv = await spawned()
+    pool._pool[session.memory_node_id] = session
+    killed: list[int] = []
+    monkeypatch.setattr(pool_mod, "kill_tree", killed.append)
+    session.result_event.set()  # its last turn got its result
+    proc.stdin.close = lambda: asyncio.get_running_loop().call_later(0.01, proc.exit, 0)
+
+    await asyncio.wait_for(pool.terminate(session.memory_node_id), timeout=5)
+
+    assert proc.returncode == 0
+    assert killed == []
+
+
+async def test_a_pipe_left_open_does_not_hold_termination(spawned, monkeypatch):
+    pool, session, proc, _argv = await spawned()
+    pool._pool[session.memory_node_id] = session
+    monkeypatch.setattr(pool_mod, "_SHUTDOWN_GRACE", 0.05)
+
+    def kill_tree(pid: int) -> None:
+        # The process is gone, but one that left its tree holds the pipes:
+        # no EOF arrives and ``wait()`` stays pending.
+        proc.returncode = 15
+
+    monkeypatch.setattr(pool_mod, "kill_tree", kill_tree)
+    turn = await _turn_under_way(pool, session, proc)
+
+    await asyncio.wait_for(pool.terminate(session.memory_node_id), timeout=5)
+    result = await asyncio.wait_for(turn, timeout=5)
+
+    assert result.success is False
+    assert "code 15" in (result.error or "")
 
 
 def test_project_key_matches_claude_encoding():

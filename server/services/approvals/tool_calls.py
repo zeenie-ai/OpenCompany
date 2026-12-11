@@ -53,7 +53,9 @@ owner (``requires_user_action``), so its employee pauses at once; a graph
 node's send keeps what it sent, without secrets, for Send again. The owner's
 approved sends run with no retry
 (services/temporal/approved_tool_call_workflow.py), and the workflow that
-claimed one records how it went.
+claimed one records how it went. A call cut off after its generation ended
+(:func:`outlived_generation`: the owner's Reset terminates its runs) leaves no
+card: the Reset cleared the conversation the card would show in.
 
 What a node sends as (its locked ``server_controlled_fields``: the account,
 the mailbox) never comes from the model, so the row keeps the call's
@@ -74,6 +76,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional
 from core.logging import get_logger
 from services.approvals import rules, store
 from services.approvals.contract import DEFAULT_TIMEOUT_HOURS
+from services.approvals.execution import generation_ended
 from services.approvals.listeners import change_of, notify_approval_changed
 
 logger = get_logger(__name__)
@@ -602,6 +605,22 @@ def unknown_answer(context: Mapping[str, Any], node_cls: Any, node_data: Mapping
     if context.get("approval_execution") is None and not is_agent_tool_call(context):
         answer.update(hint=REDO_HINT, requires_user_action=True, retryable=False)
     return answer
+
+
+async def outlived_generation(context: Mapping[str, Any]) -> bool:
+    """Whether the generation a call was made in is over
+    (``execution.generation_ended``): the owner's Reset cleared what it
+    showed, so a call cut off then leaves no card. A manual run has no
+    generation, and a workflow whose state cannot be read counts as live."""
+    generation = int(context.get("generation") or 0)
+    if not generation:
+        return False
+    try:
+        control = await _database().get_latest_workflow_control(str(context.get("workflow_id") or ""))
+    except Exception:
+        logger.warning("Could not read a workflow's state; its call counts as live", workflow_id=context.get("workflow_id"), exc_info=True)
+        return False
+    return generation_ended(generation, control)
 
 
 async def redo_refusal(context: Mapping[str, Any], node_cls: Any, node_data: Mapping[str, Any]) -> Optional[Dict[str, Any]]:

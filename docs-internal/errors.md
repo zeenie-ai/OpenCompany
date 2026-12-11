@@ -205,6 +205,8 @@ in the Temporal activity at `activities.py` line `async for msg in ws:`.
 
 The Temporal UI shows the activity failed with `TIMEOUT_TYPE_HEARTBEAT`.
 
+The same exception right after a Reset, logged as `Completing activity as failed` with `CancelledError: Activity cancelled`, has another cause: see entry 46.
+
 **Root cause**: The activity WebSocket read loop only sent heartbeats when a non-matching WebSocket message arrived. During long-running operations where the backend processes internally without broadcasting any WS messages, no heartbeats fire. Temporal's 2-minute `heartbeat_timeout` expires and cancels the activity.
 
 **Fix** (applied in activities.py): Replace the `async for msg in ws:` iterator with an explicit `asyncio.wait_for(ws.receive(), timeout=30.0)` loop. On timeout (no message in 30s), a heartbeat fires and the loop continues. This guarantees heartbeats every 30 seconds regardless of WebSocket traffic.
@@ -1022,6 +1024,46 @@ The `url` and `title` in that answer are the profile's active tab, which can be 
 **Not fixed**: the block still outlives a Reset and a restart, its message still names the active tab, and Stop still waits for a `request_user` call.
 
 **Recovery**: open the employee's Workspace, go to the Browser tab, press Take over and then Hand back. There may be nothing on the page to solve. Press Resume if the employee was stopped. Restart the backend to load the new tool description. A Browser AI Agent made earlier keeps the copy of the skill body that its Master Skill node saved; Reset to Default in that node takes the new one.
+
+## 46. A Reset during a Claude Code turn takes as long as the turn, then logs `Completing activity as failed` with `CancelledError: Activity cancelled`
+
+**Status**: fixed (2026-12-11). Any earlier checkout is affected. The slow Reset is Windows behaviour (bun's launcher shim); the warning and the card are not, and the warning follows a Reset during any activity.
+
+**Symptom**: the owner presses Reset while a Claude Code agent is working. The Reset takes about as long as the rest of the agent's turn (20 seconds in the report), and the log then shows, within the same second:
+
+```
+[CC-Agent MCP] removed mcp__opencompany__vercel
+(20 seconds with nothing)
+[ClaudeSessionPool] terminated memory_node=('3', '3:claude_code_agent:1', 7) pid=39996 reason=conversation_cleared
+A call may have happened approval_id=... kind=effect temporal_activity_id=3:claude_code_agent:1 ...
+Completing activity as failed ({'activity_id': '3:claude_code_agent:1', 'activity_type': 'node.claude_code_agent.v1', ...})
+Traceback (most recent call last):
+  ...
+  File "...\server\nodes\agent\claude_code_agent\_pool.py", line ..., in send_turn
+    await asyncio.wait_for(
+asyncio.exceptions.CancelledError: Activity cancelled
+```
+
+A "May have happened: Use Claude Code" card shows for the workflow that was just reset. A Reset during any other activity (an agent's model step, a node call) logs the same warning and traceback up to a minute later, without the pool lines.
+
+**Root cause**: four steps, each read from the run's Temporal history and the code, the second and the last also reproduced.
+
+1. A Reset terminates the generation's runs (`_terminate_generation_workflows` in `server/services/deployment/handlers.py`; the history ends with `WorkflowExecutionTerminated`, reason `workflow_reset`). Temporal tells a running activity nothing about that. The activity learns at its next heartbeat, which the server answers with NotFound, and the SDK cancels its task with `not_found` in the cancellation details.
+2. The Reset then runs the nodes' reset hooks. The Context node's hook ends the warm claude process (`ClaudeSessionPool.terminate_conversations`). `_terminate_locked` closed stdin, waited 2 seconds and called `process.kill()`. On Windows the binary is bun's launcher shim (`node_modules/.bin/claude.exe`), so the kill ended the shim and claude itself went on with the turn. In Python 3.12 `process.wait()` returns only when the process has exited and its pipes have closed, and claude held the pipes until its turn was over. The pool's one lock was held all that time, so the Reset and every other Claude agent waited. A stand-in CLI behind a bun shim showed the same: after `process.kill()` the child kept running and `process.wait()` returned 11.5 seconds later, when the child ended.
+3. The cancelled activity's own cleanup (`pool.terminate` in `_run_pooled_turn`, `server/services/cli_agent/service.py`) waited for the same lock. That is why the card and the traceback appear in the same instant as `terminated`.
+4. `BaseNode.as_activity` (`server/services/plugin/base.py`) took the cancel for an attempt that broke off. A call that is not safe to repeat got a "may have happened" card, an `[update]` note for the employee and an `error` status, although the Reset had already cleared the conversation they belong to. The SDK then logged the cancel as a failed activity with its traceback, because a `not_found` cancel is not a cancel the server asked for. On a scratch Temporal server a terminated workflow's activity was cancelled with `not_found` 1.9 seconds later and the SDK logged this same warning.
+
+**Fix**:
+
+- `_terminate_locked` (`server/nodes/agent/claude_code_agent/_pool.py`) kills the process tree (`kill_tree`, as the plugin's sign-in already did), gives no grace period to a turn that has no result yet, bounds the wait after the kill, and ends a `send_turn` still waiting on the session. The stand-in returned 0.03 seconds after the tree kill.
+- An activity cut after its generation ended leaves no card, chat step or error status: `as_activity` asks `tool_calls.outlived_generation`, which applies the rule an approved send already follows (`execution.generation_ended`: no control row, a newer generation, or one that no longer lives). A call cut in a generation that still lives leaves its card as before.
+- The worker interceptor (`server/services/temporal/_interceptors.py`) ends an activity the server no longer has (`not_found`, not a local timeout) without a failure, for every activity type: one `activity_end outcome=not_found` line at INFO. On the scratch server the SDK then reported nothing.
+
+None of it is workflow code, so it needs no patch marker. Locked by `server/tests/services/cli_agent/test_claude_pool_turn.py`, `server/tests/services/approvals/test_held_activity.py` and `server/tests/temporal/test_activity_interceptor.py`.
+
+**Not changed**: an activity still learns of a terminate only at its next heartbeat, so a model call in flight at a Reset can run up to a minute longer before it is cancelled. A Clear of the chat or of the Context panel during a turn still ends that turn's task with the error `claude exited (code ...) before emitting a result event`.
+
+**Recovery**: restart the backend to load the fix. Dismiss a card left by an earlier Reset.
 
 ## 47. OPEN: New conversation (or Clear) leaves a new hire remembering the conversation
 

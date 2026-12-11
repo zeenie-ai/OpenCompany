@@ -201,6 +201,17 @@ then, and `recover_applies` would otherwise apply the older snapshot over it. An
 apply still running loses its claim and stops without a rollback, and a call
 with a cancelled request's key answers `conflict`.
 
+Reset terminates the generation's runs, and Temporal tells an Activity in
+flight nothing about that. The Activity learns at its next heartbeat, which
+the server answers with NotFound, so with the two-minute heartbeat timeout it
+can go on for up to a minute. It then ends without a failure: the worker
+interceptor logs one `activity_end outcome=not_found` line, and a node call
+whose generation is over leaves no "may have happened" card, chat step or
+error status (`tool_calls.outlived_generation`). The reset hooks end what
+they own at once; the Context node's hook kills a Claude Code process in the
+middle of a turn, with its process tree. See [errors.md](./errors.md)
+entry 46.
+
 ### Stop and Resume acknowledgement sequence
 
 The orchestration lives in

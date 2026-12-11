@@ -1573,6 +1573,11 @@ class BaseNode:
                 # On a worker shutdown a call safe to repeat runs again
                 # (retryable); any other answers now, since a later attempt
                 # could only refuse it. Anything else stays a cancel.
+                # A call whose generation is over (the owner's Reset
+                # terminates its runs and clears what they showed) has nobody
+                # left to tell: no card, step or status, only the cancel.
+                if await approval_calls.outlived_generation(context):
+                    raise
                 details = activity.cancellation_details()
                 shutdown = bool(details is not None and details.worker_shutdown and not details.cancel_requested)
                 answer: Optional[Dict[str, Any]] = None

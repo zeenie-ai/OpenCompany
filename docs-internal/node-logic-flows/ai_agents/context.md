@@ -74,7 +74,8 @@ keeps the node out of the component palette; it does not protect it.
   `clear_agent_context` (narrowable delete + warm-claude fence +
   `context.updated` broadcast).
 - **Workflow Reset**: `reset_execution_state` clears ALL of the workflow's
-  stored conversations, terminates warm claude subprocesses, and broadcasts
+  stored conversations, terminates warm claude subprocesses (one in the
+  middle of a turn is killed at once, with its process tree), and broadcasts
   `context.updated` — the generation bump alone would leave the panel
   rendering the pre-Reset conversation as live.
 - **Events**: one identity-only CloudEvent, `context.updated`
