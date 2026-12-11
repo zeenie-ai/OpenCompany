@@ -264,11 +264,11 @@ Predeploy gates releases with JavaScript dependency audits (the root, `desktop/`
 
 The tag is the version. Everything else is derived from it, and there is no
 CHANGELOG file: the annotated tag's message is the release notes (first line =
-release title, the rest = body), which `desktop-release.yml` copies onto the
-GitHub Release. Nothing publishes until a `v*.*.*` tag is pushed. A
-`workflow_dispatch` run never cuts a version: it publishes an existing tag
-again (inputs `tag` and `registries`), which is the retry path when a token
-had lapsed or one registry failed.
+release title; the body starts after the blank line that follows it), which
+`desktop-release.yml` copies onto the GitHub Release. Nothing publishes until a
+`v*.*.*` tag is pushed. A `workflow_dispatch` run never cuts a version: it
+publishes an existing tag again (inputs `tag` and `registries`), which is the
+retry path when a token had lapsed or one registry failed.
 
 1. **Pre-flight.** `main` green on CI. `NPM_TOKEN` unexpired: the
    `bun pm whoami` preflight fails only the npmjs job, after the predeploy
@@ -280,7 +280,11 @@ had lapsed or one registry failed.
 2. **Bump.** `python -m cli version sync vX.Y.Z` writes the version into the
    root, client and desktop `package.json`, `pyproject.toml` and
    `cli/__init__.py` (never `server/pyproject.toml`, which `server/uv.lock`
-   records). Commit those files alone as `chore(release): vX.Y.Z`. This commit
+   records). It does not write the root `bun.lock`, whose `client` workspace
+   block repeats the client's version: set that line to X.Y.Z by hand. A
+   frozen install accepts a stale line, but a plain `bun install` with the
+   pinned bun then resolves the client workspace again and rewrites more of
+   the lockfile. Commit those files alone as `chore(release): vX.Y.Z`. This commit
    is load-bearing: the desktop workflow ships the committed desktop version
    and refuses to build when it differs from the tag, while the registry jobs
    re-run `version sync` from the tag themselves. `cli/tests/test_version.py`
@@ -307,22 +311,33 @@ had lapsed or one registry failed.
    identity checks compare against this release. Run it only when the
    recorded sets hold a history of every production workflow type: the
    rewrite drops the reviewed entries, and the replay gate then fails a type
-   that an entry named under `new_types` and no scenario records. v0.3.2 kept
-   the 0.3.1 baseline for that reason (`ApprovalWorkflow` has no scenario
-   yet). Scenarios added between releases go into a supplementary folder. It
-   is recorded from the previous release's commit, on that release's SDK
+   that an entry named under `new_types` and no scenario records. v0.3.2 and
+   v0.3.3 kept the 0.3.1 baseline for that reason: `ApprovalWorkflow`,
+   `AgentInstanceSessionWorkflow` and `AgentInstanceReconcilerWorkflow` have
+   no scenario yet. Scenarios added between releases go into a supplementary
+   folder. It is recorded from the previous release's commit, on that
+   release's SDK
    ([TEMPORAL_ARCHITECTURE.md -> The replay safety net](./TEMPORAL_ARCHITECTURE.md#the-replay-safety-net-rfc-0005-phase-1)).
    The release cut records every scenario, so its own folder holds them too.
 3. **Tag.** `git tag -a vX.Y.Z -F notes.md` on the commit that holds the
    histories, or a later one, once CI has passed it. The notes take the shape
-   of the previous tags (`git tag -l --format='%(contents)' v0.1.0`).
+   of the previous release's, which
+   `git tag -l --format='%(contents)' <previous tag>` prints: a title line, a
+   blank line, a summary paragraph, then the sections the release needs
+   (0.3.3 had Upgrade notes, Fixes, Security, Changes, Models and Known
+   issues).
 4. **Push** the branch, then the tag. The tag starts `release.yml` (predeploy
    gate, then npmjs + GitHub Packages) and `desktop-release.yml` (draft with
    the notes, three installer legs and the predeploy checks, undraft once all
    pass) in parallel.
-5. **Verify.** `gh run watch`; the registry's `latest` dist-tag; the release
-   page shows the notes with the installers and the three `latest*.yml`
-   updater feeds; on a clean machine the install script finishes through
+5. **Verify.** The tag starts two runs: list them with
+   `gh run list --branch vX.Y.Z` and watch both (`gh run watch <id>`). The
+   registry's `latest` dist-tag: npm shows a new version some minutes after
+   the publish job ends (eight for 0.3.3, nine for 0.3.2), and
+   `opencompany.sh/version`, which `install.sh` reads, follows npm. The
+   release page shows the notes with the installers and the three
+   `latest*.yml` updater feeds. Once npm and `opencompany.sh/version` both
+   answer X.Y.Z, on a clean machine the install script finishes through
    `company provision`.
 
 Semver in 0.x: a change that breaks the install or upgrade path bumps the

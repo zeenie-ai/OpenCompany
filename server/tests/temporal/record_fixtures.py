@@ -1,15 +1,19 @@
 """Record the Temporal histories the replay gate replays (RFC-0005 Phase 1).
 
-Run from ``server/`` once per release, in a clean checkout of the release
-commit, with the CLI the app pins (never an installed one):
+Run from ``server/`` once per release, from the version-bump commit, with
+the CLI the app pins (never an installed one):
 
-    TEMPORAL_TEST_CLI=<pinned temporal binary> uv run python -m tests.temporal.record_fixtures
+    TEMPORAL_TEST_CLI=<pinned temporal binary> uv run python -m tests.temporal.record_fixtures --source-commit HEAD
 
-It starts a throwaway dev server on that CLI and drives every production
-workflow type along its important paths. The workers register the
-production workflow list (``_framework_workflows()`` plus
-``temporal_plugins()``) and fake activities under the production activity
-names. The histories go to ``tests/temporal/fixtures/<release>/``, where
+``--source-commit`` loads the app from a git archive of that commit, and
+the replay gate refuses a set recorded without it. The release procedure
+is in ``docs-internal/ci_cd.md`` (Cutting a release).
+
+It starts a throwaway dev server on that CLI and drives the production
+workflow types that have a scenario along their important paths. The
+workers register the production workflow list (``_framework_workflows()``
+plus ``temporal_plugins()``) and fake activities under the production
+activity names. The histories go to ``tests/temporal/fixtures/<release>/``, where
 ``<release>`` is the root ``package.json`` version, and every later change
 to workflow code must replay them (``test_replay_corpus.py``; RFC-0004
 §8.6). Each history is replayed once more before it is written.

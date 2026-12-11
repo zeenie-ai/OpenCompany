@@ -1099,9 +1099,11 @@ tests' child processes write under it.
 
 Every change to workflow code must replay the previous release's histories and
 keep that release's command identities:
-- **Recorder.** `server/tests/temporal/record_fixtures.py` drives all 14
-  production workflow types through 27 scenarios on a throwaway dev server
-  running the pinned CLI, with fake activities under the production names. It
+- **Recorder.** `server/tests/temporal/record_fixtures.py` drives the
+  production workflow types through its scenarios on a throwaway dev server
+  running the pinned CLI, with fake activities under the production names.
+  Three types have no scenario yet: `ApprovalWorkflow`,
+  `AgentInstanceSessionWorkflow` and `AgentInstanceReconcilerWorkflow`. It
   writes `server/tests/temporal/fixtures/<package.json version>/`: one JSON
   file per scenario plus `manifest.json`, which names the origin commit, the
   SDK and the CLI. It loads the app from a git archive of `--source-commit`,
@@ -1150,7 +1152,8 @@ keep that release's command identities:
   New handlers and node types are fine.
   `record_fixtures --golden-only --source-commit <commit>` refreshes the file
   at a release whose recorded sets hold a history of every production
-  workflow type (v0.3.2 kept the 0.3.1 baseline: `ApprovalWorkflow` has no
+  workflow type (v0.3.2 and v0.3.3 kept the 0.3.1 baseline: `ApprovalWorkflow`,
+  `AgentInstanceSessionWorkflow` and `AgentInstanceReconcilerWorkflow` have no
   scenario yet); it starts no server, so it needs no `TEMPORAL_TEST_CLI`.
 - **Dormant patches** (RFC-0006 §18.9 recommendation 2). A new
   `workflow.patched` id ships dormant for one release: it is listed in
