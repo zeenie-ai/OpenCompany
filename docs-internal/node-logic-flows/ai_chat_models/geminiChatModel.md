@@ -25,7 +25,7 @@ Single-turn chat completion against Google's Gemini API (google-genai native SDK
 |------|------|---------|----------|---------------------|-------------|
 | `prompt` | string | `""` | yes (non-empty) | - | User message |
 | `system_prompt` | string | `""` | no | - | System prompt |
-| `model` | string | `""` (injected) | no | - | e.g. `gemini-2.5-pro`, `gemini-2.5-flash`, `gemini-3-pro` |
+| `model` | string | `""` (injected) | no | - | e.g. `gemini-3.8-flash` (the default), `gemini-4-neon`, `gemini-2.5-flash-lite`. `gemini-2.5-pro` and `gemini-2.5-flash` were shut down on 2026-12-01 and are no longer offered; Google still accepts the ids and answers them with `gemini-3.8-flash` and `gemini-3.5-flash-lite` |
 | `temperature` | number\|null | `null` | no | - | 0-2 range |
 | `max_tokens` | number\|null | `null` (clamped to ceiling) | no | - | 1-200000; up to 65K output |
 | `top_p` | number\|null | `1.0` | no | - | Declared schema field; not forwarded by the standalone chat path |
