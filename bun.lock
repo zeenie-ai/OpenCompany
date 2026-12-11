@@ -13,7 +13,7 @@
     },
     "client": {
       "name": "react-flow-client",
-      "version": "0.3.2",
+      "version": "0.3.3",
       "dependencies": {
         "@eslint/js": "^10.0.1",
         "@fontsource-variable/geist": "^5.2.8",
