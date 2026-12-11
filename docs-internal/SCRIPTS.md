@@ -87,7 +87,7 @@ no toolchain check, only the `_sqlalchemy_preflight` venv-health probe.
 ## package.json scripts (run with bun)
 
 Run with `bun run <script>` from the project root (`package.json` is
-the source of truth). The dev package manager is bun@1.4.0 —
+the source of truth). The dev package manager is bun, pinned by the root package.json's `packageManager` —
 `scripts/preinstall.js` rejects `npm install` in a source checkout.
 The commands below are quoted verbatim from `package.json`. No script
 hops through `npm run` any more: cross-package scripts use

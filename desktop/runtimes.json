@@ -1,7 +1,7 @@
 {
   "_comment": "Pinned third-party runtimes bundled into the desktop app. Target keys are <os>-<arch> using electron-builder's ${os}/${arch} spellings (win|mac|linux, x64|arm64). Every archive is verified against the upstream checksum manifest at fetch time (scripts/fetch-runtimes.ts); bump a version here and nowhere else. The Python pin must satisfy server/pyproject.toml requires-python and match the root .python-version major.minor. bun is the only JavaScript runtime shipped: it runs the JS executor sidecar and installs + runs the npm-registry CLIs the plugins need (no Node, no npm).",
   "uv": {
-    "version": "0.12.13",
+    "version": "0.13.14",
     "base": "https://github.com/astral-sh/uv/releases/download/{version}/",
     "checksum": "sidecar",
     "assets": {
@@ -12,19 +12,19 @@
     }
   },
   "python": {
-    "release": "20260901",
-    "version": "3.12.14",
+    "release": "20261201",
+    "version": "3.12.16",
     "base": "https://github.com/astral-sh/python-build-standalone/releases/download/{release}/",
     "checksum": "SHA256SUMS",
     "assets": {
-      "win-x64": { "file": "cpython-3.12.14+20260901-x86_64-pc-windows-msvc-install_only_stripped.tar.gz", "strip": 1 },
-      "mac-arm64": { "file": "cpython-3.12.14+20260901-aarch64-apple-darwin-install_only_stripped.tar.gz", "strip": 1 },
-      "mac-x64": { "file": "cpython-3.12.14+20260901-x86_64-apple-darwin-install_only_stripped.tar.gz", "strip": 1 },
-      "linux-x64": { "file": "cpython-3.12.14+20260901-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz", "strip": 1 }
+      "win-x64": { "file": "cpython-3.12.16+20261201-x86_64-pc-windows-msvc-install_only_stripped.tar.gz", "strip": 1 },
+      "mac-arm64": { "file": "cpython-3.12.16+20261201-aarch64-apple-darwin-install_only_stripped.tar.gz", "strip": 1 },
+      "mac-x64": { "file": "cpython-3.12.16+20261201-x86_64-apple-darwin-install_only_stripped.tar.gz", "strip": 1 },
+      "linux-x64": { "file": "cpython-3.12.16+20261201-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz", "strip": 1 }
     }
   },
   "bun": {
-    "version": "1.4.0",
+    "version": "1.4.5",
     "base": "https://github.com/oven-sh/bun/releases/download/bun-v{version}/",
     "checksum": "SHASUMS256.txt",
     "license": "https://raw.githubusercontent.com/oven-sh/bun/bun-v{version}/LICENSE.md",

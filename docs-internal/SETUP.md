@@ -33,7 +33,7 @@ OpenCompany/
 │   │                       #   `edgymeow` package `bun add`ed under DATA_DIR/packages/, not in-tree)
 │   └── uv.lock             # Locked Python dependencies (`uv sync` installs from it)
 ├── scripts/                # Install lifecycle helpers, run by bun (install/preinstall/postinstall)
-└── package.json            # Workspace root; bun@1.4.0 scripts wrapping `python -m cli`
+└── package.json            # Workspace root; bun scripts wrapping `python -m cli`
 ```
 
 ## Quick Start

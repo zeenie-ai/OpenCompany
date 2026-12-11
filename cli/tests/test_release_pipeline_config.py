@@ -1192,10 +1192,10 @@ def test_runner_retry_reports_job_names_as_plain_text(
 def test_docker_image_pins_match_the_bun_and_uv_pins(root: Path, root_pkg: dict):
     """``docker/Dockerfile`` copies bun and uv out of their official images.
     Those tags repeat pins that live elsewhere: bun in the root
-    ``packageManager`` (what CI's setup-bun reads) and uv in
-    ``desktop/runtimes.json`` (the desktop bundle). A bump in one place must
-    move the other, or the image builds with a different toolchain than CI
-    and the desktop app.
+    ``packageManager`` (what CI's setup-bun reads) and in
+    ``desktop/runtimes.json`` (the desktop bundle), and uv in
+    ``desktop/runtimes.json``. A bump in one place must move the others, or
+    the image builds with a different toolchain than CI and the desktop app.
     """
     dockerfile = (root / "docker" / "Dockerfile").read_text(encoding="utf-8")
     bun = re.search(r"^FROM oven/bun:(\d+\.\d+\.\d+)\S* AS bun$", dockerfile, re.MULTILINE)
@@ -1205,6 +1205,7 @@ def test_docker_image_pins_match_the_bun_and_uv_pins(root: Path, root_pkg: dict)
     assert f"bun@{bun.group(1)}" == root_pkg["packageManager"]
     runtimes = json.loads((root / "desktop" / "runtimes.json").read_text(encoding="utf-8"))
     assert uv.group(1) == runtimes["uv"]["version"]
+    assert runtimes["bun"]["version"] == bun.group(1)
 
 
 def test_docker_port_matches_the_template_port(root: Path):

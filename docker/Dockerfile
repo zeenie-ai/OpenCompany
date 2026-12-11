@@ -22,8 +22,8 @@
 # bun matches the root package.json "packageManager"; uv matches
 # desktop/runtimes.json. cli/tests/test_release_pipeline_config.py keeps the
 # three in step.
-FROM oven/bun:1.4.0-slim AS bun
-FROM ghcr.io/astral-sh/uv:0.12.13 AS uv
+FROM oven/bun:1.4.5-slim AS bun
+FROM ghcr.io/astral-sh/uv:0.13.14 AS uv
 
 # ---------------------------------------------------------------------------
 # build
