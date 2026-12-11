@@ -69,7 +69,10 @@ shell reads it directly (`stage/runtime/<os>-<arch>/`), in a packaged app
 ## Boot and quit
 
 1. Single-instance lock; a second launch focuses the existing window.
-2. Setup window (`desktop/src/renderer/setup/`) shows progress and errors.
+2. Setup window (`desktop/src/renderer/setup/`) shows progress and errors
+   under the app icon. Its stylesheet references `desktop/build/icon.svg`,
+   and the renderer build inlines no assets (`assetsInlineLimit: 0`),
+   because the page's CSP allows only `'self'` and a `data:` URI is not.
 3. `resolveInterpreter` (`desktop/src/main/index.ts`): compute the stamp
    `sha256(uv.lock + pyproject.toml + bundled Python version + uv version)`;
    if the venv is missing or its `.provision.json` differs, run

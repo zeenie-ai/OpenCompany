@@ -28,6 +28,9 @@ export default defineConfig({
   renderer: {
     root: resolve(__dirname, "src/renderer"),
     build: {
+      // The page's CSP allows only 'self', which a data: URI is not: the
+      // icon the page shows stays a file.
+      assetsInlineLimit: 0,
       rollupOptions: {
         input: { setup: resolve(__dirname, "src/renderer/setup/index.html") },
       },

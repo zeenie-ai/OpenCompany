@@ -42,24 +42,13 @@ body {
   gap: 14px;
 }
 
+/* The app icon itself, so this window shows the mark the installer and the
+   taskbar show. */
 .mark {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #1f2340, #0e1020);
-  position: relative;
+  width: 48px;
+  height: 48px;
   flex: none;
-}
-.mark::after {
-  content: "";
-  position: absolute;
-  inset: 10px;
-  border-radius: 50%;
-  border: 5px solid transparent;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2)) border-box;
-  -webkit-mask: linear-gradient(#000 0 0) padding-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
+  background: url("../../../build/icon.svg") center / contain no-repeat;
 }
 
 h1 {
