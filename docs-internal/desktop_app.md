@@ -46,7 +46,7 @@ OpenCompany.app / OpenCompany/ / AppImage
       python/                     python-build-standalone install_only_stripped
       bun/bun[.exe]               official bun release zip (runtimes.json): the JS executor runtime
                                   and the installer for the plugin CLIs; LICENSE.md fetched from the bun repo
-    licenses/                     OpenCompany-LICENSE, Bun-LICENSE.md, Python-LICENSE.txt
+    licenses/                     OpenCompany-LICENSE, Bun-LICENSE.md, Python-LICENSE.txt (Windows only: see the known gap under Building)
 
 <userData>                        %APPDATA%/OpenCompany | ~/Library/Application Support/OpenCompany | ~/.config/OpenCompany
     pyenv/venv/                   UV_PROJECT_ENVIRONMENT (+ .provision.json stamp)
@@ -160,6 +160,12 @@ and in the `latest*.yml` feeds, which electron-updater compares by their
 `version` field, not by file name; the feeds are generated from whatever
 names are produced, so the rename was safe between releases.
 
+Known gap: `licenses/Python-LICENSE.txt` reaches only the Windows installer.
+`electron-builder.yml` copies `stage/runtime/${os}-${arch}/python/LICENSE.txt`,
+a path the Windows Python archive has and the macOS and Linux ones do not:
+both of those builds log `file source doesn't exist` for it and go on
+(seen on 0.3.3). No test looks at the `licenses/` folder of a built app.
+
 ## Signing and updates
 
 macOS is signed ad-hoc (`mac.identity: "-"`) with `hardenedRuntime: false`
@@ -234,13 +240,17 @@ installs from ad-hoc builds update by hand once. Windows signing needs
   update themselves as soon as the release is public. A manual dispatch has no tag, so there is
   no `prepare` draft and no `finalize`: the legs upload (into a draft
   electron-builder creates itself) only when its `publish` input is ticked,
-  and otherwise build with `--publish never` and keep the artifacts.
+  and otherwise build with `--publish never` and keep the artifacts. It also
+  runs neither the `predeploy` checks nor the version check. Every run keeps
+  each leg's installers as a workflow artifact: `desktop-win-x64`,
+  `desktop-mac-arm64`, `desktop-linux-x64`.
   Separate from `release.yml` so the registry publish (`bun publish`) is
   never blocked and its locked strings are untouched.
   The step-by-step is in [ci_cd.md -> Cutting a release](./ci_cd.md#cutting-a-release).
 - `desktop-ci.yml` on PRs touching `desktop/**` or the backend contract
   files: typecheck, unit, invariants, build, and the Playwright Electron
-  smoke (xvfb on Linux) against a `uv sync`ed checkout venv.
+  smoke (xvfb on Linux) against a `uv sync`ed checkout venv. It runs on Linux
+  and Windows; the macOS app is built only by `desktop-release.yml`.
 
 ## Development shortcuts
 

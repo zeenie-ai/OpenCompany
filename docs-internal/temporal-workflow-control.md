@@ -451,8 +451,9 @@ finally starts does not see them. The fifth failure writes the event, with the
 error's type, to dead-letter rows (`<controller id>:dead`), which the queue
 never reads back, and the queue moves on. Reset deletes the generation's
 dead-letter rows; deleting the workflow deletes them with its other queue rows.
-This release ships the marker dormant: no run takes the backoff until the next
-release activates it ([dormant patches](./TEMPORAL_ARCHITECTURE.md#the-replay-safety-net-rfc-0005-phase-1)).
+The marker ships dormant, in 0.3.2 and still in 0.3.3: no run takes the backoff
+until a release removes it from `DORMANT_PATCHES`
+([dormant patches](./TEMPORAL_ARCHITECTURE.md#the-replay-safety-net-rfc-0005-phase-1)).
 
 Message producers use their existing stable provider identities: Telegram's
 chat/message pair, Discord message or interaction ID, WhatsApp chat/message
