@@ -91,6 +91,18 @@ recorded; the activities themselves (types, arguments, ids) are unchanged. It
 is not in `DORMANT_PATCHES`, so it records at once. Its identity entry is in
 `tests/temporal/fixtures/workflow_identities.json`.
 
+**Pi assistant validation (`pi-ready-awaits-model-receipt-v1`).** A driver's
+`assistant_ready` Update can reach `PiCodingAgentWorkflow` in the same workflow
+task as the model step's result. The SDK starts Update handlers before it
+resolves Activities, so the handler compared the host's validations with calls
+the step had not recorded yet and rejected them (`PiProtocolConflict`), which
+ended the run ([errors.md](errors.md) #51). When the request belongs to the
+current turn and driver and the turn's model operation is still pending, the
+handler now waits for the receipt, a fence or a cancellation request before it
+compares. The marker is evaluated only in that case, and a history without it
+rejects as recorded. It is not in `DORMANT_PATCHES`, so it records at once. Its
+identity entry is in `tests/temporal/fixtures/workflow_identities.json`.
+
 **Browser tools on browser agents only (`browser-agent-only-tools-v1`).** Only
 a Browser AI Agent may hold the Browser tool
 (`services/agent_bindings.agent_can_bind_tool`). `AgentWorkflow` drops a

@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from contextlib import nullcontext
+from datetime import timedelta
 from pathlib import Path
 import subprocess
 import sys
@@ -15,10 +16,14 @@ import tempfile
 from uuid import uuid4
 
 from temporalio import activity, workflow
-from temporalio.api.enums.v1 import EventType
-from temporalio.client import WorkflowHistory
+from temporalio.api.common.v1 import WorkflowExecution
+from temporalio.api.enums.v1 import EventType, UpdateWorkflowExecutionLifecycleStage
+from temporalio.api.update.v1 import UpdateRef, WaitPolicy
+from temporalio.api.workflowservice.v1 import PollWorkflowExecutionUpdateRequest
+from temporalio.client import WorkflowHistory, WorkflowUpdateFailedError
 from temporalio.contrib.workflow_streams import WorkflowStreamState
 from temporalio.exceptions import ApplicationError
+from temporalio.service import RPCError, RPCStatusCode
 from temporalio.testing import WorkflowEnvironment
 from temporalio.worker import Replayer, Worker
 
@@ -38,6 +43,9 @@ CHECKPOINT_RELEASE = asyncio.Event()
 PARK_RETIRE_STARTED = asyncio.Event()
 PARK_RETIRE_RELEASE = asyncio.Event()
 PARKED_CHILD = {}
+READY_SUBMITTED = asyncio.Event()
+READY_RELEASE = asyncio.Event()
+READY_UPDATE = "assistant-ready-with-the-model-result"
 
 
 async def _hold_parked_child(payload, result):
@@ -144,7 +152,7 @@ async def _llm(payload):
     node = payload["node_id"]
     COUNTS[f"llm:{node}"] += 1
     mode = next(message["content"] for message in payload["messages"] if message["role"] == "user")
-    if payload["iteration"] == 0 and (mode == "model-stop" or node == "child" and "delegate-stop" in activity.info().workflow_id):
+    if payload["iteration"] == 0 and (mode in {"model-stop", "ready-race"} or node == "child" and "delegate-stop" in activity.info().workflow_id):
         STARTED.set()
         await RELEASE.wait()
     tools = payload["tools"]
@@ -224,6 +232,21 @@ class ProtocolPeer:
             async def operation(identity, kind, fields):
                 await handle.execute_update("submit_operation", {"id": identity, "kind": kind,
                     "payload": {**base, "epoch": epoch, **fields}})
+                if kind == "model" and "ready-race" in activity.info().workflow_id and not READY_SUBMITTED.is_set():
+                    # The SDK host answers a model receipt with assistant_ready, and a query can show
+                    # it that receipt before a workflow task has handled the step. Send the answer
+                    # while the step's result still waits for its workflow task.
+                    READY_SUBMITTED.set()
+                    await READY_RELEASE.wait()
+                    try:
+                        await handle.execute_update("assistant_ready", {"turn": payload["turn"], "epoch": epoch,
+                            "context_digest": payload["context_digest"], "binding_digest": payload["binding_digest"],
+                            "calls": [{"call_index": index, "call_id": f"call-{index}", "receipt_only": False}
+                                for index in range(len(payload["tools"]))]}, id=READY_UPDATE)
+                    except WorkflowUpdateFailedError as exc:
+                        # The real driver ends its turn on a rejected Update; a retry would hide it.
+                        from services.temporal.pi_activities import driver_failure
+                        raise driver_failure(exc) from None
                 if "fault-submit" in activity.info().workflow_id and activity.info().attempt == 1:
                     raise ApplicationError("Lost submit acknowledgement", type="PiTransportFailure")
                 while True:
@@ -413,7 +436,7 @@ async def _scenario(environment, mode, *, actual=False):
                         child = event.child_workflow_execution_started_event_attributes.workflow_execution
                         child_histories.append(await environment.client.get_workflow_handle(
                             child.workflow_id, run_id=child.run_id).fetch_history())
-            assert child_histories, "Replay must include the delegated child's checkpoint history"
+            assert child_histories, ("Replay must include the delegated child's checkpoint history", result)
     if mode == "stop-cancel-race":
         assert COUNTS["llm:agent"] == COUNTS["A"] == 1 and COUNTS["B"] == 0
     elif mode == "large-overflow":
@@ -465,6 +488,97 @@ async def _scenario(environment, mode, *, actual=False):
         assert replay.replay_failure is None
 
 
+def _is_model_step_result(event, scheduled):
+    if event.event_type == EventType.EVENT_TYPE_ACTIVITY_TASK_SCHEDULED:
+        scheduled[event.event_id] = event.activity_task_scheduled_event_attributes.activity_type.name
+    return (event.event_type == EventType.EVENT_TYPE_ACTIVITY_TASK_COMPLETED and scheduled.get(
+        event.activity_task_completed_event_attributes.scheduled_event_id) == "agent.execute_llm_step")
+
+
+async def _model_step_recorded(handle):
+    scheduled = {}
+    async for event in handle.fetch_history_events(wait_new_event=True):
+        if _is_model_step_result(event, scheduled):
+            return
+    raise AssertionError("Pi closed before its model step completed")
+
+
+async def _update_admitted(client, workflow_id, update_id):
+    """Return once the server holds the Update, before any worker has taken it."""
+    request = PollWorkflowExecutionUpdateRequest(namespace=client.namespace, identity=client.identity,
+        update_ref=UpdateRef(workflow_execution=WorkflowExecution(workflow_id=workflow_id), update_id=update_id),
+        wait_policy=WaitPolicy(lifecycle_stage=UpdateWorkflowExecutionLifecycleStage.UPDATE_WORKFLOW_EXECUTION_LIFECYCLE_STAGE_ADMITTED))
+    while True:
+        try:
+            await client.workflow_service.poll_workflow_execution_update(request, timeout=timedelta(seconds=5))
+            return
+        except RPCError as exc:
+            # The server answers NOT_FOUND until the request has reached it.
+            if exc.status != RPCStatusCode.NOT_FOUND:
+                raise
+            await asyncio.sleep(0.05)
+
+
+def _accepted_with_the_model_result(history, update_id):
+    """Whether one workflow task handled both the model step's result and the Update."""
+    scheduled, result_at = {}, None
+    for index, event in enumerate(history.events):
+        if result_at is None and _is_model_step_result(event, scheduled):
+            result_at = index
+        elif (event.event_type == EventType.EVENT_TYPE_WORKFLOW_EXECUTION_UPDATE_ACCEPTED and
+                event.workflow_execution_update_accepted_event_attributes.accepted_request.meta.update_id == update_id):
+            return result_at is not None and sum(item.event_type == EventType.EVENT_TYPE_WORKFLOW_TASK_COMPLETED
+                for item in history.events[result_at:index]) == 1
+    return False
+
+
+async def _ready_race(environment):
+    """The model step's result and the driver's assistant_ready reach the coordinator in one
+    workflow task, where the SDK starts the Update handler before it resolves the Activity.
+    The coordinator's worker is down while the step completes and the Update is sent."""
+    print("Pi scenario ready-race: protocol peer", flush=True)
+    COUNTS.clear()
+    DRIVERS.clear()
+    for event in (STARTED, RELEASE, READY_SUBMITTED, READY_RELEASE):
+        event.clear()
+    from services.temporal.pi_activities import PiControlActivities, pi_put_blob
+
+    def coordinator():
+        return Worker(environment.client, task_queue=QUEUE, workflows=[ObservedPiCodingAgentWorkflow, AgentWorkflow],
+            max_cached_workflows=0)
+
+    async with Worker(environment.client, task_queue=QUEUE, activities=[_prepare, _llm, _tool, _task, _broadcast,
+                _store, _clear, pi_put_blob, *PiControlActivities(environment.client).activities()]), \
+            Worker(environment.client, task_queue=DRIVER_QUEUE, activities=[ProtocolPeer(environment.client).drive],
+                max_concurrent_activities=1):
+        try:
+            async with coordinator():
+                handle = await environment.client.start_workflow("PiCodingAgentWorkflow", {"node_id": "agent",
+                    "node_type": "coding_agent", "pi_harness_version": 1, "mode": "ready-race",
+                    "pi_local_control_version": 1, "pi_local_control_revision": 0},
+                    id=f"pi-ready-race-{uuid4().hex}", task_queue=QUEUE)
+                # The model step is running and the driver's model operation is recorded.
+                await asyncio.wait_for(asyncio.gather(STARTED.wait(), READY_SUBMITTED.wait()), 30)
+            RELEASE.set()
+            await asyncio.wait_for(_model_step_recorded(handle), 15)
+            READY_RELEASE.set()
+            await asyncio.wait_for(_update_admitted(environment.client, handle.id, READY_UPDATE), 15)
+            async with coordinator():
+                result = await asyncio.wait_for(handle.result(), 25)
+        finally:
+            RELEASE.set()
+            READY_RELEASE.set()
+        history = await handle.fetch_history()
+    assert result["success"], result
+    assert _accepted_with_the_model_result(history, READY_UPDATE), "The Update must share a workflow task with the model step's result"
+    assert COUNTS["llm:agent"] == 2 and COUNTS["A"] == COUNTS["B"] == 1
+    assert result["result"]["usage"]["total_tokens"] == 6
+    assert DRIVERS["max"] == 1 and DRIVERS["active"] == 0
+    replay = await Replayer(workflows=[PiCodingAgentWorkflow, AgentWorkflow]).replay_workflow(
+        WorkflowHistory.from_json(history.workflow_id, history.to_json()))
+    assert replay.replay_failure is None
+
+
 async def _main():
     from services import pi_blobs
     blobs = {}
@@ -509,6 +623,7 @@ async def _main():
             await _scenario(environment, "delegate")
             for mode in ("model-stop", "mixed", "reject-delegate", "reject-task", "fault-submit", "fault-result", "fault-leaf", "delegate-stop", "exhausted", "task-wait"):
                 await _scenario(environment, mode)
+            await _ready_race(environment)
             from services.temporal import agent_workflow
             previous_cap = agent_workflow._AGENT_HISTORY_SOFT_CAP
             agent_workflow._AGENT_HISTORY_SOFT_CAP = 1

@@ -108,11 +108,29 @@ class PiCodingAgentWorkflow(AgentWorkflow):
     async def submit_operation(self, request: dict) -> dict:
         return self._pi.submit(request)
 
+    def _assistant_request_is_current(self, request: dict) -> bool:
+        return (request.get("turn") == self._pi.turn and request.get("epoch") == self._pi.epoch
+            and request.get("context_digest") == self._pi_request.get("context_digest")
+            and request.get("binding_digest") == self._pi_request.get("binding_digest"))
+
+    def _model_receipt_pending(self) -> bool:
+        return (self._pi.operations.get(f"turn:{self._pi.turn}:model") or {}).get("status") == "pending"
+
     @workflow.update
     async def assistant_ready(self, request: dict) -> dict:
         if not isinstance(request, dict):
             raise conflict("Pi assistant validation must be a mapping")
-        if request.get("turn") != self._pi.turn or request.get("epoch") != self._pi.epoch or request.get("context_digest") != self._pi_request.get("context_digest") or request.get("binding_digest") != self._pi_request.get("binding_digest"):
+        # The driver reads the model receipt through a query, and a query can be
+        # answered from a model step result that no workflow task has handled yet.
+        # When this Update then shares a workflow task with that result, the SDK
+        # starts this handler first, before the step has recorded its calls. Wait
+        # for the step instead of comparing with calls that are not there yet. A
+        # history without the marker rejects here, as it was recorded.
+        if (self._assistant_request_is_current(request) and self._model_receipt_pending()
+                and workflow.patched("pi-ready-awaits-model-receipt-v1")):
+            await workflow.wait_condition(lambda: not self._model_receipt_pending()
+                or not self._assistant_request_is_current(request) or workflow.cancellation_reason() is not None)
+        if not self._assistant_request_is_current(request):
             raise conflict("Pi assistant validation belongs to a different turn or driver")
         validations = request.get("calls")
         if not isinstance(validations, list) or len(validations) != len(self._pi_calls):

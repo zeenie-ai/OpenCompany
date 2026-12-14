@@ -1120,3 +1120,15 @@ Most tool nodes hide the Run button (`ui_hints` `hideRunButton`), which is why t
 **Workaround**: none is needed for agents or deployed workflows. For a manual check of a Browser node, look at the Browser tab of the Workspace, not at the Run result.
 
 **Fix (not built)**: have `handle_execute_node` take success, payload and error from the node class's `interpret_result`, as the activity wrapper does, and build its log line from the payload without assuming a dict.
+
+## 51. A Coding Agent turn fails with `PiProtocolConflict: Pi coordinator rejected an operation`
+
+**Status**: fixed (2026-12-14). Every release with the Pi harness is affected. It needs the timing below, so it is rare.
+
+**Symptom**: a Coding Agent run (Pi harness) ends with `Pi could not safely complete the Coding Agent turn` (`error_type: PiProtocolConflict`), and the driver activity (`coding.pi_drive_turn`) fails with `PiProtocolConflict: Pi coordinator rejected an operation`. Seen on the Windows Temporal leg of CI on 2026-12-14 (run 49292753600) as `test_stop_resume_and_nested_pi_with_one_driver_slot_replay` failing with `Replay must include the delegated child's checkpoint history`, after the worker's warning `There were leftover buffered tasks when evicting run` and the server's `Slow gRPC call ... UpdateWorkflowExecution duration=10.02s`.
+
+**Root cause**: after the host has read the model's receipt, the driver sends the `assistant_ready` Update, which says which of the model's calls the host accepts. That Update can reach the workflow in the same workflow task as the model step's result. Within one workflow task the Python SDK starts Update handlers before it resolves Activities (temporalio 1.34.0), so `assistant_ready` ran before `_execute_model_step` had recorded the calls, found none and rejected the request. The driver treats a rejected Update as final, so the turn failed. Reproduced on the pinned dev server by holding the workflow worker while the model step completed and the Update was admitted. In the CI run the two most likely met because the worker dropped a buffered workflow task (the 1.34.0 core's eviction behaviour, changed upstream in sdk-core b16e8088) and the server retried it after its 10 s timeout. Not established: how the driver read the receipt before a workflow task had handled the step.
+
+**Fix**: when the request belongs to the current turn and driver and the turn's model operation is still pending, `assistant_ready` waits until the receipt is recorded, then compares (`server/services/temporal/pi_workflow.py`, behind the patch marker `pi-ready-awaits-model-receipt-v1`; a history without it rejects as recorded). Locked by `server/tests/temporal/test_pi_assistant_ready.py` and the `ready-race` scenario of `server/tests/temporal/test_pi_workflow_integration.py`, which fails without the fix.
+
+**Recovery**: restart the backend to load the fix, then run the task again.
