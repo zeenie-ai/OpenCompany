@@ -11,7 +11,7 @@
 
 ## Purpose
 
-DeepSeek's API models: `deepseek-flash` (the default, served by DeepSeek-V4.1-Flash-1017), `deepseek-v4-pro` (DeepSeek-V4-Pro-0813) and the legacy name `deepseek-v4-flash`, which DeepSeek still accepts and serves with V4.1 Flash. Uses the OpenAI-compatible DeepSeek endpoint via the `services/llm/providers` layer (native path). The `ChatModelBase.chat` operation calls `AIService.execute_chat`. Since 2026-11-23 `llm_defaults.json` and `pricing.json` follow DeepSeek's own docs, not the OpenRouter snapshot: the default until then, `deepseek-v4.1-flash`, is OpenRouter's name for V4.1 Flash and appears nowhere in DeepSeek's docs, and OpenRouter's DeepSeek rows carry other hosts' limits and prices.
+DeepSeek's API models: `deepseek-flash` (the default, served by DeepSeek-V4.1-Flash-1214 since mid-December 2026, V4.1-Flash-1017 before), `deepseek-v4-pro` (DeepSeek-V4-Pro-0813) and the legacy name `deepseek-v4-flash`, which DeepSeek still accepts and serves with V4.1 Flash. Uses the OpenAI-compatible DeepSeek endpoint via the `services/llm/providers` layer (native path). The `ChatModelBase.chat` operation calls `AIService.execute_chat`. Since 2026-11-23 `llm_defaults.json` and `pricing.json` follow DeepSeek's own docs, not the OpenRouter snapshot: the default until then, `deepseek-v4.1-flash`, is OpenRouter's name for V4.1 Flash and appears nowhere in DeepSeek's docs, and OpenRouter's DeepSeek rows carry other hosts' limits and prices.
 
 ## Inputs (handles)
 

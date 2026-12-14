@@ -105,7 +105,7 @@ The curated lists and figures in `llm_defaults.json` and `pricing.json` take the
 
 | Provider | Key Models | Context | Max Output | Thinking | Temp Range |
 |----------|-----------|---------|-----------|----------|------------|
-| **OpenAI** | GPT-6.2 Sol/Astra (+ `-pro`; default `gpt-6.2-sol`), GPT-6.1 Sol/Terra (+ `-pro`), GPT-6 Sol/Luna/Astra (+ `-pro`), GPT-5.6 Sol/Terra/Luna (+ `-pro`), GPT-5.5/5.4 | 1.05M | 128K | effort | omitted for reasoning models |
+| **OpenAI** | GPT-6.3 Astra (default `gpt-6.3-astra`), GPT-6.2 Sol/Astra (+ `-pro`), GPT-6.1 Sol/Terra (+ `-pro`), GPT-6 Sol/Luna/Astra (+ `-pro`), GPT-5.6 Sol/Terra/Luna (+ `-pro`), GPT-5.5/5.4 | 1.05M | 128K | effort | omitted for reasoning models |
 | **OpenAI** | GPT-4.1 | ~1.05M | 32K | none | 0-2 |
 | **Anthropic** | Claude Opus 5.5 (default `claude-opus-5-5`), Opus 5, Fable 5.2 / 5.1 / 5, Sonnet 5.5 / 5, Haiku 5.5 | 1M | 128K | adaptive | omitted (`temperature` / `top_p` / `top_k` rejected — `sampling_params_removed`) |
 | **Anthropic** | Claude Opus 4.8/4.7 | 1M | 128K | adaptive | omitted (`sampling_params_removed`) |
