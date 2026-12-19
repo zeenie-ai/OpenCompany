@@ -35,9 +35,17 @@
  * `signingIn` is the sign-in requests' own state: in flight, or succeeded
  * and not yet finished. The gate keeps the sign-in screen up while it is
  * true, for the welcome; `finishSignIn` returns the requests to idle.
+ *
+ * The desktop app has no login of its own; it asks its owner to sign in to
+ * their opencompany.sh account instead (docs-internal/account_link.md). The
+ * status answer carries that as `account`, and while it says `required` and
+ * not `signed_in` there is no user: the gate shows the sign-in screen and
+ * the WebSocket stays closed, exactly as for a missing session. Whether the
+ * install is signed in is only ever the server's answer. Nothing here keeps
+ * it, and the app token never reaches this side.
  */
 
-import React, { createContext, useContext, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useCallback, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { API_CONFIG } from '../config/api';
 
@@ -48,12 +56,34 @@ export interface User {
   is_owner: boolean;
 }
 
+/** Whose opencompany.sh account this install is signed in to. */
+export interface AccountUser {
+  name: string;
+  email: string;
+  picture: string;
+}
+
+/** The `account` block of the status answer (server: services/account/session.py). */
+export interface AccountStatus {
+  /** This install asks for sign-in: the desktop app, unless turned off. */
+  required: boolean;
+  signed_in: boolean;
+  user: AccountUser | null;
+  /** `signed_out_elsewhere`: the accounts service ended this install's sign-in. */
+  notice: string | null;
+  /** Where the sign-in the person started stands. */
+  attempt: 'waiting' | 'cancelled' | 'expired' | 'failed' | null;
+  /** What a failed sign-in said. */
+  message: string | null;
+}
+
 export interface AuthStatus {
   auth_enabled: boolean;
   auth_mode: 'single' | 'multi';
   authenticated: boolean;
   user: User | null;
   can_register: boolean;
+  account?: AccountStatus;
 }
 
 interface AuthContextType {
@@ -84,11 +114,24 @@ interface AuthContextType {
   resetAuthErrors: () => void;
   /** The welcome after signing in is over: the app takes the screen. */
   finishSignIn: () => void;
+  /** The install's account sign-in, when it asks for one (the desktop app); else null. */
+  account: AccountStatus | null;
+  /** The request that begins an account sign-in is in flight. */
+  accountStarting: boolean;
+  /** This window began an account sign-in that has not finished or been given up. */
+  accountSignInStarted: boolean;
+  /** Why an account sign-in could not be begun. */
+  accountError: string | null;
+  /** Begin an account sign-in; the address to open in the browser, or null. */
+  startAccountSignIn: () => Promise<string | null>;
+  /** Give up an account sign-in that is waiting for the browser. */
+  cancelAccountSignIn: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const getApiBase = () => `${API_CONFIG.PYTHON_BASE_URL}/api/auth`;
+const getAccountBase = () => `${API_CONFIG.PYTHON_BASE_URL}/api/account`;
 
 const ANONYMOUS_USER: User = {
   id: 0,
@@ -203,11 +246,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
 
   const data = authQuery.data;
+  const account: AccountStatus | null = data?.account?.required ? data.account : null;
   const user: User | null = useMemo(() => {
     if (!data) return null;
-    if (data.auth_enabled === false) return ANONYMOUS_USER;
+    const asked = data.account?.required ? data.account : null;
+    if (asked && !asked.signed_in) return null;
+    if (data.auth_enabled === false) {
+      const who = asked?.user;
+      if (!who) return ANONYMOUS_USER;
+      return {
+        ...ANONYMOUS_USER,
+        email: who.email || ANONYMOUS_USER.email,
+        display_name: who.name || who.email || ANONYMOUS_USER.display_name,
+      };
+    }
     return data.authenticated ? data.user : null;
   }, [data]);
+  const [accountSignInStarted, setAccountSignInStarted] = useState(false);
 
   const authMode: 'single' | 'multi' = data?.auth_mode ?? 'single';
   const canRegister = data?.can_register ?? false;
@@ -249,8 +304,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
 
   const logoutMutation = useMutation({
-    mutationFn: async () => {
-      const response = await fetch(`${getApiBase()}/logout`, {
+    // An install that asks for the account sign-in (the desktop app) signs
+    // out of the account; any other ends its session.
+    mutationFn: async (ofAccount: boolean) => {
+      const response = await fetch(ofAccount ? `${getAccountBase()}/sign-out` : `${getApiBase()}/logout`, {
         method: 'POST',
         credentials: 'include',
       });
@@ -265,12 +322,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // effect) must see `authenticated: false` on this render regardless of
     // whether the server confirmed.
     onSettled: async () => {
+      setAccountSignInStarted(false);
       queryClient.setQueryData<AuthStatus>(AUTH_STATUS_QUERY_KEY, (prev) => ({
         ...(prev ?? { auth_enabled: true, auth_mode: 'single' as const, can_register: false }),
         authenticated: false,
         user: null,
+        ...(prev?.account ? { account: { ...prev.account, signed_in: false, user: null } } : {}),
       }));
       await invalidateAuth();
+    },
+  });
+
+  // Begin the account sign-in: the server keeps the PKCE verifier and
+  // answers only the address the browser is sent to.
+  const startAccountMutation = useMutation({
+    mutationFn: async (): Promise<string> => {
+      let response: Response;
+      try {
+        response = await fetch(`${getAccountBase()}/sign-in`, { method: 'POST', credentials: 'include' });
+      } catch {
+        throw new Error(AUTH_UNREACHABLE);
+      }
+      let body: unknown = null;
+      if (isJsonResponse(response)) {
+        try {
+          body = await response.json();
+        } catch {
+          body = null;
+        }
+      }
+      const url = (body as { url?: unknown } | null)?.url;
+      if (!response.ok || typeof url !== 'string' || !url) {
+        throw new Error(extractErrorMessage(body, `The sign-in could not be started (HTTP ${response.status}).`));
+      }
+      return url;
+    },
+    onSuccess: () => {
+      setAccountSignInStarted(true);
+      // The server now has a sign-in waiting; say so before the next check.
+      queryClient.setQueryData<AuthStatus>(AUTH_STATUS_QUERY_KEY, (prev) =>
+        prev?.account ? { ...prev, account: { ...prev.account, attempt: 'waiting', message: null, notice: null } } : prev,
+      );
     },
   });
 
@@ -298,13 +390,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [registerMutation]);
 
+  const asksForAccount = account !== null;
   const logout = useCallback(async () => {
     try {
-      await logoutMutation.mutateAsync();
+      await logoutMutation.mutateAsync(asksForAccount);
     } catch {
       // Surfaced via `logoutError`.
     }
-  }, [logoutMutation]);
+  }, [logoutMutation, asksForAccount]);
+
+  const { mutateAsync: beginAccountSignIn, reset: resetAccountStart } = startAccountMutation;
+  const startAccountSignIn = useCallback(async (): Promise<string | null> => {
+    try {
+      return await beginAccountSignIn();
+    } catch {
+      // The reason is on `accountError`.
+      return null;
+    }
+  }, [beginAccountSignIn]);
+
+  const cancelAccountSignIn = useCallback(async () => {
+    setAccountSignInStarted(false);
+    resetAccountStart();
+    queryClient.setQueryData<AuthStatus>(AUTH_STATUS_QUERY_KEY, (prev) =>
+      prev?.account ? { ...prev, account: { ...prev.account, attempt: null, message: null } } : prev,
+    );
+    try {
+      await fetch(`${getAccountBase()}/sign-in`, { method: 'DELETE', credentials: 'include' });
+    } catch {
+      // The server lets a sign-in nobody finishes run out on its own.
+    }
+  }, [queryClient, resetAccountStart]);
 
   // Deliberately NOT `authQuery.refetch()`: `authQuery`'s identity changes on
   // essentially every render, which churned `checkAuth`, which broke the
@@ -325,9 +441,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     resetLogin();
     resetRegister();
   }, [resetLogin, resetRegister]);
+  const finishSignIn = useCallback(() => {
+    resetSignIn();
+    setAccountSignInStarted(false);
+  }, [resetSignIn]);
 
   const isSubmitting = loginMutation.isPending || registerMutation.isPending;
-  const signingIn = isSubmitting || loginMutation.isSuccess || registerMutation.isSuccess;
+  // An account sign-in this window began holds the screen the same way, so
+  // its welcome shows once the server says signed in.
+  const signingIn = isSubmitting || loginMutation.isSuccess || registerMutation.isSuccess || accountSignInStarted;
+  const accountStarting = startAccountMutation.isPending;
+  const accountError = startAccountMutation.error instanceof Error ? startAccountMutation.error.message : null;
   const submitError =
     (loginMutation.error instanceof Error ? loginMutation.error.message : null) ??
     (registerMutation.error instanceof Error ? registerMutation.error.message : null);
@@ -349,9 +473,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     logout,
     checkAuth,
     resetAuthErrors: resetSignIn,
-    finishSignIn: resetSignIn,
+    finishSignIn,
+    account,
+    accountStarting,
+    accountSignInStarted,
+    accountError,
+    startAccountSignIn,
+    cancelAccountSignIn,
   }), [user, isAuthenticated, isLoading, isSubmitting, signingIn, authMode, canRegister, error,
-       submitError, logoutError, login, register, logout, checkAuth, resetSignIn]);
+       submitError, logoutError, login, register, logout, checkAuth, resetSignIn, finishSignIn,
+       account, accountStarting, accountSignInStarted, accountError, startAccountSignIn, cancelAccountSignIn]);
 
   return (
     <AuthContext.Provider value={value}>

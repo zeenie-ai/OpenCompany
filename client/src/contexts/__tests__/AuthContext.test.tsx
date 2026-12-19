@@ -542,3 +542,144 @@ describe('AuthContext login/register', () => {
     expect(after).toBe(before);
   });
 });
+
+// The desktop app has no login of its own: the status answer carries the
+// sign-in to its owner's opencompany.sh account instead.
+const ACCOUNT_USER = { name: 'Ada Lovelace', email: 'ada@example.com', picture: 'https://pictures.example/ada.png' };
+const SIGNED_OUT = { required: true, signed_in: false, user: null, notice: null, attempt: null, message: null };
+const DESKTOP_STATUS = { auth_enabled: false, auth_mode: 'single', authenticated: false, user: null, can_register: false };
+
+/** `/api/auth/status` answers `account()`; `/api/account/*` answers `handler`. */
+function mockDesktop(account: () => unknown, handler: (url: string, method: string) => Response | undefined = () => undefined) {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = typeof input === 'string' ? input : (input as Request).url;
+    const scripted = handler(url, init?.method ?? 'GET');
+    if (scripted) return scripted;
+    return json({ ...DESKTOP_STATUS, account: account() });
+  });
+}
+
+describe('AuthContext account sign-in (the desktop app)', () => {
+  it('has no user until the install is signed in to the account', async () => {
+    mockDesktop(() => SIGNED_OUT);
+
+    const { latest } = await mountProbe(makeQueryClient());
+
+    expect(latest().isAuthenticated).toBe(false);
+    expect(latest().user).toBeNull();
+    expect(latest().account).toEqual(SIGNED_OUT);
+  });
+
+  it('shows the account as the user once signed in', async () => {
+    mockDesktop(() => ({ ...SIGNED_OUT, signed_in: true, user: ACCOUNT_USER }));
+
+    const { latest } = await mountProbe(makeQueryClient());
+
+    expect(latest().isAuthenticated).toBe(true);
+    expect(latest().user).toMatchObject({ email: 'ada@example.com', display_name: 'Ada Lovelace', is_owner: true });
+  });
+
+  it('leaves an install that does not ask alone', async () => {
+    mockDesktop(() => ({ ...SIGNED_OUT, required: false }));
+
+    const { latest } = await mountProbe(makeQueryClient());
+
+    expect(latest().account).toBeNull();
+    expect(latest().isAuthenticated).toBe(true);
+    expect(latest().user?.email).toBe('anonymous');
+  });
+
+  it('begins a sign-in, says it is waiting, and keeps the screen for the welcome', async () => {
+    let account: Record<string, unknown> = SIGNED_OUT;
+    const fetchSpy = mockDesktop(
+      () => account,
+      (url, method) => (url.endsWith('/api/account/sign-in') && method === 'POST' ? json({ url: 'https://site.example/auth/app/start?x=1' }) : undefined),
+    );
+    const { latest } = await mountProbe(makeQueryClient());
+
+    let address: string | null = null;
+    await act(async () => {
+      address = await latest().startAccountSignIn();
+    });
+
+    expect(address).toBe('https://site.example/auth/app/start?x=1');
+    expect(fetchSpy).toHaveBeenCalledWith('http://test/api/account/sign-in', expect.objectContaining({ method: 'POST' }));
+    await waitFor(() => expect(latest().account?.attempt).toBe('waiting'));
+    expect(latest().accountSignInStarted).toBe(true);
+    expect(latest().signingIn).toBe(true);
+
+    // The browser finishes: the next check says signed in, and the screen
+    // stays up for the welcome until it is finished.
+    account = { ...SIGNED_OUT, signed_in: true, user: ACCOUNT_USER };
+    await act(async () => {
+      await latest().checkAuth();
+    });
+    await waitFor(() => expect(latest().isAuthenticated).toBe(true));
+    expect(latest().signingIn).toBe(true);
+    act(() => latest().finishSignIn());
+    await waitFor(() => expect(latest().signingIn).toBe(false));
+  });
+
+  it('says why a sign-in could not be begun', async () => {
+    mockDesktop(
+      () => SIGNED_OUT,
+      (url) => (url.endsWith('/api/account/sign-in') ? json({ detail: 'Origin not allowed' }, 403) : undefined),
+    );
+    const { latest } = await mountProbe(makeQueryClient());
+
+    let address: string | null = 'unset';
+    await act(async () => {
+      address = await latest().startAccountSignIn();
+    });
+
+    expect(address).toBeNull();
+    await waitFor(() => expect(latest().accountError).toBe('Origin not allowed'));
+    expect(latest().accountSignInStarted).toBe(false);
+  });
+
+  it('gives a waiting sign-in up', async () => {
+    const fetchSpy = mockDesktop(
+      () => SIGNED_OUT,
+      (url, method) => {
+        if (!url.endsWith('/api/account/sign-in')) return undefined;
+        return method === 'POST' ? json({ url: 'https://site.example/start' }) : json({ success: true });
+      },
+    );
+    const { latest } = await mountProbe(makeQueryClient());
+    await act(async () => {
+      await latest().startAccountSignIn();
+    });
+
+    await act(async () => {
+      await latest().cancelAccountSignIn();
+    });
+
+    expect(fetchSpy).toHaveBeenCalledWith('http://test/api/account/sign-in', expect.objectContaining({ method: 'DELETE' }));
+    expect(latest().account?.attempt).toBeNull();
+    expect(latest().accountSignInStarted).toBe(false);
+    expect(latest().signingIn).toBe(false);
+  });
+
+  it('signs out of the account, not of a session', async () => {
+    let account: Record<string, unknown> = { ...SIGNED_OUT, signed_in: true, user: ACCOUNT_USER };
+    const fetchSpy = mockDesktop(
+      () => account,
+      (url) => {
+        if (!url.endsWith('/api/account/sign-out')) return undefined;
+        account = SIGNED_OUT;
+        return json({ success: true });
+      },
+    );
+    const { latest } = await mountProbe(makeQueryClient());
+    expect(latest().isAuthenticated).toBe(true);
+
+    await act(async () => {
+      await latest().logout();
+    });
+
+    expect(fetchSpy).toHaveBeenCalledWith('http://test/api/account/sign-out', expect.objectContaining({ method: 'POST' }));
+    expect(fetchSpy).not.toHaveBeenCalledWith('http://test/api/auth/logout', expect.anything());
+    await waitFor(() => expect(latest().isAuthenticated).toBe(false));
+    expect(latest().account?.signed_in).toBe(false);
+  });
+});

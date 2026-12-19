@@ -18,6 +18,8 @@ interface Auth {
   signingIn: boolean;
   error: string | null;
   checkAuth: () => Promise<boolean>;
+  /** Set where the install asks for its owner's account (the desktop app). */
+  account?: { required: boolean; signed_in: boolean } | null;
 }
 
 let auth: Auth;
@@ -26,6 +28,7 @@ let ws: { reconnecting: boolean };
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => auth }));
 vi.mock('../../../contexts/WebSocketContext', () => ({ useWebSocketActions: () => ws }));
 vi.mock('../LoginPage', () => ({ default: () => <p>Sign in page</p> }));
+vi.mock('../AccountSignIn', () => ({ default: () => <p>Sign in with Google page</p> }));
 // Only the gate's screen (ConnectScreen) shows the theme button here, so the
 // button stands for that screen: whether it is up, and how often it mounted.
 let screens = 0;
@@ -156,6 +159,30 @@ describe('the sign-in gate', () => {
     auth = { ...auth, isAuthenticated: false };
     rerender(view());
     expect(screen.getByText('Sign in page')).toBeInTheDocument();
+  });
+
+  it('asks for Sign in with Google where the install asks for its owner’s account, and keeps it up for the welcome', () => {
+    auth.account = { required: true, signed_in: false };
+    const { rerender } = render(view());
+    expect(screen.getByText('Sign in with Google page')).toBeInTheDocument();
+    expect(screen.queryByText('Sign in page')).not.toBeInTheDocument();
+    expect(screen.queryByText('The app')).not.toBeInTheDocument();
+
+    auth = { ...auth, isAuthenticated: true, signingIn: true, account: { required: true, signed_in: true } };
+    rerender(view());
+    expect(screen.getByText('Sign in with Google page')).toBeInTheDocument();
+    expect(screen.queryByText('The app')).not.toBeInTheDocument();
+
+    auth = { ...auth, signingIn: false };
+    rerender(view());
+    expect(screen.getByText('The app')).toBeInTheDocument();
+  });
+
+  it('opens straight into the app when the account is already signed in', () => {
+    auth = { ...auth, isAuthenticated: true, account: { required: true, signed_in: true } };
+    render(view());
+    expect(screen.getByText('The app')).toBeInTheDocument();
+    expect(screen.queryByText('Sign in with Google page')).not.toBeInTheDocument();
   });
 
   it('covers the app while the WebSocket is down, keeping it mounted, and goes once it is back', async () => {

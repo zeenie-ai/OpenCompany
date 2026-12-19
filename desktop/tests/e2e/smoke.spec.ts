@@ -8,7 +8,9 @@
  *   OPENCOMPANY_DESKTOP_APP_ROOT     app-root to serve (default: desktop/stage/app-root,
  *                                    falls back to the repo checkout)
  * The test sets a throwaway userData dir, TEMPORAL_ENABLED=false (no 114 MB
- * download in CI) and NO_ATTACH so it never latches onto a dev backend.
+ * download in CI) and NO_ATTACH so it never latches onto a dev backend. It
+ * turns the account sign-in off (OPENCOMPANY_ACCOUNT_REQUIRED=false): the
+ * app would otherwise stop at Sign in with Google, which needs the live site.
  */
 
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
@@ -51,6 +53,7 @@ test("boots, serves the SPA on 127.0.0.1, reports ready, and shuts the backend d
       OPENCOMPANY_DESKTOP_NO_ATTACH: "1",
       DATA_DIR: dataDir,
       TEMPORAL_ENABLED: "false",
+      OPENCOMPANY_ACCOUNT_REQUIRED: "false",
     },
     timeout: 60_000,
   });

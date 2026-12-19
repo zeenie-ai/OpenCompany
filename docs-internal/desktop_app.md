@@ -261,6 +261,7 @@ installs from ad-hoc builds update by hand once. Windows signing needs
 | `OPENCOMPANY_DESKTOP_VENV_PYTHON` | use this interpreter and skip provisioning |
 | `OPENCOMPANY_DESKTOP_SKIP_PROVISION=1` | trust the existing venv even if the stamp differs |
 | `OPENCOMPANY_DESKTOP_NO_ATTACH=1` | never attach to a running backend (tests) |
+| `OPENCOMPANY_ACCOUNT_REQUIRED=false` | open the app without Sign in with Google ([OpenCompany account](./account_link.md)); the Playwright smoke sets it |
 
 ## Known limits
 

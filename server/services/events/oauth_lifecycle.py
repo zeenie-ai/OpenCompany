@@ -99,8 +99,6 @@ def make_oauth_lifecycle_handlers(
     user_info_to_subject: Callable[[Dict[str, Any]], str],
     legacy_status_broadcast: Optional[str] = None,
     extra_logout: Optional[Callable[[], Awaitable[None]]] = None,
-    display_name: Optional[str] = None,
-    requires_client_id: bool = True,
 ) -> Dict[str, Callable]:
     """Build the 3 WS handlers for an OAuth provider.
 
@@ -133,26 +131,18 @@ def make_oauth_lifecycle_handlers(
             Optional async callback fired AFTER the standard logout
             (revoke + remove tokens + broadcast). Twitter uses this to
             drop legacy API-key entries from the pre-OAuth layout.
-        display_name:
-            The name used in messages, for a provider id that does not
-            read as one when capitalized (``opencompany_account``).
-            Defaults to ``provider.capitalize()``.
-        requires_client_id:
-            ``False`` for a public client with no client ID of its own to
-            store (the OpenCompany account sign-in): login then skips the
-            stored ``{provider}_client_id`` check.
     """
-    label = display_name or provider.capitalize()
 
     async def login(data: Dict[str, Any], websocket: WebSocket) -> Dict[str, Any]:
         from core.container import container
         from services.oauth_utils import get_redirect_uri
 
         auth_service = container.auth_service()
-        if requires_client_id and not await auth_service.get_api_key(f"{provider}_client_id"):
+        client_id = await auth_service.get_api_key(f"{provider}_client_id")
+        if not client_id:
             return {
                 "success": False,
-                "error": f"{label} Client ID not configured. Add your {label} API credentials first.",
+                "error": (f"{provider.capitalize()} Client ID not configured. " f"Add your {provider.capitalize()} API credentials first."),
             }
 
         redirect_uri = get_redirect_uri(websocket, provider)
@@ -161,7 +151,7 @@ def make_oauth_lifecycle_handlers(
 
         return {
             "success": True,
-            "message": f"Opening {label} authorization in browser...",
+            "message": f"Opening {provider.capitalize()} authorization in browser...",
             "url": auth_data["url"],
             "state": auth_data["state"],
         }
@@ -255,7 +245,7 @@ def make_oauth_lifecycle_handlers(
             customer_id="owner",
         )
 
-        return {"success": True, "message": f"{label} disconnected"}
+        return {"success": True, "message": f"{provider.capitalize()} disconnected"}
 
     return {
         f"{provider}_oauth_login": login,
@@ -302,8 +292,6 @@ def make_oauth_callback_router(
     user_info_to_name: Callable[[Dict[str, Any]], str] = lambda info: info.get("name", "") or "",
     extra_state_handler: Optional[Callable[[Dict[str, Any]], Awaitable[Optional[Dict[str, Any]]]]] = None,
     color_hex: str = "#1DA1F2",
-    display_name: Optional[str] = None,
-    path_prefix: Optional[str] = None,
 ) -> APIRouter:
     """Build the FastAPI router with the OAuth callback endpoint.
 
@@ -332,16 +320,9 @@ def make_oauth_callback_router(
         color_hex:
             Brand colour for the success-page UI. Twitter ``#00ba7c``;
             Google ``#4285F4``.
-        display_name:
-            The name in the success page's heading ("<name> Connected"),
-            for a provider id that does not read as one when capitalized.
-        path_prefix:
-            Where the route is mounted when that is not ``/api/{provider}``.
-            The provider's ``register_oauth_callback_path`` must name the
-            same path.
     """
 
-    router = APIRouter(prefix=path_prefix or f"/api/{provider}", tags=[provider])
+    router = APIRouter(prefix=f"/api/{provider}", tags=[provider])
 
     @router.get("/callback")
     async def oauth_callback(
@@ -466,7 +447,6 @@ def make_oauth_callback_router(
                 status="success",
                 message=f"Successfully connected as {email}!",
                 color_hex=color_hex,
-                title=f"{display_name} Connected" if display_name else None,
             ),
             status_code=200,
         )

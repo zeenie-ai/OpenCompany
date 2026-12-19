@@ -29,6 +29,16 @@ export const CONNECT_RETRY = {
 } as const;
 
 /**
+ * The desktop app's account sign-in (components/auth/AccountSignIn). While
+ * the browser has the sign-in, the screen asks the server whether it is
+ * done every POLL_MS: the WebSocket is closed until someone is signed in,
+ * so nothing can be pushed to it.
+ */
+export const ACCOUNT_SIGN_IN = {
+  POLL_MS: 2_000,
+} as const;
+
+/**
  * WebSocket reconnect envelope, consumed by `WebSocketContext`'s
  * `new ReconnectingWebSocket(url, [], {...})` constructor.
  *

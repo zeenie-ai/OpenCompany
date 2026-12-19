@@ -108,12 +108,17 @@ async def get_auth_status(
     if settings.vite_auth_enabled and settings.vite_auth_enabled.lower() == "false":
         auth_enabled = False
 
+    # The desktop app's sign-in to its owner's opencompany.sh account
+    # (services/account): the gate reads it with the session, in one answer.
+    from services.account.session import session as account_session
+
     return {
         "auth_enabled": auth_enabled,
         "auth_mode": status["auth_mode"],
         "authenticated": current_user is not None,
         "user": current_user,
         "can_register": can_register,
+        "account": await account_session.status(),
     }
 
 

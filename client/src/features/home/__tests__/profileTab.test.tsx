@@ -15,6 +15,8 @@ vi.mock('@/contexts/WebSocketContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/contexts/WebSocketContext')>()),
   useWebSocketActions: () => ({ sendRequest, isReady: true, addEventListener: () => () => {} }),
 }));
+// No account sign-in here (the desktop app's): the account card shows nothing.
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ account: null, logout: vi.fn(), logoutError: null }) }));
 vi.mock('../ui/pillToast', () => ({ pillToast: vi.fn() }));
 
 import { ThemeProvider } from '@/contexts/ThemeContext';

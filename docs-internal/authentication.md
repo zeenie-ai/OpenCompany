@@ -173,7 +173,7 @@ The sign-in gate (onboarding handoff R4), in front of the whole app:
 | the session is being checked (`isLoading`) | a loading screen |
 | the server can't be reached (`error`, not signed in) | Connecting (`ConnectingPanel`): a countdown to each check, Try now, "Attempt n", and from the third attempt "Still nothing? Make sure OpenCompany is running." |
 | the server answered | "Connected", held `CONNECT_RETRY.CONNECTED_HOLD_MS` (1.5 s, `useHold`) |
-| then | sign-in, or the app when the session is good or login is off |
+| then | sign-in, or the app when the session is good or login is off. Sign-in is the email and password form (`LoginPage`), or, where the install asks for its owner's opencompany.sh account (the desktop app), Sign in with Google (`AccountSignIn`, below) |
 | a sign-in from the form in flight or just done (`signingIn`) | sign-in, then its welcome (`SignedIn`) until `finishSignIn` |
 | signed in, the WebSocket down (`reconnecting` from `useWebSocketActions`) | Connecting over the app (`role="dialog"`, `z-60`); the app stays mounted, `inert` |
 
@@ -186,6 +186,24 @@ expired while the server was away goes to sign-in, and the overlay goes
 once the WebSocket is back. A `ConnectScreen` shows the chosen theme like the
 rest of the app, and its theme button is the one in both modes' headers
 (`components/ui/ThemeButton.tsx`).
+
+### Account sign-in (`client/src/components/auth/AccountSignIn.tsx`)
+The desktop app runs with login off and asks its owner to sign in to their
+opencompany.sh account instead ([OpenCompany account](./account_link.md)).
+`GET /api/auth/status` carries that as an `account` block (`required`,
+`signed_in`, `user`, `notice`, `attempt`, `message`; server:
+`server/services/account/session.py`). While it says required and not signed
+in, `AuthContext` has no user, so this same gate shows the screen and the
+WebSocket stays closed, as for a missing session. The screen has one button,
+Sign in with Google, which opens opencompany.sh in the browser; while the
+browser has it the screen asks the status again every
+`ACCOUNT_SIGN_IN.POLL_MS` (2 s, `client/src/lib/connectionConfig.ts`), since
+nothing can be pushed over a closed socket. Once signed in it shows the same
+welcome (`SignedIn`). `logout` signs out of the account in such an install
+(`POST /api/account/sign-out`), and `useAuth().account` is `null` in every
+other install. The account and Sign out show in
+`client/src/components/ui/AccountCard.tsx`, mounted in Home's Settings >
+Profile and in Dev's Settings panel.
 
 ### Login Page (`client/src/components/auth/LoginPage.tsx`)
 Inside the gate's `ConnectScreen` (onboarding handoff R5): the orb's `login`
@@ -435,6 +453,7 @@ useEffect(() => {
 | `client/src/contexts/AuthContext.tsx` | React auth state: the TanStack Query bootstrap check, `checkAuth` |
 | `client/src/lib/connectionConfig.ts` | `CONNECT_RETRY` (the Connecting screen's schedule) and the WebSocket envelope |
 | `client/src/components/auth/LoginPage.tsx`, `schemas/login.ts` | Sign in and register, and their messages |
+| `client/src/components/auth/AccountSignIn.tsx`, `client/src/components/ui/AccountCard.tsx` | The desktop app's Sign in with Google screen, and the account with Sign out ([OpenCompany account](./account_link.md)) |
 | `client/src/components/auth/SignedIn.tsx` | The welcome after signing in, until the app is ready |
 | `client/src/components/auth/ProtectedRoute.tsx` | The sign-in gate (states above) |
 | `client/src/components/auth/ConnectScreen.tsx`, `ConnectingPanel.tsx` | The screen around Connecting and sign-in, and Connecting itself |

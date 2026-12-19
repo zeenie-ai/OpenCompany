@@ -5,13 +5,11 @@ An authorization-code grant with PKCE, for a public client:
 1. ``generate_authorization_url`` sends the browser to ``/auth/app/start``
    with an S256 challenge, a state, this install's callback address and a
    display name. The verifier stays in this process until step 3.
-2. The owner approves on the site, which sends the browser to the callback
-   with a one-time code.
+2. The person signs in on the site (with Google) and presses Continue,
+   which sends the browser to the callback with a one-time code.
 3. ``exchange_code`` trades the code and the verifier for the app token.
 
-The method names and return shapes are the ones
-``services.events.oauth_lifecycle`` reads, so the card's commands and the
-callback route come from its factories. The accounts service's side of the
+``services.account.session`` drives it. The accounts service's side of the
 contract is in its own CONTRACT.md (the zeenie-services repository).
 """
 
@@ -21,7 +19,7 @@ import base64
 import hashlib
 import platform
 import secrets
-from typing import Any, Awaitable, Callable, ClassVar, Dict, Optional
+from typing import Any, ClassVar, Dict
 from urllib.parse import urlencode, urlsplit
 
 import httpx
@@ -31,19 +29,16 @@ from services.plugin.oauth import OAuthStateStore
 
 logger = get_logger(__name__)
 
-#: Catalogue entry, credential id and OAuth token store row.
+#: The row of the OAuth token store the app token is kept in.
 ACCOUNT_PROVIDER = "opencompany_account"
-ACCOUNT_DISPLAY_NAME = "OpenCompany"
 #: The accounts service sends the one-time code only to this path, on this
 #: machine or on the account's own hosted VM.
-CALLBACK_PREFIX = "/api/account"
-CALLBACK_PATH = f"{CALLBACK_PREFIX}/callback"
+ROUTE_PREFIX = "/api/account"
+CALLBACK_PATH = f"{ROUTE_PREFIX}/callback"
 TIMEOUT_SECONDS = 15.0
 
 SIGN_IN_EXPIRED = "This sign-in has expired. Start it again from OpenCompany."
-LINK_GONE = "This install is no longer connected to your OpenCompany account. Sign in again."
-
-LinkGone = Callable[[], Awaitable[None]]
+SIGN_IN_REFUSED = "The sign-in was not accepted. Start it again from OpenCompany."
 
 # ``platform.system()`` names that are not what people call the system.
 _SYSTEM_NAMES = {"Darwin": "macOS"}
@@ -56,9 +51,9 @@ def pkce_challenge(verifier: str) -> str:
 
 
 def device_label() -> str:
-    """What the owner reads on the approval page and in their list of
-    connected apps: the kind of install and its operating system. No host
-    name and no user name leave the machine."""
+    """What the person reads on the site's page and in their list of signed-in
+    apps: the kind of install and its operating system. No host name and no
+    user name leave the machine."""
     from core.desktop import is_desktop_mode
 
     system = platform.system()
@@ -81,14 +76,13 @@ def _body(response: httpx.Response) -> Dict[str, Any]:
 class AccountLink:
     """One sign-in attempt, or one call made with a stored app token."""
 
-    # Shared by every instance: the callback route builds a new one to finish
-    # the sign-in another instance started.
+    # Shared by every instance: the callback builds a new one to finish the
+    # sign-in another instance started.
     state_store: ClassVar[OAuthStateStore] = OAuthStateStore()
 
-    def __init__(self, *, base_url: str, redirect_uri: str = "", on_link_gone: Optional[LinkGone] = None) -> None:
+    def __init__(self, *, base_url: str, redirect_uri: str = "") -> None:
         self.base_url = base_url.rstrip("/")
         self.redirect_uri = redirect_uri
-        self._on_link_gone = on_link_gone
 
     def _url(self, route: str) -> str:
         return f"{self.base_url}/auth/app/{route}"
@@ -96,14 +90,11 @@ class AccountLink:
     def _unreachable(self) -> str:
         return f"Couldn't reach {urlsplit(self.base_url).hostname or self.base_url}. Check the connection and try again."
 
-    def generate_authorization_url(self, *, state_data: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
+    def generate_authorization_url(self) -> Dict[str, str]:
         self.state_store.cleanup_expired()
         state = secrets.token_urlsafe(32)
         verifier = secrets.token_urlsafe(64)
-        self.state_store.put(
-            state,
-            {"code_verifier": verifier, "redirect_uri": self.redirect_uri, "data": state_data or {}},
-        )
+        self.state_store.put(state, {"code_verifier": verifier, "redirect_uri": self.redirect_uri})
         params = {
             "code_challenge": pkce_challenge(verifier),
             "code_challenge_method": "S256",
@@ -115,7 +106,9 @@ class AccountLink:
 
     async def exchange_code(self, code: str, state: str) -> Dict[str, Any]:
         """The one-time code and this sign-in's verifier for the app token.
-        The state is spent whatever the answer, as the code is on the server."""
+        A state this install did not issue is refused before anything is
+        sent. The state is spent whatever the answer, as the code is on the
+        server."""
         record = self.state_store.take(state)
         if not record:
             return {"success": False, "error": SIGN_IN_EXPIRED}
@@ -131,39 +124,33 @@ class AccountLink:
         token = _body(response).get("token") if response.status_code == 200 else None
         if not isinstance(token, str) or not token:
             logger.warning("Account sign-in: code not accepted", status=response.status_code)
-            return {"success": False, "error": "The sign-in was not accepted. Start it again from OpenCompany."}
-        return {"success": True, "access_token": token, "refresh_token": "", "scope": ""}
+            return {"success": False, "error": SIGN_IN_REFUSED}
+        return {"success": True, "access_token": token}
 
-    async def fetch_user_info(self, access_token: str) -> Dict[str, Any]:
-        """Whose account the token is linked to. A token the accounts service
-        no longer knows (removed on the dashboard, unused too long, account
-        deleted) is reported through ``on_link_gone``."""
+    async def fetch_user_info(self, access_token: str, *, timeout: float = TIMEOUT_SECONDS) -> Dict[str, Any]:
+        """Whose account the token signs this install in to. ``gone`` marks a
+        token the accounts service no longer knows: this install was signed
+        out on the site, went unused too long, or the account was deleted."""
         try:
-            async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS) as client:
+            async with httpx.AsyncClient(timeout=timeout) as client:
                 response = await client.get(self._url("me"), headers=_bearer(access_token))
         except httpx.HTTPError as exc:
-            logger.warning("Account status: request failed", error=type(exc).__name__)
+            logger.warning("Account check: request failed", error=type(exc).__name__)
             return {"success": False, "error": self._unreachable()}
         if response.status_code == 401:
-            if self._on_link_gone is not None:
-                await self._on_link_gone()
-            return {"success": False, "error": LINK_GONE}
+            return {"success": False, "gone": True, "error": SIGN_IN_REFUSED}
         user = _body(response).get("user") if response.status_code == 200 else None
         if not isinstance(user, dict) or not user.get("email"):
-            logger.warning("Account status: unexpected answer", status=response.status_code)
+            logger.warning("Account check: unexpected answer", status=response.status_code)
             return {"success": False, "error": f"The account could not be read (HTTP {response.status_code})."}
         return {
             "success": True,
-            "email": user["email"],
-            "name": user.get("name") or "",
-            "picture": user.get("picture") or "",
+            "email": str(user["email"]),
+            "name": str(user.get("name") or ""),
+            "picture": str(user.get("picture") or ""),
         }
 
-    async def refresh_access_token(self, refresh_token: str) -> Dict[str, Any]:
-        """An app token is not refreshed: it lasts until it is revoked."""
-        return {"success": False, "error": "App tokens are not refreshed."}
-
-    async def revoke_token(self, token: str, token_type: str = "access_token") -> Dict[str, Any]:
+    async def revoke_token(self, token: str) -> Dict[str, Any]:
         """Sign-out: the token stops working at the accounts service. The
         caller removes the local copy whatever this answers."""
         try:
@@ -174,28 +161,3 @@ class AccountLink:
             return {"success": False, "error": self._unreachable()}
         # 401: the service had already forgotten the token.
         return {"success": response.is_success or response.status_code == 401}
-
-
-async def forget_link() -> None:
-    """The accounts service no longer knows this install's token: drop the
-    local copy and tell the open cards."""
-    from core.container import container
-    from services.status_broadcaster import get_status_broadcaster
-
-    await container.auth_service().remove_oauth_tokens(ACCOUNT_PROVIDER, customer_id="owner")
-    await get_status_broadcaster().broadcast_credential_event(
-        "credential.oauth.disconnected",
-        provider=ACCOUNT_PROVIDER,
-        customer_id="owner",
-    )
-
-
-async def account_link_factory(*, redirect_uri: Optional[str] = None, **_kwargs: Any) -> AccountLink:
-    """The ``oauth_factory`` of the lifecycle helpers."""
-    from core.container import container
-
-    return AccountLink(
-        base_url=str(container.settings().account_url),
-        redirect_uri=redirect_uri or "",
-        on_link_gone=forget_link,
-    )

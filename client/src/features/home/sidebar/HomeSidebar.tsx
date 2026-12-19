@@ -22,6 +22,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useAuth } from '@/contexts/AuthContext';
 import { useWorkflowCostsQuery } from '@/hooks/useUsageQueries';
 import { monthDay, usd } from '@/lib/format';
 import { animate, finished } from '@/lib/motion';
@@ -248,7 +249,10 @@ function TeamList() {
 function ProfileRow() {
   const openSettings = useHomeStore((s) => s.openSettings);
   const { data: settings } = useOwnerSettings();
-  const name = String(settings?.profile_full_name ?? '').trim();
+  // The name the owner gave here, else the one on the account this copy of
+  // the app is signed in to (the desktop app), whose picture shows too.
+  const { account } = useAuth();
+  const name = String(settings?.profile_full_name ?? '').trim() || (account?.user?.name ?? '').trim();
   return (
     <div className="border-t border-border-default pt-2">
       <button
@@ -256,7 +260,7 @@ function ProfileRow() {
         onClick={() => openSettings('profile')}
         className="flex w-full items-center gap-2.5 rounded-row p-2 text-left text-fg-default transition-colors hover:bg-bg-hover"
       >
-        <Avatar name={name || 'You'} colorRole="agent" size="sm" plain />
+        <Avatar name={name || 'You'} photo={account?.user?.picture || null} colorRole="agent" size="sm" plain />
         <span className="truncate text-sm font-medium">{name || 'Your profile'}</span>
         <Settings aria-hidden className="ml-auto size-3.75 shrink-0 text-fg-faint" />
         <span className="sr-only">Settings</span>

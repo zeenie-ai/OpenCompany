@@ -389,10 +389,11 @@ class Settings(BaseSettings):
     gateway_url: str = Field(default="https://api.gw.opencompany.sh", validation_alias="OPENCOMPANY_GATEWAY_URL")
 
     # OpenCompany account (services/account, docs-internal/account_link.md):
-    # Login on its Connectors card links this install to the person's
-    # opencompany.sh account, through the accounts service at account_url.
-    # Off until that service serves the app sign-in; false hides the card.
-    account_enabled: bool = Field(default=False, validation_alias="OPENCOMPANY_ACCOUNT_ENABLED")
+    # the desktop app opens on a sign-in screen until its owner has signed in
+    # to their opencompany.sh account, through the accounts service at
+    # account_url. Read only in the desktop app; false there turns the
+    # sign-in off (development, the shell's smoke test).
+    account_required: bool = Field(default=True, validation_alias="OPENCOMPANY_ACCOUNT_REQUIRED")
     account_url: str = Field(default="https://opencompany.sh", validation_alias="OPENCOMPANY_ACCOUNT_URL")
 
     # Residential Proxy Configuration

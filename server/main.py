@@ -710,10 +710,9 @@ app.include_router(webhook.router)
 # anything that registered.
 from services.ws_handler_registry import get_routers as _get_plugin_routers
 
-# services/account/__init__.py registers the OpenCompany account's Connectors
-# credential, its three commands and its callback route. Imported here, not
-# in the lifespan with the other service packages, because the loop below is
-# what mounts the route.
+# services/account/__init__.py registers the routes of the app's sign-in
+# (/api/account/*). Imported here, not in the lifespan with the other service
+# packages, because the loop below is what mounts them.
 import services.account  # noqa: F401
 
 for _plugin_router in _get_plugin_routers():

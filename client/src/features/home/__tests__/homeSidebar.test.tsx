@@ -11,6 +11,8 @@ vi.mock('@/services/workflowApi', () => ({
 }));
 vi.mock('@/components/brand/Logo', () => ({ OcLogo: () => null }));
 vi.mock('../data/profile', () => ({ useOwnerSettings: () => ({ data: { profile_full_name: 'Owner' } }) }));
+// No account sign-in here (the desktop app's): the profile row reads the owner's settings.
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ account: null }) }));
 vi.mock('../ui/pillToast', () => ({ pillToast: vi.fn() }));
 
 import { normalizeWorkflowControlStatus } from '@/contexts/WebSocketContext';

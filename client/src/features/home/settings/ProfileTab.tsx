@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { AccountCard } from '@/components/ui/AccountCard';
 import { Button } from '@/components/ui/button';
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
@@ -89,6 +90,11 @@ export function ProfileTab({ onDone }: { onDone: () => void }) {
           <h2 className="text-lg font-semibold text-fg-default">Profile</h2>
           <p className="text-sm text-fg-muted">How your agents address you, and what they should know before they start.</p>
         </div>
+
+        {/* The account this copy of the app is signed in to, with Sign out
+            (the desktop app; nothing elsewhere). Dev's Settings panel shows
+            the same card. */}
+        <AccountCard />
 
         <div data-stagger className="flex items-center gap-4 rounded-card border border-border-default bg-bg-elevated p-4">
           <Avatar name={fullName || 'You'} colorRole="agent" size="lg" plain />

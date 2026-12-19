@@ -18,6 +18,8 @@ vi.mock('@/contexts/WebSocketContext', async (importOriginal) => ({
   useWebSocket: () => ({ sendRequest, isReady: true }),
   useWebSocketActions: () => ({ sendRequest, isReady: true }),
 }));
+// No account sign-in here (the desktop app's): the account card shows nothing.
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ account: null, logout: vi.fn(), logoutError: null }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { toast } from 'sonner';

@@ -140,6 +140,12 @@ from the inherited `PATH`, so `desktop.env` cannot replace it.
 `DATA_DIR` is left at its default (`~/.opencompany`) so the desktop app and
 a CLI install share workflows, credentials, and downloaded binaries.
 
+`OPENCOMPANY_DESKTOP=1` is also what makes the backend ask for its owner's
+opencompany.sh account: `GET /api/auth/status` then says the sign-in is
+required, and the window shows Sign in with Google until someone has signed
+in ([OpenCompany account](./account_link.md)). `OPENCOMPANY_ACCOUNT_REQUIRED=false`
+(from the shell's environment or `desktop.env`) turns that off.
+
 Bind `127.0.0.1` and load the SPA from `http://127.0.0.1:<PORT>` — the same
 origin as the API and WebSocket. `CORS_ORIGINS` and the `SameSite=lax`
 session cookie both assume it; a custom scheme or `file://` breaks WS URL

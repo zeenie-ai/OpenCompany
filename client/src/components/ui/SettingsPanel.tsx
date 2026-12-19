@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Slider } from '@/components/ui/slider';
 import { Input } from '@/components/ui/input';
+import { AccountCard } from '@/components/ui/AccountCard';
 import { CostPanel } from '@/components/ui/CostPanel';
 import { McpAccessPanel } from '@/components/ui/McpAccessPanel';
 import Modal from './Modal';
@@ -220,6 +221,10 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({
         <div
           className={`flex-1 overflow-auto p-4 transition-opacity ${isLoading ? 'opacity-60' : 'opacity-100'}`}
         >
+          {/* Account: the same card as Home > Settings > Profile. Shown only
+              where the app asks for its owner's account (the desktop app). */}
+          <AccountCard className="mb-4" />
+
           {/* UI Defaults */}
           <Section title="UI Defaults" Icon={Monitor} tone="agent">
             <Row
