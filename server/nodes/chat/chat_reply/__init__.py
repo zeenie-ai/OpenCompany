@@ -22,6 +22,10 @@ once, and the run reports it when it finishes. A run whose conversation was
 reset or cleared meanwhile posts nothing: its answer belongs to a thread
 that no longer exists.
 
+Any other run's post (a schedule's report, or the reviewed result an AI
+Employee reports when work it assigned earlier is back) is saved under an id
+that names the posting step, so a retried step saves it once too.
+
 The thread ends with the workflow's generation: a Reset (every restart)
 clears it through ``reset_execution_state``, as the Context node forgets
 the conversation in the same Reset, and deleting the workflow deletes it
@@ -30,6 +34,7 @@ the conversation in the same Reset, and deleting the workflow deletes it
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any, Optional
 
@@ -129,7 +134,7 @@ class ChatReplyNode(ActionNode):
         run_id = scope.get("run_id") if isinstance(scope, dict) else None
         if isinstance(run_id, str) and run_id:
             return await self._reply_to_run(database, ctx, run_id, text)
-        saved = await record_chat_message(database, ctx.workflow_id, "assistant", visible)
+        saved = await record_chat_message(database, ctx.workflow_id, "assistant", visible, uid=_post_uid())
         if not saved:
             raise RuntimeError("The reply could not be saved to the chat")
         return ChatReplyOutput(posted=True, message=visible, message_id=_message_id(saved))
@@ -172,6 +177,28 @@ class ChatReplyNode(ActionNode):
 
 def _message_id(saved: Any) -> Optional[str]:
     return saved.get("uid") if isinstance(saved, dict) else None
+
+
+def _post_uid() -> Optional[str]:
+    """The message id of a post that answers no chat run: a schedule's report,
+    or what an AI Employee says when work it assigned earlier is back.
+
+    It names the step that posts: the run's workflow, which is one firing of
+    its trigger, and this node. A step that runs again after it saved, because
+    its worker died before reporting, saves the message once, and so does a
+    run started again for the same firing. In process no step runs twice and
+    the id stays random.
+    """
+    try:
+        from temporalio import activity
+
+        if activity.in_activity():
+            info = activity.info()
+            step = f"{info.workflow_id}:{info.activity_id}"
+            return "m_" + hashlib.sha256(step.encode()).hexdigest()[:40]
+    except Exception:  # noqa: BLE001 - an id is never worth failing the post
+        pass
+    return None
 
 
 # The thread belongs to its workflow: deleting the workflow deletes it.

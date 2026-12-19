@@ -138,6 +138,16 @@ async def test_a_recorded_message_is_stamped_and_announced(database, frames):
     assert frame["data"]["data"] == {"workflow_id": "7", "session_id": "7", "role": "assistant"}
 
 
+async def test_a_message_recorded_again_under_its_id_is_saved_once(database, frames):
+    """Reply in Chat names a post that answers no chat run by its step, so a
+    step that runs again after it saved adds nothing to the thread."""
+    await control(database, "7", "running")
+    first = await chat_thread.record_chat_message(database, "7", "assistant", "Here are the facts.", uid="m_step")
+    again = await chat_thread.record_chat_message(database, "7", "assistant", "Here are the facts.", uid="m_step")
+    assert first["uid"] == again["uid"] == "m_step"
+    assert [row["message"] for row in await database.read_chat_messages("7")] == ["Here are the facts."]
+
+
 async def test_the_editors_default_chat_is_no_workflows_thread(database, frames):
     await chat_thread.record_chat_message(database, "default", "user", "hi")
     [row] = await database.read_chat_messages("default")

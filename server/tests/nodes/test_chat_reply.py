@@ -2,7 +2,9 @@
 workflow it runs in, as the assistant, in the live generation, and says so
 on ``chat.updated``; posts nothing for an empty answer or NO_REPLY. In a run
 the owner's chat message started (``run_scope``), the answer is that chat
-run's reply (tests/services/chat/ cover the ledger itself)."""
+run's reply (tests/services/chat/ cover the ledger itself). Any other post
+made on Temporal is saved under an id that names its step, so a retried step
+saves it once."""
 
 from __future__ import annotations
 
@@ -130,6 +132,28 @@ async def test_a_run_whose_conversation_was_cleared_posts_nothing(harness, threa
     post_reply.assert_not_awaited()
     thread.database.add_chat_message.assert_not_awaited()
     assert thread.frames == []
+
+
+async def test_a_post_with_no_chat_run_keeps_its_id_when_its_step_runs_again(harness, thread):
+    """A run the owner's message did not start has no chat run to save under:
+    a schedule's report, or the result an AI Employee reports when work it
+    assigned earlier is back. The step can run again after it saved, when its
+    worker died before reporting, so its message id is the step's."""
+    import dataclasses
+    import re
+
+    from temporalio.testing import ActivityEnvironment
+
+    async def step(activity_id="1:chatReply:1"):
+        env = ActivityEnvironment()
+        env.info = dataclasses.replace(env.info, workflow_id="Sunny_1-Task_Completed-evt-7", activity_id=activity_id)
+        return await env.run(_reply, harness, "Here are the facts.")
+
+    for result in (await step(), await step(), await step("1:chatReply:2")):
+        harness.assert_envelope(result, success=True)
+
+    first, retried, other = [call.kwargs["uid"] for call in thread.database.add_chat_message.await_args_list]
+    assert re.fullmatch(r"m_[0-9a-f]{40}", first) and retried == first and other != first
 
 
 def test_it_is_a_sink_the_hire_builder_may_use():
