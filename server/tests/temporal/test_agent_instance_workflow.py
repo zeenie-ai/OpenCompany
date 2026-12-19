@@ -41,6 +41,32 @@ def test_context_separates_template_instance_run_and_owner_chat():
     assert context["parameter_snapshot"]["template"] == {"system_message": "role"}
 
 
+CHAT_RUN = {"run_id": "r_1", "session_id": "wf"}
+
+
+@pytest.mark.parametrize("role,node_type,recorded,read,expected", [
+    # A Talk message, and work that came back (the turn read no firing's input).
+    ("lead", "ai_employee", True, {"handoff": True, "run_scope": CHAT_RUN}, True),
+    ("lead", "ai_employee", True, {}, True),
+    # A schedule's or an app's firing is answered by its own run.
+    ("lead", "ai_employee", True, {"handoff": True}, False),
+    # The lead's firing did not record that it answers first.
+    ("lead", "ai_employee", False, {"handoff": True, "run_scope": CHAT_RUN}, False),
+    ("lead", "ai_employee", None, {}, False),
+    # A teammate carries its lead's context, the lead's turn answer included.
+    ("teammate", "orchestrator_agent", True, {}, False),
+    ("teammate", "ai_employee", True, {}, False),
+])
+def test_a_turn_answers_first_for_a_talk_message_or_returned_work_only(role, node_type, recorded, read, expected):
+    value = claim(role=role, node_type=node_type)
+    carried = value["instance"]["config"]["runtime_context"]
+    carried["agent_reply_first"] = True
+    if recorded is not None:
+        carried["lead_reply_first"] = recorded
+
+    assert turn_context({**value, **read})["agent_reply_first"] is expected
+
+
 def test_version_is_explicit_and_existing_instances_do_not_bootstrap_again():
     assert not enabled({})
     assert enabled({"agent_lifecycle_version": 1})

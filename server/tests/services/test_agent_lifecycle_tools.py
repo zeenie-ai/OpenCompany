@@ -44,6 +44,27 @@ def test_names_do_not_retarget_when_labels_change_and_peers_cannot_review():
     assert not any(binding.name.startswith("spawn_") for binding in build_bindings(runtime=peer_template))
 
 
+@pytest.mark.parametrize("built_by", ["prepare", "refresh"])
+def test_a_lead_that_answers_first_holds_no_wait_in_that_turn(built_by):
+    """Preparation passes the turn's context whole. A hot rebind
+    (agent.refresh_tools) passes only what the turn shares with its tools
+    (capture_runtime_context), which must keep the turn's answer."""
+    from services.agent_instances.protocol import capture_runtime_context
+    turn = {"agent_reply_first": True, "workflow_id": "wf"}
+    shared = {**runtime(), **turn, "runtime_context": turn} if built_by == "prepare" else {
+        **runtime(), "runtime_context": capture_runtime_context(turn)}
+
+    names = {binding.name for binding in build_bindings(runtime=shared)}
+
+    assert "wait_for_agents" not in names
+    assert {"get_task", "accept_task", "request_changes", "retry_task"} <= names and any(name.startswith("spawn_") for name in names)
+    waiting = {**runtime(), "runtime_context": {"agent_reply_first": False}}
+    assert all("wait_for_agents" in {binding.name for binding in build_bindings(runtime=value)} for value in (runtime(), waiting))
+    # A teammate carries its lead's context: only the lead's own turn loses the tool.
+    peer = {"agent_instance_id": "peer", "role": "teammate", "runtime_context": turn}
+    assert "wait_for_agents" in {binding.name for binding in build_bindings(runtime=peer)}
+
+
 @pytest.mark.parametrize("instance", [None, "contact-instance"])
 def test_talk_can_admit_and_read_jobs_without_selecting_a_template(instance):
     bindings = build_bindings(runtime={"agent_lifecycle_version": 1, "role": "talk", "agent_instance_id": instance,

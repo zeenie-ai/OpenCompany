@@ -2028,16 +2028,21 @@ async def prepare_agent_payload(context: Dict[str, Any]) -> Dict[str, Any]:
         system_message = f"{system_message}\n\n{WORKER_PROMPT}"
     elif context.get("agent_instance_id"):
         from services.agent_instances.tools import orchestration_prompt
-        system_message = f"{system_message}\n\n{orchestration_prompt()}"
+        # A lead that answers first holds no wait_for_agents in this turn
+        # (turn_context decided it; build_bindings left the tool out), so
+        # neither text speaks of waiting.
+        reply_first = context.get("agent_reply_first") is True and node_type == "ai_employee" and not employee_plan
+        system_message = f"{system_message}\n\n{orchestration_prompt(waits=not reply_first)}"
         if node_type == "ai_employee" and not employee_plan:
             # An AI Employee built in the editor hands every request to the
             # team lead wired beneath it (services/agent_role.py).
             from services.agent_role import TEAM_LEAD_TYPES, employee_handoff_prompt
             handoff = employee_handoff_prompt(
-                ((tool.get("agent_template") or {}).get("label") or (tool.get("agent_template") or {}).get("node_id"), tool["name"])
-                for tool in tools_payload
-                if tool.get("agent_operation") == "spawn"
-                and (tool.get("agent_template") or {}).get("node_type") in TEAM_LEAD_TYPES)
+                (((tool.get("agent_template") or {}).get("label") or (tool.get("agent_template") or {}).get("node_id"), tool["name"])
+                 for tool in tools_payload
+                 if tool.get("agent_operation") == "spawn"
+                 and (tool.get("agent_template") or {}).get("node_type") in TEAM_LEAD_TYPES),
+                reply_first=reply_first)
             if handoff:
                 system_message = f"{system_message}\n\n{handoff}"
     elif any(tool["name"].startswith("delegate_to_") for tool in tools_payload):

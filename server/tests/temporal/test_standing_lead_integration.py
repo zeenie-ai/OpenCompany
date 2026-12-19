@@ -9,8 +9,12 @@ was finished.
 
 The second half runs the same team under a real controller: the owner's Stop
 pauses the generation, Resume continues it, and neither loses the run in
-flight or the conversation. Runs only when TEMPORAL_TEST_CLI names a native
-Temporal CLI.
+flight or the conversation.
+
+The last part is a lead that answers first: it replies to a Talk message once
+the work is assigned, answers the next message while its team lead works, and
+the run its Task Completed trigger starts returns the reviewed result. Runs
+only when TEMPORAL_TEST_CLI names a native Temporal CLI.
 """
 import asyncio
 import os
@@ -321,3 +325,149 @@ async def test_a_message_that_arrives_while_stopped_is_answered_after_resume(edi
 
         assert await app.reply(late) == "Answer 2"
         assert app.model.requests[1] == [("user", HANDOFF_1), ("assistant", "Answer 1"), ("user", HANDOFF_2)]
+
+
+# ---- A lead that answers first -------------------------------------------------
+
+TEAM_NODES = [{"id": "chat", "type": "chatTrigger", "data": {}}, {"id": "lead", "type": "ai_employee", "data": {}},
+              {"id": "orch", "type": "orchestrator_agent", "data": {}}, {"id": "done", "type": "taskTrigger", "data": {}},
+              {"id": "reply", "type": "chatReply", "data": {}}]
+TEAM_EDGES = [{"source": "chat", "target": "lead", "targetHandle": "input-main"},
+              {"source": "done", "target": "lead", "targetHandle": "input-task"},
+              {"source": "orch", "target": "lead", "targetHandle": "input-teammates"},
+              {"source": "lead", "target": "reply", "targetHandle": "input-main"}]
+
+
+def _lead_run(trigger: str, output: dict, **scope) -> dict:
+    """What a run ``trigger`` starts hands the lead node: its own part of the
+    graph, with the generation's flag."""
+    nodes, edges = _build_run_graph(trigger_node_id=trigger, trigger_output=output, nodes=TEAM_NODES, edges=TEAM_EDGES)
+    return {"node_id": "lead", "node_type": "ai_employee", "workflow_id": "wf", "session_id": "wf", "user_id": "owner",
+            "generation": 1, "execution_id": "wf:execution:1", "root_execution_id": "wf:execution:1",
+            "nodes": nodes, "edges": edges, "parameter_snapshot": {"lead": dict(PARAMETERS), "orch": dict(PARAMETERS)},
+            "agent_lifecycle_version": 1, "agent_protocol_version": 1, "lead_reply_version": 1, **scope}
+
+
+@pytest.mark.parametrize("review", ["accepted", "sent back"])
+async def test_a_lead_that_answers_first_replies_at_once_and_reports_when_the_work_is_back(editor_team, monkeypatch, review):
+    import re
+    from models.database import WorkflowControlExecution
+
+    cli = os.environ.get("TEMPORAL_TEST_CLI")
+    if not cli or not Path(cli).is_file():
+        pytest.skip("Set TEMPORAL_TEST_CLI to the local Temporal CLI binary")
+    db, container, settings = editor_team
+    async with db.reserved_session() as session:
+        # The whole graph the generation admitted; each run holds only its trigger's part.
+        session.add(WorkflowControlExecution(id="control", workflow_id="wf", generation=1, execution_id="wf:execution:1",
+            root_execution_id="wf:execution:1", status="running", idempotency_key="start", graph_hash="admitted",
+            graph_snapshot={"nodes": TEAM_NODES, "edges": TEAM_EDGES}))
+        await session.commit()
+    orchestrator = {"node_id": "orch", "node_type": "orchestrator_agent", "label": "Orchestrator", "parameters": dict(PARAMETERS)}
+    monkeypatch.setattr("services.plugin.edge_walker.collect_teammate_connections",
+                        AsyncMock(side_effect=lambda node_id, *_: [orchestrator] if node_id == "lead" else []))
+    events = []
+
+    async def emit(envelope, **_):
+        events.append(envelope.data)
+    monkeypatch.setattr("services.events.dispatch.emit", emit)
+    working, finish, steps = asyncio.Event(), asyncio.Event(), []
+
+    def say(text):
+        return {"kind": "final", "content": text, "assistant_message": message_to_wire(Message(role="assistant", content=text))}
+
+    def call(name, **args):
+        calls = [{"id": f"call-{len(steps)}", "name": name, "args": args}]
+        return {"kind": "tool_calls", "calls": calls,
+                "assistant_message": message_to_wire(Message(role="assistant", tool_calls=[ToolCall(**item) for item in calls]))}
+
+    @activity.defn(name="agent.execute_llm_step")
+    async def model(step: dict) -> dict:
+        """The lead assigns work a message asks for, answers a status question
+        itself, and reviews returned work; the Orchestrator does the work."""
+        messages = step["messages"]
+        tools = {tool["name"] for tool in step.get("tools") or []}
+        role, text = messages[-1]["role"], str(messages[-1].get("content") or "")
+        steps.append(SimpleNamespace(role=role, text=text, tools=tools, system=str(messages[0].get("content") or "")))
+        if role == "user" and text.startswith("[task_assignment]"):
+            if "Review feedback" in text:
+                return say("The facts, with sources")
+            working.set()
+            await finish.wait()
+            return say("The facts")
+        if role == "user" and text.startswith("[handoff]"):
+            if "status" in text:
+                return say("Still working on it.")
+            return call(next(name for name in tools if name.startswith("spawn_")), instructions="Find the facts")
+        if role == "user" and text.startswith("[task_review]"):
+            return call("get_task", task_ref=re.search(r"Task (\S+) is", text).group(1))
+        asked = (messages[-2].get("tool_calls") or [{}])[0].get("name", "")
+        if asked.startswith("spawn_"):
+            return say("I have started on it.")
+        if asked == "get_task":
+            found = re.search(r"taskref_[A-Za-z0-9_-]+", text)
+            assert found, f"get_task answered without a task_ref: {text[:600]}"
+            ref = found.group(0)
+            if review == "sent back" and "with sources" not in text:
+                return call("request_changes", task_ref=ref, feedback="Add the sources")
+            return call("accept_task", task_ref=ref)
+        return say("I asked for the sources." if asked == "request_changes" else "Here are the facts.")
+
+    overrides = [model, _broadcast_progress, _store_output, _clear_skills]
+    names = {activity._Definition.from_callable(fn).name for fn in overrides}
+    activities = [fn for fn in collect_agent_activities() if activity._Definition.from_callable(fn).name not in names]
+
+    async def published(count: int) -> dict:
+        async with asyncio.timeout(60):
+            while len(events) < count:
+                await asyncio.sleep(0.05)
+        return events[count - 1]
+
+    async with await WorkflowEnvironment.start_local(dev_server_existing_path=cli, ip="127.0.0.1",
+            search_attributes=[SearchAttributeKey.for_keyword("EventWorkflowId")]) as environment:
+        client = environment.client
+        container.temporal_client = lambda: SimpleNamespace(is_connected=True, client=client)
+        async with Worker(client, task_queue=settings.temporal_task_queue,
+                          workflows=[AgentWorkflow, AgentInstanceSessionWorkflow],
+                          activities=[*activities, *overrides, *INSTANCE_ACTIVITIES]):
+
+            async def run_of(identity: str, context: dict) -> dict:
+                """One run of the lead node, as MachinaWorkflow starts it for a firing."""
+                handle = await client.start_workflow("AgentWorkflow", context, id=f"wf-{identity}-agent-lead",
+                                                     task_queue=settings.temporal_task_queue)
+                return await asyncio.wait_for(handle.result(), timeout=60)
+
+            def talk(run: str, message: str) -> dict:
+                return _lead_run("chat", {"message": message}, outputs={"chat": {"message": message}},
+                                 run_scope={"run_id": run, "session_id": "wf"})
+
+            # The reply comes back while the Orchestrator is still working.
+            first = await run_of("chat-r_1", talk("r_1", "Find the facts"))
+            await asyncio.wait_for(working.wait(), 60)
+            assert (first["success"], first["result"]["response"]) == (True, "I have started on it.")
+            # So the next message is answered meanwhile, and nothing is reported yet.
+            second = await run_of("chat-r_2", talk("r_2", "What is the status?"))
+            assert (second["success"], second["result"]["response"]) == (True, "Still working on it.")
+            assert events == []
+
+            finish.set()
+            event = await published(1)
+            # The run the lead's Task Completed trigger starts for that submission.
+            reported = await run_of("done-e_1", _lead_run("done", event, inputs={"done": {"result": event}}))
+            if review == "sent back":
+                assert (reported["result"]["response"], reported["reason"]) == ("NO_REPLY", "work_sent_back")
+                event = await published(2)
+                reported = await run_of("done-e_2", _lead_run("done", event, inputs={"done": {"result": event}}))
+
+    assert (reported["success"], reported["result"]["response"]) == (True, "Here are the facts.")
+    assert reported["instance_managed"] and (event["status"], event["parent_node_id"]) == ("completed", "lead")
+    lead_steps = [step for step in steps if not (step.role == "user" and step.text.startswith("[task_assignment]"))
+                  and "Your team: Orchestrator runs it." in step.system]
+    # Every turn of the lead answered first: none could wait, and each was told to end its turn.
+    assert lead_steps and all("wait_for_agents" not in step.tools and "wait_for_agents" not in step.system for step in lead_steps)
+    assert all("End your turn with that answer." in step.system for step in lead_steps)
+    async with db.get_session() as session:
+        lead = (await session.execute(select(AgentInstance).where(AgentInstance.role == "lead"))).scalar_one()
+        team, = (await session.execute(select(AgentTeam))).scalars().all()
+    # The work is accepted, so the team is finished and the lead retired until the next message.
+    assert (lead.state, lead.halt_reason, team.status) == ("closed", "job_delivered", "completed")

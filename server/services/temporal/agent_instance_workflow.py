@@ -95,6 +95,15 @@ def turn_context(claim: dict[str, Any]) -> dict[str, Any]:
     context.pop("run_scope", None)
     if claim.get("run_scope"):
         context["run_scope"] = dict(claim["run_scope"])
+    # A lead that answers first does so in the turn that reads a Talk message,
+    # and in a turn woken by work that came back (it read no firing's input).
+    # A turn that reads a schedule's or an app's firing waits for its team, as
+    # that run's own answer is the one its gate or report sends. A teammate
+    # carries its lead's context, so the answer is set for every turn.
+    from services.agent_instances.protocol import replies_first
+    context["agent_reply_first"] = bool(
+        replies_first(instance.get("role"), context["node_type"], original)
+        and (claim.get("run_scope") or not claim.get("handoff")))
     context.pop("_agent_resume", None)
     context.pop("execution_control_root_run_id", None)
     context.pop("execution_control_released_revision", None)

@@ -6,6 +6,11 @@ replaced the System Message, so the personality cannot erase it, and only an
 AI Employee lead with a team-lead teammate and no hired plan reads it. The
 lead's tools and the assignment runtime are not involved: the test checks
 the prepared system message only.
+
+A lead that answers first (``agent_instances.protocol.replies_first``) reads
+another version of it in the turn that answers a Talk message and in the turn
+its review notice starts: assign, say so, end the turn, and report when the
+work is back. Those turns hold no wait_for_agents.
 """
 from __future__ import annotations
 
@@ -43,6 +48,20 @@ def test_several_team_leads_are_each_named():
 
 def test_no_team_lead_gives_no_text():
     assert employee_handoff_prompt([]) == ""
+    assert employee_handoff_prompt([], reply_first=True) == ""
+
+
+def test_a_lead_that_answers_first_is_told_to_reply_and_end_its_turn():
+    waiting = employee_handoff_prompt([("Orchestrator Agent", "spawn_orchestrator_agent_7fb35e08")])
+    text = employee_handoff_prompt([("Orchestrator Agent", "spawn_orchestrator_agent_7fb35e08")], reply_first=True)
+
+    assert "wait_for_agents" not in text
+    assert "what you have started, and that the result will follow here when it is ready. End your turn with that answer." in text
+    assert "The work comes back as a [task_review] input in a later turn." in text
+    assert "After request_changes or retry_task nothing is sent" in text
+    # Who gets the work and how it is worded does not change.
+    shared = [line for line in waiting.split("\n") if "wait_for_agents" not in line and not line.startswith("- Then give")]
+    assert all(line in text.split("\n") for line in shared) and len(shared) == len(waiting.split("\n")) - 2
 
 
 @pytest.mark.parametrize(("plan", "lead"), [
@@ -63,7 +82,10 @@ def prepare_lead(monkeypatch, real_database):
     db = real_database
 
     async def run(*, lead_type="ai_employee", teammate_type="orchestrator_agent", label="Orchestrator Agent",
-                  plan=None, skills=()):
+                  plan=None, skills=(), first=None, talk=False, review=False):
+        """``first`` is what the lead's firing recorded (``lead_reply_first``),
+        ``talk`` makes that firing a Talk message, and ``review`` prepares the
+        turn that the submitted work starts in place of the firing's."""
         async with db.reserved_session() as session:
             session.add(AgentTeam(id="team", workflow_id="wf", team_lead_node_id="lead", execution_id="exec"))
             session.add(TeamMember(team_id="team", agent_node_id="lead", agent_type=lead_type, role="team_lead"))
@@ -71,14 +93,28 @@ def prepare_lead(monkeypatch, real_database):
             await session.commit()
         nodes = [{"id": "lead", "type": lead_type, "data": {}}, {"id": "mate", "type": teammate_type, "data": {}}]
         edges = [{"source": "mate", "target": "lead", "targetHandle": "input-teammates"}]
-        runtime = {"nodes": nodes, "edges": edges, "user_id": "owner", "session_id": "session"}
+        runtime = {"nodes": nodes, "edges": edges, "user_id": "owner", "session_id": "session",
+                   **({"lead_reply_first": first} if first is not None else {})}
         scope = {"workflow_id": "wf", "generation": 1, "team_id": "team", "job_id": "job",
                  "execution_id": "exec", "root_execution_id": "root", "lead_node_id": "lead"}
         store = AgentInstanceService(db)
         lead = await store.ensure_lead(scope=scope, template={"node_id": "lead", "node_type": lead_type,
             "parameters": PARAMETERS, "runtime_context": runtime, "initial_instructions": "check sf weather"},
-            request_id="lead")
+            request_id="lead", run_scope={"run_id": "r_1", "session_id": "wf"} if talk else None)
         admitted = await store.claim_run(lead["id"], request_id="initial")
+        if review:
+            async def finish(instance_id, turn, answer):
+                await store.checkpoint(instance_id, turn["run_id"], expected_revision=turn["transcript_revision"],
+                    messages=[*turn["transcript"], *turn["messages"], {"role": "assistant", "content": answer}],
+                    delivery_ids=turn["deliveries"], request_id="answer")
+                await store.complete_run(instance_id, turn["run_id"], result={"response": answer}, request_id="done")
+            handed = await store.execute("spawn", arguments={"instructions": "check sf weather"}, request_id="hand",
+                scope={**scope, "agent_instance_id": lead["id"], "agent_run_id": admitted["run_id"], "runtime_context": runtime},
+                template={"node_id": "mate", "node_type": teammate_type, "parameters": PARAMETERS})
+            await finish(lead["id"], admitted, "I have started on it.")
+            await finish(handed["agent"]["id"], await store.claim_run(handed["agent"]["id"], request_id="work"), "Sunny, 18 C")
+            admitted = await store.claim_run(lead["id"], request_id="review")
+            assert "task_review" in admitted["messages"][0]["content"] and "handoff" not in admitted
 
         monkeypatch.setattr(db, "get_node_parameters", AsyncMock(return_value=PARAMETERS))
         monkeypatch.setattr(db, "get_user_settings", AsyncMock(return_value=None))
@@ -146,3 +182,36 @@ async def test_only_an_editor_ai_employee_lead_reads_the_handoff(prepare_lead, l
     prepared = await prepare_lead(lead_type=lead_type, teammate_type=teammate_type, plan=plan)
 
     assert "Your team" not in prepared["system_message"]
+
+
+def _tool_names(prepared):
+    return {tool["name"] for tool in prepared["tools"]}
+
+
+@pytest.mark.parametrize("review", [False, True])
+async def test_a_lead_that_answers_first_replies_to_talk_and_reports_returned_work(prepare_lead, review):
+    """The turn that reads a Talk message and the turn the submitted work
+    starts read the same text, and neither can wait."""
+    from services.agent_instances.tools import orchestration_prompt
+
+    prepared = await prepare_lead(first=True, talk=True, review=review)
+
+    handoff = employee_handoff_prompt([("Orchestrator Agent", _spawn_name(prepared))], reply_first=True)
+    assert prepared["system_message"].endswith(f"{orchestration_prompt(waits=False)}\n\n{handoff}")
+    assert "wait_for_agents" not in prepared["system_message"]
+    names = _tool_names(prepared)
+    assert "wait_for_agents" not in names and {"get_task", "accept_task", "request_changes", "retry_task"} <= names
+
+
+@pytest.mark.parametrize("first,talk", [(True, False), (False, True), (None, True)])
+async def test_any_other_turn_waits_for_its_team_as_before(prepare_lead, first, talk):
+    """A schedule's or an app's firing is answered by its own run, so its turn
+    waits. So does every turn of a lead whose firing did not record that it
+    answers first."""
+    from services.agent_instances.tools import orchestration_prompt
+
+    prepared = await prepare_lead(first=first, talk=talk)
+
+    handoff = employee_handoff_prompt([("Orchestrator Agent", _spawn_name(prepared))])
+    assert prepared["system_message"].endswith(f"{orchestration_prompt()}\n\n{handoff}")
+    assert "wait_for_agents" in _tool_names(prepared)

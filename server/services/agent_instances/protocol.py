@@ -29,7 +29,7 @@ RUNTIME_CONTEXT_KEYS = (
     "browser_routing_version", "browser_runtime_version", "browser_bindings",
     "runtime_behavior_version", "credential_scope_version", "outputs",
     "max_concurrent_subagents", "max_delegation_depth", "tool_result_max_chars", "employee_team_plan",
-    "lead_reply_version", "lead_reply_first",
+    "lead_reply_version", "lead_reply_first", "agent_reply_first",
 )
 
 # What ``agent.instance.tool`` reads from its input. It folds the first tuple

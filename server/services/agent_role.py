@@ -80,7 +80,7 @@ REVIEW_FEEDBACK_NOTE = (
 )
 
 
-def employee_handoff_prompt(team_leads: Iterable[tuple[str, str]]) -> str:
+def employee_handoff_prompt(team_leads: Iterable[tuple[str, str]], *, reply_first: bool = False) -> str:
     """How an AI Employee built in the editor works with the team lead wired
     beneath it: it hands every request over, waits for the reviewed result in
     the same turn, checks it and reports it.
@@ -89,6 +89,11 @@ def employee_handoff_prompt(team_leads: Iterable[tuple[str, str]]) -> str:
     teammate. Without one there is nothing to hand work to and the text is
     empty, so an AI Employee with its specialists wired straight to it keeps
     the prompt it has today.
+
+    With ``reply_first`` (a turn of a lead that answers first,
+    ``agent_instances.protocol.replies_first``) it does not wait: it tells the
+    owner what it started and ends the turn, and reviews and reports the work
+    in the turn its review notice starts. That turn holds no wait_for_agents.
     """
     leads = [(str(label), str(tool)) for label, tool in team_leads]
     if not leads:
@@ -110,6 +115,27 @@ def employee_handoff_prompt(team_leads: Iterable[tuple[str, str]]) -> str:
         judged = "a team lead by the tools listed on its spawn tool"
         reporter, chooser = "that team lead", "it"
         again = "Call the spawn tool again for each new request."
+    if reply_first:
+        result = (
+            "- Then answer the owner in a sentence or two: what you have started, and that the result will follow "
+            "here when it is ready. End your turn with that answer. Do not wait for the work and do not describe it "
+            "as done: an assignment receipt is not a result.",
+            "- The work comes back as a [task_review] input in a later turn. Read the task with get_task and compare "
+            "it with the request: accept_task if it answers it, otherwise request_changes saying what is missing. "
+            "If the task failed, use retry_task when another attempt can work.",
+            "- Your answer in that turn is the next message the owner reads. After accept_task, give them the "
+            "result, and say plainly what could not be done or verified, and why. After request_changes or "
+            "retry_task nothing is sent: the owner hears from you when the work is back. If the work cannot be "
+            "done, tell them what failed and why.",
+        )
+    else:
+        result = (
+            "- Then call wait_for_agents(agents=[its agent ID], timeout_seconds=300), again while it is pending, so this "
+            "reply carries the result. When its task is submitted, read it with get_task and compare it with the request: "
+            "accept_task if it answers it, otherwise request_changes saying what is missing.",
+            "- Then give the owner the result, and say plainly what could not be done or verified, and why. "
+            "An assignment receipt is not a result.",
+        )
     return "\n".join((
         opening,
         "A [handoff] input is the new message or event that started this run. A [task_review] input is submitted work.",
@@ -118,11 +144,7 @@ def employee_handoff_prompt(team_leads: Iterable[tuple[str, str]]) -> str:
         f"Never answer such a request from memory, and never say you lack a tool before {reporter} has reported.",
         "- Write the instructions as the owner's request in their own words, with the details they gave and what a "
         f"complete answer must contain. Do not name a specialist or say who should do the work: {chooser} chooses.",
-        "- Then call wait_for_agents(agents=[its agent ID], timeout_seconds=300), again while it is pending, so this "
-        "reply carries the result. When its task is submitted, read it with get_task and compare it with the request: "
-        "accept_task if it answers it, otherwise request_changes saying what is missing.",
-        "- Then give the owner the result, and say plainly what could not be done or verified, and why. "
-        "An assignment receipt is not a result.",
+        *result,
         f"- {again} Use assign_task only for an agent that list_agents shows is still open.",
         "- Answer greetings, thanks, questions about yourself and status questions yourself, without assigning work. "
         "For status, read list_tasks or get_task.",
