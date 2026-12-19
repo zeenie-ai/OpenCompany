@@ -545,6 +545,18 @@ cache: tar unpacked the 7-Zip and icon toolsets it downloads, and the
 installer built. Drop the overrides once Electron Builder's stable releases
 and `@electron/rebuild` require them.
 
+`semver` is not ignored either
+([GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6), a
+slow regular expression in range parsing, fixed in 7.8.6, 6.3.2 and 5.7.3).
+`app-builder-lib` and `electron-updater` ask for `~7.7.3`, a line that got no
+fixed release, and no stable release of either accepts 7.8. They call only
+semver's comparison and validation functions, which answer the same in 7.7.4
+and 7.8.6 (compared on 2026-12-19 over 1,376 calls), so the `semver`
+overrides in `desktop/package.json` move every copy to a fixed release.
+Checked the same day with the desktop type check, unit tests and build; no
+installer was built with it. Drop the 7.x override once both packages accept
+a fixed release.
+
 Drop an `--ignore` from the desktop script once the packages that hold the
 old major accept the fixed one. `bun why minimatch` and `bun why glob` in
 `desktop/` name them; check the newest releases of each, and of what requires
@@ -572,7 +584,16 @@ other two trees had ignored the two minimatch advisories as well, until
   configured patterns with minimatch (model scopes, package filters), and its
   find tool matches the tool's pattern with it on Windows, a path the Pi host
   never takes, because it gives that tool its own glob
-  (`server/pi/src/builtin-tools.ts`).
+  (`server/pi/src/builtin-tools.ts`). The `semver` override beside it does
+  the same for the SDK's exact semver pin and
+  [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6),
+  which the newest SDK release on 2026-12-19 (1.10.0) still carries.
+
+`bun audit fix --dry-run` can also call a fix blocked when the lockfile
+itself records an exact version for the dependent, although the dependent's
+own `package.json` accepts the fixed one. The root lockfile does for `semver`
+under `@babel/core` and `make-dir`. An `overrides` entry for the advisory's
+range moves it.
 
 The desktop chain Electron Builder → app-builder-lib → @electron/get
 → got → cacheable-request uses `http-cache-semantics`. To address
