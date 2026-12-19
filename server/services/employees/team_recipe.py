@@ -667,6 +667,12 @@ def build_team(built: Any, inputs: Any, *, legacy_conversion: bool = False) -> A
             placed = add_to_graph(inputs.workflow_id, {"nodes": built.nodes, "edges": built.edges}, bundle)
             built.nodes, built.edges = placed.graph["nodes"], placed.graph["edges"]
             built.parameters.update(placed.parameters)
+    # A run the AI Employee's Task Completed trigger starts reports reviewed
+    # work in Talk. Like a Talk run it stays out of the app reply's gate, or a
+    # schedule's report gate (services/task_trigger_routing.py).
+    from services.task_trigger_routing import missing_review_stops
+    for review, targets in missing_review_stops(talk, built.nodes, built.edges).items():
+        built.edges += [main_edge(review, target, TRIGGER_NOT_FIRED).to_dict() for target in targets]
     # A new hire records no team plan: it runs as an AI Employee built in the
     # editor runs, and its graph's team handles say who reports to whom.
     roles.update(agent=talk, talk_agent=talk)

@@ -18,6 +18,11 @@ One saved mutation (``apply_graph_additions``) keyed by the version, so an
 editor with the workflow open adopts it and a retry adds nothing twice;
 then the employee records the version. ``plan_upgrade`` is pure. Never
 imports ``nodes/``.
+
+A hire built as the editor builds a team (no team plan) by a builder older
+than ``REVIEW_STOPS_BUILDER_VERSION`` gets one more edge the same way: the
+runs its AI Employee's Task Completed trigger starts stay out of its reply
+or report gate, as Talk's runs do (``_keep_reviews_out_of_gates``).
 """
 
 from __future__ import annotations
@@ -33,9 +38,11 @@ from services.employees.apps import AppSpec, get_app
 from services.employees.builder import (
     GATE_LABEL,
     LIVE_RULE_BUILDER_VERSION,
+    REVIEW_STOPS_BUILDER_VERSION,
     _HAS_SUBJECT,
     _MAIL_APPS,
     _REPLY_FIELDS,
+    editor_team,
     fill_params,
     talk_tools,
 )
@@ -295,6 +302,8 @@ async def _upgrade(database: Any, auth_service: Any, workflow_id: str, allowed: 
             raise EmployeeTeamValidationError("The employee's tool connections could not be saved. Try the employee upgrade again.",
                                               code="EMPLOYEE_TEAM_TOOLS_UPGRADE_FAILED", node_id=lead) from exc
         return bool(result and result.applied)
+    if editor_team(employee):
+        return await _keep_reviews_out_of_gates(database, workflow_id, employee)
     if int(employee.builder_version or 1) >= LIVE_RULE_BUILDER_VERSION:
         return False
     workflow = await database.get_workflow(workflow_id)
@@ -323,6 +332,40 @@ async def _upgrade(database: Any, auth_service: Any, workflow_id: str, allowed: 
             await store.merge_node_roles(database, workflow_id, new_roles)
     await store.update_employee(database, workflow_id, {"builder_version": LIVE_RULE_BUILDER_VERSION})
     return True
+
+
+async def _keep_reviews_out_of_gates(database: Any, workflow_id: str, employee: Any) -> bool:
+    """A hire built as the editor builds a team, by a builder older than
+    ``REVIEW_STOPS_BUILDER_VERSION``.
+
+    The runs its AI Employee's Task Completed trigger starts report reviewed
+    work in Talk, so they must stay out of whatever Talk's runs stay out of:
+    an app reply's gate, or a schedule's report gate
+    (``task_trigger_routing.missing_review_stops``). The edges are read from
+    the saved graph, which the owner may have changed since the hire. One
+    saved mutation keyed by the version, then the employee records it.
+    """
+    from services.task_trigger_routing import TRIGGER_NOT_FIRED, missing_review_stops
+    from services.workflow_storage.mutate import apply_graph_additions
+
+    if int(employee.builder_version or 1) >= REVIEW_STOPS_BUILDER_VERSION:
+        return False
+    workflow = await database.get_workflow(workflow_id)
+    if workflow is None:
+        return False
+    graph = workflow.data or {}
+    lead = str((employee.node_roles or {}).get("agent") or "")
+    missing = missing_review_stops(lead, graph.get("nodes") or [], graph.get("edges") or [])
+    edges = tuple(main_edge(review, target, TRIGGER_NOT_FIRED) for review, targets in missing.items() for target in targets)
+    applied = False
+    if edges:
+        result = await apply_graph_additions(database, workflow_id, GraphAdditions(edges=edges),
+                                             mutation_id=f"upgrade:{workflow_id}:v{REVIEW_STOPS_BUILDER_VERSION}")
+        if result is None:
+            return False
+        applied = bool(result.applied)
+    await store.update_employee(database, workflow_id, {"builder_version": REVIEW_STOPS_BUILDER_VERSION})
+    return applied
 
 
 __all__ = ["Upgrade", "plan_upgrade", "upgrade_employee"]

@@ -388,8 +388,10 @@ def test_an_app_hire_takes_recipients_from_its_trigger_and_answers_each_trigger_
     assert built.parameters[talk_reply]["message"] == "{{" + employee_key + ".response}}"
     assert inflows(built, employee, gate, reply, talk_reply) == sorted([
         (trigger, employee, None), (talk, employee, None),
-        # The gate answers the app's runs: it stops in Talk's.
+        # The gate answers the app's runs: it stops in Talk's, and in the runs
+        # the AI Employee's Task Completed trigger starts, which report in Talk.
         (trigger, gate, None), (employee, gate, None), (talk, gate, TRIGGER_NOT_FIRED),
+        (roles["task_trigger"], gate, TRIGGER_NOT_FIRED),
         (gate, reply, APPROVED_CONDITION), (trigger, reply, None),
         # Reply in Chat answers Talk: it stops in the app's runs.
         (employee, talk_reply, None), (trigger, talk_reply, TRIGGER_NOT_FIRED),
@@ -410,12 +412,35 @@ def test_a_schedule_hire_reports_in_talk_and_through_its_gate_only_in_its_own_ru
     assert built.parameters[notify]["message"] == "{{" + gate_key + ".text}}"
     assert inflows(built, employee, gate, notify, talk_reply) == sorted([
         (trigger, employee, None), (talk, employee, None),
-        # The report gate stops in Talk's runs.
+        # The report gate stops in Talk's runs and in the Task Completed trigger's.
         (trigger, gate, None), (employee, gate, None), (talk, gate, TRIGGER_NOT_FIRED),
+        (roles["task_trigger"], gate, TRIGGER_NOT_FIRED),
         (gate, notify, APPROVED_CONDITION),
         (employee, talk_reply, SEND_CONDITION),
     ], key=lambda flow: flow[:2])
     assert no_teammate_delivers(built)
+
+
+@pytest.mark.parametrize("trigger", TRIGGERS, ids=TRIGGER_IDS)
+def test_every_new_hire_can_answer_first_and_report_through_task_completed(trigger):
+    """A new Start lets the AI Employee answer a Talk message once the work is
+    assigned when the run its Task Completed trigger starts can report the
+    result: one trigger with no filter, out of whatever Talk's runs stay out
+    of, with a team lead to hand the work to."""
+    from services.agent_instances.protocol import decide_reply_first
+    from services.task_trigger_routing import lead_reports_later, missing_review_stops
+
+    built = build(manual=trigger["kind"] == "manual", trigger=trigger)
+    employee = built.node_roles["talk_agent"]
+    graph = {"nodes": built.nodes, "edges": built.edges, "parameters": built.parameters}
+
+    assert missing_review_stops(employee, built.nodes, built.edges) == {}
+    assert lead_reports_later(employee, built.nodes, built.edges, built.parameters)
+    assert decide_reply_first(employee, "ai_employee", {"lead_reply_version": 1}, graph)
+    # Without the edge an app or schedule hire's Task Completed run would reach its gate.
+    older = [edge for edge in built.edges if edge["source"] != built.node_roles["task_trigger"] or edge["targetHandle"] == "input-task"]
+    assert bool(missing_review_stops(employee, built.nodes, older)) is ("gate" in built.node_roles)
+    assert decide_reply_first(employee, "ai_employee", {"lead_reply_version": 1}, {**graph, "edges": older}) is ("gate" not in built.node_roles)
 
 
 def test_unavailable_registered_specialist_uses_configured_custom_agent():
@@ -449,7 +474,9 @@ def test_each_lead_owns_its_task_board_and_instructions_under_default_hire_polic
         assert [edge for edge in built.edges if edge["source"] == manager] == [tool_edge(manager, owner).to_dict()]
         assert [edge for edge in built.edges if edge["source"] == holder] == [skill_edge(holder, owner).to_dict()]
         assert wired(built, owner, "input-skill") == [holder]
-        assert [edge["target"] for edge in built.edges if edge["source"] == review] == [owner]
+        # The AI Employee's trigger also stops the gate its Talk trigger stops.
+        stopped = [roles["gate"]] if owner == employee and "gate" in roles else []
+        assert [edge["target"] for edge in built.edges if edge["source"] == review] == [owner, *stopped]
         assert wired(built, owner, "input-task") == [review]
         assert built.parameters[manager] == {}
         assert built.parameters[review]["parent_node_id"] == owner

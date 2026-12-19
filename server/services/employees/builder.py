@@ -91,10 +91,15 @@ from services.graph_build import (
     tool_edge,
 )
 
-BUILDER_VERSION = 11
+BUILDER_VERSION = 12
 #: The first builder whose hires are wired as the editor wires an AI Employee
 #: (team_recipe.build_team): their graph is the team, with no team plan.
 EDITOR_TEAM_BUILDER_VERSION = 11
+#: The first builder whose AI Employee's Task Completed runs stay out of its
+#: reply or report gate, as Talk's runs do: such a run reports reviewed work
+#: in Talk (services/task_trigger_routing.py). An older editor-team hire gets
+#: the edge on Apply, Turn on Talk and Start (upgrade.py).
+REVIEW_STOPS_BUILDER_VERSION = 12
 #: The first builder whose graphs follow the live Ask first rule (every app
 #: reply behind a gate, sending tools attached and held per call). Older
 #: graphs need Apply for a changed rule to take full effect.

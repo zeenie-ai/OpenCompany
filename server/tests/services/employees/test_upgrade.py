@@ -224,3 +224,57 @@ async def test_existing_team_connects_its_assigned_lead_once(real_database, monk
     assert _team_setup_pending(employee, control)
     live_plan.update(employee.team_plan)
     assert not _team_setup_pending(employee, control)
+
+
+@pytest.mark.parametrize("hire", ["app", "talk", "current", "planned"])
+async def test_an_editor_team_hire_keeps_its_task_completed_runs_out_of_its_gate(real_database, monkeypatch, hire):
+    """A hire built before builder 12 as the editor builds a team: the runs its
+    AI Employee's Task Completed trigger starts report in Talk, so they stay
+    out of the gate Talk's runs stay out of. One saved edge, then the version."""
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    from models.database import Workflow
+    from models.employees import Employee
+    from services.employees.builder import REVIEW_STOPS_BUILDER_VERSION
+    from services.employees.store import get_by_workflow
+    from services.employees.upgrade import upgrade_employee
+    from services.task_trigger_routing import TRIGGER_NOT_FIRED, lead_reports_later, missing_review_stops
+
+    lead, talk, review, reply = "7:ai_employee:1", "7:chatTrigger:1", "7:taskTrigger:1", "7:chatReply:1"
+    app, gate = "7:whatsappReceive:1", "7:approvalGate:1"
+    graph = {"nodes": [_node(lead, "ai_employee", "Maya"), _node(talk, "chatTrigger", "Talk"),
+                       _node(review, "taskTrigger", "Task Completed"), _node(reply, "chatReply", "Reply in Chat"),
+                       _node("7:orchestrator_agent:1", "orchestrator_agent", "Orchestrator")],
+             "edges": [_edge(talk, lead), _edge(review, lead, "input-task"), _edge(lead, reply),
+                       _edge("7:orchestrator_agent:1", lead, "input-teammates", "output-top")]}
+    if hire != "talk":
+        graph["nodes"] += [_node(app, "whatsappReceive", "WhatsApp"), _node(gate, "approvalGate", "Check before sending")]
+        graph["edges"] += [_edge(app, lead), _edge(app, gate), _edge(lead, gate), _edge(talk, gate, condition=TRIGGER_NOT_FIRED),
+                           _edge(app, reply, condition=TRIGGER_NOT_FIRED)]
+    plan = {"version": 3, "lead_node_id": lead} if hire == "planned" else None
+    version = REVIEW_STOPS_BUILDER_VERSION if hire == "current" else 11
+    async with real_database.reserved_session() as session:
+        session.add(Workflow(id="7", name="Maya", slug="maya", data=graph))
+        session.add(Employee(id="hire", workflow_id="7", owner_id="owner", builder_version=version, team_plan=plan,
+                             node_roles={"agent": lead, "talk_agent": lead}))
+        await session.commit()
+    monkeypatch.setattr("services.workflow_ops.broadcast_workflow_ops", AsyncMock())
+
+    results = await asyncio.gather(*(upgrade_employee(real_database, None, "7") for _ in range(2)))
+
+    saved = (await real_database.get_workflow("7")).data
+    employee = await get_by_workflow(real_database, "7")
+    stops = [edge for edge in saved["edges"] if edge["source"] == review and edge["target"] == gate]
+    if hire == "app":
+        # One of the two concurrent upgrades saved the edge, the other found it there.
+        assert sorted(results) == [False, True] and len(stops) == 1
+        assert stops[0]["data"] == {"condition": TRIGGER_NOT_FIRED} and stops[0]["targetHandle"] == "input-main"
+        assert missing_review_stops(lead, saved["nodes"], saved["edges"]) == {}
+        assert lead_reports_later(lead, saved["nodes"], saved["edges"])
+    else:
+        # Nothing to add: no gate, already this builder's, or a hire with a team plan, which stays as it is.
+        assert results == [False, False] and saved == graph
+    assert employee.builder_version == (11 if hire == "planned" else REVIEW_STOPS_BUILDER_VERSION)
+    assert not await upgrade_employee(real_database, None, "7")
+    assert (await real_database.get_workflow("7")).data == saved
