@@ -1132,3 +1132,40 @@ Most tool nodes hide the Run button (`ui_hints` `hideRunButton`), which is why t
 **Fix**: when the request belongs to the current turn and driver and the turn's model operation is still pending, `assistant_ready` waits until the receipt is recorded, then compares (`server/services/temporal/pi_workflow.py`, behind the patch marker `pi-ready-awaits-model-receipt-v1`; a history without it rejects as recorded). Locked by `server/tests/temporal/test_pi_assistant_ready.py` and the `ready-race` scenario of `server/tests/temporal/test_pi_workflow_integration.py`, which fails without the fix.
 
 **Recovery**: restart the backend to load the fix, then run the task again.
+
+## 52. The AI Employee does not answer a Talk message until its team has finished
+
+**Status**: fixed (2026-12-19) for generations started from then on. Every hire built as the editor builds a team (builder version 11) and the editor's AI Employee example were affected, for each Talk message that needed work.
+
+**Symptom**: the owner writes to an AI Employee in Talk. No reply shows and Send stays disabled, because the chat run stays `running`, for as long as the Orchestrator and its specialists work: two to ten minutes a message on a hire measured on 2026-12-14. No second message can be sent meanwhile. The Task Completed trigger wired into the AI Employee never fired for work the AI Employee had assigned, and a run of it answered `review_queued` with no text for Reply in Chat to post.
+
+**Root cause**: four things kept the path the canvas draws (Task Completed, AI Employee, Reply in Chat) from carrying a result.
+
+1. The AI Employee was told to wait. `employee_handoff_prompt` (`server/services/agent_role.py`) had it call `wait_for_agents` in the turn that read the message, "so this reply carries the result".
+2. No event was published for its own task. `complete_run` (`server/services/agent_instances/service.py`) recorded the task event only for a task a manager's run had assigned (`assigning_run_id`). A lead with no employee job assigns its tasks itself, so that field is empty.
+3. A task event's run had nothing to say. `route_instance_task_event` (`server/services/temporal/agent_instance_workflow.py`) woke the lead and answered `review_queued`.
+4. `agent.instance.dispatch_wait` answered a firing when the lead's whole session had ended, so a reply was also held back by any later turn the session went on to.
+
+**Fix**: Start writes `lead_reply_version: 1` into the generation's manifest, and it is frozen into every firing's input. For each firing the bootstrap decides, on the whole graph the generation admitted, whether the AI Employee answers first (`protocol.decide_reply_first`: a team lead on its Team input, exactly one Task Completed trigger wired into it with no filter, that trigger stopping whatever Talk's trigger stops, and Reply in Chat not stopped), and keeps the answer on the lead. For such a lead:
+
+- the turn that reads a Talk message is told to assign the work, say so and end the turn, and holds no `wait_for_agents`. A turn that reads an app event or a schedule tick still waits;
+- the store publishes the task event for a task the lead assigned itself;
+- the run of the Task Completed trigger is handed the review notice of that submission, and `dispatch_wait` follows it to the turn that reads it. That turn's answer is the second message. The run answers `NO_REPLY` when the firing's own answer carried the result, when the work went back for another attempt, or when nothing will read the notice;
+- a review notice is read by the turn that assigned the work while it still waits for it, otherwise in a turn of its own, never beside another request's input;
+- an app or schedule hire's Task Completed trigger stops its gate as Talk's trigger does (builder version 12, and `upgrade.py` for older hires).
+
+`dispatch_wait` now answers when its own turn has ended, for every generation. See [Agent Teams](./agent_teams.md#a-lead-that-answers-first). Locked by `server/tests/temporal/test_standing_lead_integration.py` (a real Temporal server: the reply returns while the team lead works, the next message is answered meanwhile, the Task Completed run returns the result, a round sent back returns `NO_REPLY`), `server/tests/services/agent_instances/test_store.py`, `server/tests/temporal/test_task_trigger_graph.py` and `server/tests/temporal/test_employee_handoff_prompt.py`.
+
+**Recovery**: restart the backend to load the fix, then Reset and Start the employee. A generation that is running carries no flag and keeps waiting in the turn. Reset clears its chat and what its agents remember. A result is reported in Talk only: an app's sender gets what the app's own run answered. An AI Employee with no Task Completed trigger, with two of them, or with a filter on it keeps waiting in the turn.
+
+## 53. `wait_for_agents` waits its whole time although the report is already in the inbox
+
+**Status**: fixed (2026-12-19). Any agent that holds `wait_for_agents` was affected: a lead with no employee job, an Orchestrator, a member AI Employee. It needs the timing below.
+
+**Symptom**: a lead calls `wait_for_agents` with a long `timeout_seconds` (the AI Employee's instructions ask for 300). A teammate's report, or a message for the lead, had arrived a moment earlier. The wait returns only when its timer ends, up to five minutes later, and the next model step then reads the report that was waiting all along.
+
+**Root cause**: the wait notes the turn's wake count, reads the teammates' state and sleeps until a later `wake` Signal or its timer (`AgentWorkflow`, behind the marker `agent-instance-wait-signal-v1`). A turn reads its inbox once before each model step. A report that arrived after that read and before the wait began had already sent its wake, so the count the wait noted included it and no later wake came. The read looks only at the teammates, and another waited-on teammate that was still working kept its answer at `pending`.
+
+**Fix**: the read behind `wait_for_agents` also asks whether the caller's next inbox read would bring it something (`_input_waiting` in `server/services/agent_instances/service.py`). It runs the inbox read's own rule and preconditions (`_admit_deliveries`, as `drain_messages` does) in a transaction that is rolled back, so nothing is admitted. When something waits, the tool's answer carries `timeout_seconds: 0` and a note saying a message or a task result has arrived, and the agent workflow goes on at once: for an answer with no time it reads once and starts no timer. Only an activity's result changed, so there is no workflow command, marker or identity entry, and recorded runs replay as recorded. Locked by `test_a_wait_does_not_sleep_through_what_already_waits_for_the_caller` in `server/tests/services/agent_instances/test_store.py`, `server/tests/services/test_agent_lifecycle_tools.py` and the `inbox` scenario of `server/tests/temporal/test_agent_instance_wait_integration.py`.
+
+**Recovery**: restart the backend to load the fix. A wait that is already sleeping ends on its timer.

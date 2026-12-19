@@ -590,6 +590,31 @@ binding (`DeploymentManager._start_canary_listener`); a generation admitted befo
 keeps its `<slug>-<label>` listener on re-arm, so its controller never holds two
 listeners for one node.
 
+**A lead that answers first (`lead_reply_version: 1`).** New generations
+record it too (`resource_manifest`, frozen into every firing's input by
+`freeze_generation_harness`, listed in `workflow.GENERATION_FLAGS`, copied
+into node context and kept in an instance's runtime context). With it an AI
+Employee that hands its work to a team lead answers the owner's Talk message
+once the work is assigned, and the run its Task Completed trigger starts
+returns the reviewed result ([Agent Teams](agent_teams.md#a-lead-that-answers-first)).
+It adds no workflow command, no marker and no identity entry:
+
+- `agent.instance.bootstrap` decides per firing whether the lead answers
+  first and stores the answer on the lead. For a task event of such a lead it
+  returns `{"applicable": true, "instance_id", "delivery_id"}` with the review
+  notice's id, where it used to return `review_event`, and `AgentWorkflow.run`
+  schedules the `agent.instance.dispatch_wait` it already schedules for an
+  applicable admission. A history that recorded `review_event` replays as
+  recorded.
+- `agent.instance.dispatch_wait` follows that notice as it follows a firing's
+  handoff, and answers when the run that read it has ended. For every
+  generation it now looks every two seconds while the session runs on, where
+  it used to answer only when the whole session had ended.
+- The turn's prompt and tool list are activity results (`agent.prepare_payload`).
+
+A generation started before the flag carries none and keeps its lead waiting
+in the turn.
+
 | Identity | Owner and lifetime |
 |---|---|
 | Template node | The connected graph configuration and authorized tools/skills. Spawning copies a frozen template into a new instance. |
@@ -656,7 +681,12 @@ default 30), and then reads the state once more through admission; with 0 it
 reads once and does not wait. A `wake` Signal ends the timer early: `wake_instance` sends it to the instance's running
 turn (`agent-instance-run:<run id>`) after it wakes the session, so a
 teammate's task result or a message to the waiting agent ends the wait at
-once. A change that wakes nobody (a teammate turn that had no task,
+once. A wake that came before the wait began was already counted when the
+wait noted its wake count, so the first read (`agent.instance.tool`) also
+asks whether the agent's next inbox read would bring it something; then its
+answer carries `timeout_seconds: 0`, and the turn reads once and starts no
+timer, as for any wait of zero seconds. That is an activity result, so it
+needed no marker. A change that wakes nobody (a teammate turn that had no task,
 `stop_agent`, a held delivery) ends it on the timer. Before model execution
 resumes, a new version 2 physical lease is acquired: released lease IDs cannot
 be reacquired. The native child carries additional lease cleanup across

@@ -221,7 +221,7 @@ flowchart TD
   AI Employee holds the Agent Builder in its app runs too, where a change
   is refused with "Ask the owner in Talk to change this employee's access."
 - **Hire built as the editor builds a team** (no team plan, builder version
-  11): the Builder reads the team from the graph's Team edges, rooted at the
+  11 and later): the Builder reads the team from the graph's Team edges, rooted at the
   AI Employee. `inspect_canvas` offers agents, including an AI Employee
   manager, and returns `employee.reporting_lines` as
   `{node_id, parent_node_id, label}` from the graph. `add_tool` and

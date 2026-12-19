@@ -156,7 +156,11 @@ The envelope is emitted with `broadcast=False`, because its data holds the
 child agent's answer or error. The `task_completed` WebSocket frame is a
 second envelope of the same type and id whose data is only `task_id`,
 `status`, `team_id` and `workflow_id`, which is all the Task Manager panel
-reads to refresh.
+reads to refresh. The instance store publishes the same event for a
+teammate's submitted or failed task (`publish_instance_task_outcome`): for a
+task a manager's run assigned, and since 2026-12-19 for a task assigned by an
+AI Employee that answers first, whose Task Completed run reports the result
+([Agent Teams](./agent_teams.md#a-lead-that-answers-first)).
 
 Third producer: generic webhooks (`nodes/trigger/webhook_trigger/_routes.py`,
 `com.opencompany.webhook.received`). `deliver_webhook` takes its route table

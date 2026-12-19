@@ -215,9 +215,11 @@ set to `orchestrator` or a manager's draft key.
 The shared Hire recipe saves one workflow, built as the editor builds an AI
 Employee team. Its AI Employee (`ai_employee`) answers the owner in Talk and
 hands each request to its Orchestrator (`orchestrator_agent`), which gives
-the parts to the specialists, reviews their work and returns one result; the
-AI Employee waits for it in the same turn, checks it and replies. Each lead
-has its own Context, Task Manager and Task Completed trigger.
+the parts to the specialists, reviews their work and returns one result. For
+a Talk message the AI Employee replies once the work is assigned, checks the
+result when it comes back and reports it as a second message. For an app
+event or a schedule it waits for the result in the same turn and replies.
+Each lead has its own Context, Task Manager and Task Completed trigger.
 
 ### Documentation operations
 

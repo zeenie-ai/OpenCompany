@@ -1,16 +1,22 @@
 # Hire an employee and review their team's work
 
 Each new hire creates one workflow. You talk to the **Chat Employee**. When
-you ask it to do work, it hands the request to the **Orchestrator** and waits
-for the result. The Orchestrator gives each part to the team member whose
-tools fit it and reviews what comes back. The Chat Employee checks the
-Orchestrator's result and then answers you. Greetings, clarifying questions,
-and requests for status get an answer straight away.
+you ask it to do work, it hands the request to the **Orchestrator** and tells
+you straight away that the work has started, so you can keep writing. The
+Orchestrator gives each part to the team member whose tools fit it and
+reviews what comes back. When the work is done, the Chat Employee checks the
+Orchestrator's result and sends it to you as a second message. Greetings,
+clarifying questions, and requests for status get an answer straight away.
+
+An employee you started with an earlier version answers only when the work
+is done. To get the earlier reply, reset it and start it again; a reset
+clears its chat and what it remembers.
 
 An employee that starts its work from an app, such as a new email or
 WhatsApp message, or on a schedule, uses the same Chat Employee for that work
 and for your messages. It answers the app's sender through the app, under
-your approval rule, and answers you in Talk.
+your approval rule, and answers you in Talk. For work that an app message or
+a schedule starts, it waits for the result and answers once.
 
 ## Choose who reports to whom
 
@@ -52,13 +58,16 @@ When the specialist submits the evidence, the research manager reviews it and
 can request changes on that same task. After accepting the evidence, the
 manager submits its findings to the Orchestrator. The Orchestrator then submits
 its reviewed report to the Chat Employee, which accepts it or requests a
-revision and answers you once it has accepted it.
+revision and sends you the result once it has accepted it. While a revision
+is being made you hear nothing more; the result follows when the revised
+work is back.
 
 If no one on the team can do part of the work, the Orchestrator does it with
 its own tools when it can, or says which ability is missing. The Chat
 Employee tells you what could not be done and why, and you can add the
 missing role (see below). A message that arrives while the Chat Employee is
-working, such as a new email, waits for a reply of its own.
+working, such as a new email, waits for a reply of its own. You can send
+another message in Talk while the team works.
 
 For research through treg, a specialist can read the full saved search page
 in its workspace, even when the preview shows only one record. It can check
@@ -79,6 +88,12 @@ For separate success and error actions, give each trigger its own status
 filter. The editor flags overlapping filters on the same employee. A
 standalone trigger feeding a dashboard or another automation continues to
 receive events that match its filters.
+
+The Chat Employee's own trigger is also how a finished result reaches you in
+Talk: it starts the Chat Employee's review, and **Reply in Chat** posts the
+answer. Keep one such trigger on the Chat Employee, with no filter. With a
+second one, or a filter on it, the Chat Employee goes back to answering only
+when the work is done.
 
 ## Add a role after hiring
 

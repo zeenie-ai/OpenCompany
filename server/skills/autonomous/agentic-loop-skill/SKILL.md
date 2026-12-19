@@ -34,8 +34,11 @@ For managed employee teams, assign work through `task_manager` using
 acceptance criteria. Review the submission before accepting it. On an
 employee hired with a team plan, Talk submits a substantial job through
 `submit_job`. A lead with no job, such as a new hire's AI Employee, hands the
-request to its team lead with a spawn tool and waits for the reviewed result
-with `wait_for_agents` in the same turn. An assignment receipt is not a result.
+request to its team lead with a spawn tool. With `wait_for_agents` among its
+tools it waits for the reviewed result in the same turn; without it, it tells
+the owner what it started, ends the turn, and reviews and reports the work
+when it comes back as a `[task_review]` input. An assignment receipt is not a
+result.
 
 A legacy graph may expose direct `delegate_to_*` and `check_delegated_tasks`
 tools. Use only the tools actually exposed in that graph, call a delegation

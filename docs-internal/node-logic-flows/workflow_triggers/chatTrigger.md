@@ -41,7 +41,11 @@ the Talk trigger's edge into the app reply's approval gate (or a schedule
 hire's report gate) carries the condition `{"field": "result.not_triggered",
 "operator": "eq", "value": true}`, so that gate stops in Talk's runs (in the
 app's runs the edge is not in the run at all). The AI Employee's turn that
-reads a Talk message carries its chat run. See
+reads a Talk message carries its chat run. In a generation started with
+`lead_reply_version` that turn answers once the work is assigned, so the
+chat run ends and the owner can write again; the reviewed result follows as
+a second message from the run of the AI Employee's Task Completed trigger
+([A lead that answers first](../../agent_teams.md#a-lead-that-answers-first)). See
 [Normal mode → Talk](../../normal_mode.md#talk).
 
 ## Inputs (handles)

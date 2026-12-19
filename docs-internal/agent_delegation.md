@@ -14,7 +14,8 @@ event-driven wait and progress behavior below for recipe-v3 teams admitted
 with it (employees hired with a team plan). It does not rewrite an existing
 generation's protocol or any agent, specialized-agent, or connected-skill
 prompt. A new Home hire records no team plan, so it has no
-`delegation_runtime_version` and its managers use `wait_for_agents`.
+`delegation_runtime_version` and its managers use `wait_for_agents`, except
+its AI Employee in a turn that answers first (below).
 
 ## Version 1 execution path
 
@@ -43,8 +44,36 @@ sequenceDiagram
     Lead-->>Trigger: reply through Reply in Chat or the app's approval gate
 ```
 
-`dispatch_wait` answers each firing from the run that read its handoff. A
-hire with a team plan (recipe v2 or v3) runs a job instead:
+`dispatch_wait` answers each firing from the run that read its handoff, as
+soon as that run has ended.
+
+That is how every firing runs in a generation started before 2026-12-19, and
+how an app event or a schedule tick still runs. In a generation started with
+`lead_reply_version`, an AI Employee that hands its work to a team lead and
+has a Task Completed trigger answers the owner's Talk message first
+([Agent Teams](agent_teams.md#a-lead-that-answers-first)):
+
+```mermaid
+sequenceDiagram
+    participant Talk as Talk (chat trigger)
+    participant Done as Task Completed trigger
+    participant Store as Durable inbox store
+    participant Lead as AI Employee instance owner
+    participant Orch as Orchestrator instance owner
+    Talk->>Store: ensure_lead queues the message's handoff, with its chat run
+    Store->>Lead: a turn of its own reads the handoff; it holds no wait_for_agents
+    Lead->>Store: spawn_<orchestrator>(instructions)
+    Lead-->>Talk: "I have started on it", through Reply in Chat; the chat run ends
+    Store->>Orch: task and inbox delivery
+    Orch->>Store: submit its task: review notice for the lead, and the task event
+    Store->>Done: the task event starts a run of the AI Employee node
+    Store->>Lead: a turn of its own reads the review notice
+    Lead->>Store: get_task, then accept_task or request_changes
+    Lead-->>Done: the turn's answer, which dispatch_wait returns to that run
+    Done-->>Talk: Reply in Chat posts it as a second message (nothing for a round sent back)
+```
+
+A hire with a team plan (recipe v2 or v3) runs a job instead:
 
 ```mermaid
 sequenceDiagram
@@ -144,7 +173,9 @@ carries none. Their output/session IDs are
 retain their admitted identities. Reviews return to the original lead
 instance. A duplicate version 1 `taskTrigger` event validates the persisted
 task/owner/lead/job/generation and wakes that lead; it never calls `ensure_lead`
-to manufacture a replacement review conversation.
+to manufacture a replacement review conversation. For a lead that answers
+first, the event's run is also handed the review notice of the submission it
+names and returns the answer of the turn that reads it, or `NO_REPLY`.
 
 ### Adapter continuation and mailbox boundaries
 
@@ -174,7 +205,8 @@ matching inbox submission, failure or blocking-decision answer resumes them.
 No model call or Task Manager poll runs while they are parked. Their resumed
 turn obtains a fresh physical lease. Older and non-managed workflows, editor
 teams and new Home hires among them, use the explicit `wait_for_agents`
-behavior. Lease records are attached to the
+behavior; a turn of an AI Employee that answers first holds no such tool and
+ends once the work is assigned. Lease records are attached to the
 durable run, so a confirmed terminated owner can be cleaned up without freeing
 a live sibling's capacity. Transport failure alone cannot authorize release.
 
@@ -183,7 +215,12 @@ zero only reads the current state. A native or Pi turn reads the teammates'
 state, leaves its admitted action, waits on one durable timer for that long
 and reads once more. A teammate's task result or a message to the waiting
 agent ends the wait at once: `wake_instance` signals the session and then
-sends a `wake` Signal to the instance's running turn. A change that wakes
+sends a `wake` Signal to the instance's running turn. A wake that came before
+the wait began is already counted, so the first read also asks whether the
+agent's next inbox read would bring it something (`_input_waiting` in the
+instance store); if so the answer allows no time and says a message or a
+task result has arrived, and the turn goes on at once (fixed 2026-12-19;
+[errors.md](./errors.md) entry 53). A change that wakes
 nobody ends the wait on the timer: a teammate turn that had no task,
 `stop_agent`, a result whose reviewer is closed, an agent another manager
 assigned, a held delivery. One longer wait is therefore better than repeated

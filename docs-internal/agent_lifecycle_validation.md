@@ -37,6 +37,14 @@ replace the judgment service with a fake; no judgment provider is called.
 | Review auto-accept | `server/tests/services/agent_instances/test_auto_review.py`, `server/tests/temporal/test_agent_instance_workflow.py` | A sure calibrated judgment settles the reviewer's claim with no model turn and hands the task on. The setting off, a judgment below it, no judgment, or only the chat-model fallback leave the review to the reviewer. A sibling still working keeps the parent running. Chat's review is never settled, and a repeated claim judges nothing again. A model cannot send the marker. The claim activity falls back to the plain claim when settling fails. |
 | Triage at admission | `server/tests/services/employees/test_triage.py`, `server/tests/temporal/test_employee_app_hierarchy.py` | An app event judged below the threshold ends `event_not_matched` with no job, instance or model run. A sure judgment, no judgment or no rule admits it. A retried prepare never drops a job it admitted, and a schedule is never judged. |
 
+Added on 2026-12-19, after this record, so not in the results below. The
+model is scripted; no provider is called.
+
+| Area | Primary regression files | Checked behavior |
+|---|---|---|
+| A lead that answers first | `server/tests/temporal/test_standing_lead_integration.py`, `server/tests/services/agent_instances/test_store.py`, `server/tests/temporal/test_task_trigger_graph.py`, `server/tests/temporal/test_employee_handoff_prompt.py` | On a real Temporal server an AI Employee replies to a Talk message while its team lead still works, answers the next message meanwhile, and the run its Task Completed trigger starts returns the reviewed result; a round that was sent back returns `NO_REPLY` and the next submission reports. The decision is made on the generation's whole graph and not on a run's own. A review notice is read by the turn that assigned the work or in a turn of its own, never beside another request. A generation without the flag, an Orchestrator, a lead with a job and a schedule's or an app's turn keep waiting, with today's text and tools. |
+| Waiting on teammates | `server/tests/services/agent_instances/test_store.py`, `server/tests/temporal/test_agent_instance_wait_integration.py` | A wait whose caller already has input in its inbox allows no time, admits nothing and replays; the next inbox read brings the input. |
+
 ## Recorded results
 
 | Suite | Result |

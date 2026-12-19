@@ -19,14 +19,31 @@ member AI Employee: a worker finishing under the Orchestrator wakes the
 Orchestrator's review, and the Orchestrator's submission wakes the AI
 Employee's. A run that starts at a teammate's Task Completed runs that
 teammate and never its lead or the lead's replies, since a team edge is
-never main flow. In recipe v3, a connection from `output-main` to an
+never main flow.
+
+The AI Employee's own trigger does more in a generation started with
+`lead_reply_version`. No run assigned the task of a lead with no employee
+job, so before 2026-12-19 no event was published for it and this trigger
+never fired for the AI Employee's own work. For an AI Employee that answers
+first the instance store publishes that event, and the run the trigger
+starts returns the answer of the turn that reviews the work, which Reply in
+Chat posts as a second message. It returns `NO_REPLY` (status
+`review_not_reported`) when the firing's own answer already carried the
+result, when the work went back for another attempt, or when nothing will
+read the review notice
+([A lead that answers first](../../agent_teams.md#a-lead-that-answers-first)).
+That run stays out of an app reply's approval gate through an edge from this
+trigger with the condition `result.not_triggered` (builder version 12). In recipe v3, a connection from `output-main` to an
 employee's `input-task` scopes the trigger to work that employee assigned,
 and Chat receives the event for its own outer assignment when the
 Orchestrator submits or fails it. A standalone automation receives events
 matching its configured filters.
 
 The instance service commits the task outcome and review notice together, and
-records pending event delivery on the mutation receipt. The controller uses
+records pending event delivery on the mutation receipt. It does so for a
+task a manager's run assigned and, for a lead that answers first, for a task
+the lead assigned itself; a task that fails because its turn was stopped or
+lost leaves the event for the reconciler to publish. The controller uses
 the trigger node and event identity to deduplicate redelivery. Resuming a
 scoped review requires the persisted task, assigner, instance and generation.
 Earlier recipes retain their admitted routing. [Managed team workflow](../../employee_teams.md)

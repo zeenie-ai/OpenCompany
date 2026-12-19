@@ -3,7 +3,7 @@
 ## New hires (built as the editor builds a team)
 
 Hire builds a new employee as the editor builds an AI Employee team (builder
-version 11, `build_team` in
+version 11 and later, `build_team` in
 [team_recipe.py](../server/services/employees/team_recipe.py)); the editor's
 **File → Hire an employee** opens the same Hire on Home. Hire shows editable
 reporting lines before saving the workflow: up to two roles below the
@@ -40,12 +40,26 @@ agent instance for the whole generation, which reads each firing's message
 (an app event, a schedule tick, the owner's Talk message) in a turn of its
 own ([Agent Teams](./agent_teams.md#identities-and-isolation)). It follows
 `employee_handoff_prompt` ([agent_role.py](../server/services/agent_role.py)):
-a `[handoff]` input is the new message or event that started the run; a
+a `[handoff]` input is the new message or event that started the run, and a
 request that needs work goes to its Orchestrator with the Orchestrator's spawn
-tool; it waits with `wait_for_agents` in the same turn, reads the submitted
-task, accepts it or requests changes, and replies. Greetings, thanks,
-questions about itself and status questions it answers without assigning
-work. The Orchestrator gives each part of the request to the specialist whose
+tool. What follows depends on the firing:
+
+- **The owner's Talk message.** It tells the owner what it started and ends
+  the turn, so the chat run ends and the owner can write again. When the
+  Orchestrator submits, the AI Employee's Task Completed trigger starts a run:
+  the AI Employee reads the `[task_review]` input in a turn of its own, reads
+  the task, accepts it or requests changes, and its answer is posted by Reply
+  in Chat as a second message. A round that went back posts nothing.
+- **An app event or a schedule tick.** It waits with `wait_for_agents` in the
+  same turn, reviews the submitted task and answers, because that run's own
+  answer is what the app's gate or the report sends.
+
+This holds for a generation started with `lead_reply_version` (every Start
+since 2026-12-19); an employee started earlier waits in the turn for every
+firing until Reset and Start
+([A lead that answers first](./agent_teams.md#a-lead-that-answers-first)).
+Greetings, thanks, questions about itself and status questions it answers
+without assigning work. The Orchestrator gives each part of the request to the specialist whose
 tools fit, reviews what comes back and submits one result. A part no connected
 specialist can do, it does with its own tools when it has them, or else says
 which ability is missing. A member AI Employee manages its own workers the same
@@ -62,7 +76,14 @@ trigger with the condition `{"field": "result.not_triggered", "operator":
 "eq", "value": true}` (`TRIGGER_NOT_FIRED`) therefore stops its target in
 exactly that trigger's runs: an app reply's approval gate stops in Talk's
 runs, Reply in Chat in the app's runs, and a schedule hire's report gate in
-Talk's runs. The AI Employee's own edges into those nodes carry no
+Talk's runs. The AI Employee's Task Completed trigger carries the same edge
+into whatever Talk's trigger stops (builder version 12; an older hire gets it
+on Apply, Turn on Talk and Start, `_keep_reviews_out_of_gates` in
+[upgrade.py](../server/services/employees/upgrade.py)): the run it starts
+reports reviewed work in Talk, so it stays out of the gate.
+`TRIGGER_NOT_FIRED` and the rule that reads these edges are in
+[task_trigger_routing.py](../server/services/task_trigger_routing.py). The AI
+Employee's own edges into those nodes carry no
 condition, because any one edge condition that holds lets a node run; the
 approval gate and Reply in Chat drop an empty or NO_REPLY answer themselves.
 There is no separate "Talk with {name}" agent: the AI Employee takes Talk's
@@ -73,9 +94,10 @@ posts both Talk answers and routine reports.
 The turn that answers a Talk message carries that message's chat run
 (`run_scope` on its handoff), so the answer streams, Stop and the spend limit
 work, and the owner's model pick, Generated UI, images and the chat guide
-apply. A team edge is never main flow: a run that starts at a teammate (the
-Orchestrator's own Task Completed, say) does not run the AI Employee or its
-replies.
+apply. The turn that reports returned work carries no chat run: its answer is
+not streamed, and it is saved as a message of its own. A team edge is never
+main flow: a run that starts at a teammate (the Orchestrator's own Task
+Completed, say) does not run the AI Employee or its replies.
 
 **What each agent is told.** Only the AI Employee carries the employee's
 job, routine, rules and owner profile. The hire writes no System Message for
@@ -101,7 +123,8 @@ A rule saved from the Wake button applies from the next event, with no Apply.
 A new hire has no employee jobs: no `submit_job` or `get_job_status`, no
 outer task, no reviewer role, no parked turns, no owner decisions and no
 delivery buttons. The reviewed result reaches the owner as the AI Employee's
-reply. The employee page lists the team's live tasks
+reply: a second message in Talk for a Talk request, the run's own answer for
+an app event or a schedule tick. The employee page lists the team's live tasks
 (`get_employee_team_tasks`, [Normal Mode](./normal_mode.md#on-the-employees-page)).
 
 The [team recipe tests](../server/tests/services/employees/test_team_recipe.py)

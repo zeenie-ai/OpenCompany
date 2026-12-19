@@ -699,7 +699,7 @@ the client's `HIRE_PAYLOAD_KEYS` must match, locked by
    start;
 4. builds the graph for an app event, schedule or manual chat, wired as the
    editor wires an AI Employee team (`team_recipe.build_team`, builder
-   version 11). The trigger feeds an AI Employee (`ai_employee`), which
+   version 11 and later). The trigger feeds an AI Employee (`ai_employee`), which
    answers in Talk or through the app reply's approval gate. An Orchestrator
    (`orchestrator_agent`) connects its `output-top` to the AI Employee's Team
    input (`input-teammates`), and the reporting lines the owner reviewed (up
@@ -708,8 +708,12 @@ the client's `HIRE_PAYLOAD_KEYS` must match, locked by
    Orchestrator and a member AI Employee each have their own Task Manager
    and Task Completed trigger, made by the editor's bundle (`agent_additions`
    in `services/employee_team_connection.py`). The AI Employee hands each
-   request to its Orchestrator, waits for the reviewed result in the same
-   turn and replies (`employee_handoff_prompt` in `services/agent_role.py`);
+   request to its Orchestrator. For the owner's Talk message it replies once
+   the work is assigned and reports the reviewed result as a second message,
+   through its Task Completed trigger; for an app event or a schedule tick it
+   waits for the result in the same turn and replies
+   (`employee_handoff_prompt` in `services/agent_role.py`,
+   [Agent Teams](./agent_teams.md#a-lead-that-answers-first));
    each manager spawns, assigns and reviews its own reports. Each specialist
    owns the tools for its responsibility. Only the AI Employee's System
    Message carries the employee's job, routine, rules and owner profile. The
@@ -904,7 +908,10 @@ remembers the cleared messages
 A message the talk line will answer starts a **chat run**, saved with it: one
 run at a time per conversation (a second send while one is live answers
 `run_in_progress`), claimed and finished by the workflow run that answers it,
-with the reply saved as the run's (`a_<run id>`). Sockets that subscribe
+with the reply saved as the run's (`a_<run id>`). A later report with no chat
+run (a schedule's, or the reviewed result of work a Talk reply only started)
+is a message of its own, saved once under an id that names the step that
+posts it. Sockets that subscribe
 (`chat_subscribe`) receive the run's events; a watchdog ends runs nothing
 will finish. The wire contract is [chat_protocol.md](./chat_protocol.md).
 
@@ -1046,8 +1053,9 @@ sending and drafts belong to the chat (wire and client rules in
   (`get_employee_team_tasks`): the most pressing state and how many are
   finished, opening to each task with who has it and its state as a dot
   beside neutral words, each nested under the task it was assigned from. It
-  shows during a Talk turn too, since the team works while the AI Employee's
-  turn is open, and it is read again on `employee_lifecycle` and every 5 s
+  shows while the team works, during a turn that waits for it and after a
+  Talk reply that only said the work has started, and it is read again on
+  `employee_lifecycle` and every 5 s
   while a task is open. The work pill does not list those tasks a second
   time. A run that failed says so
   where the answer would be ("{Name} didn't pick up this message.", "…took too
@@ -1160,7 +1168,7 @@ A chat run follows the owner's message through the Talk contact to its reply.
 chatTrigger (session_id = workflow id) -> agent -> chatReply ("Reply in Chat")
 ```
 
-- **New hires** (builder version 11, no team plan): the AI Employee answers
+- **New hires** (builder version 11 and later, no team plan): the AI Employee answers
   Talk itself. A chat hire's AI Employee is fed by its chat trigger. An app
   or schedule hire has one AI Employee and two triggers: the app or schedule
   trigger and Talk's chat trigger ("Talk") both feed it. Its prompt is empty,
@@ -1173,17 +1181,24 @@ chatTrigger (session_id = workflow id) -> agent -> chatReply ("Reply in Chat")
   ([services/run_graph.py](../server/services/run_graph.py), `_build_run_graph`
   in `trigger_listener_workflow.py`), so an edge from the other trigger with
   the condition `{"field": "result.not_triggered", "operator": "eq", "value":
-  true}` (`TRIGGER_NOT_FIRED` in `team_recipe.py`) stops its target in
-  exactly that trigger's runs: an app reply's approval gate in Talk's runs,
-  Reply in Chat in the app's runs, and a schedule hire's report gate in
-  Talk's runs. The AI Employee's own edges into those nodes carry no
+  true}` (`TRIGGER_NOT_FIRED` in `services/task_trigger_routing.py`) stops
+  its target in exactly that trigger's runs: an app reply's approval gate in
+  Talk's runs, Reply in Chat in the app's runs, and a schedule hire's report
+  gate in Talk's runs. The AI Employee's Task Completed trigger stops the
+  same gate (builder version 12), since the run it starts reports in Talk.
+  The AI Employee's own edges into those nodes carry no
   condition, because any one edge condition that holds lets a node run; the
   approval gate and Reply in Chat drop an empty or NO_REPLY answer
   themselves. A schedule hire has no "Post to Talk": its one Reply in Chat
   posts both Talk answers and routine reports. Each owner message is read by
   a turn of its own that carries the message's chat run, so the answer
   streams and Stop and the spend limit apply
-  ([Agent Teams](./agent_teams.md#identities-and-isolation)).
+  ([Agent Teams](./agent_teams.md#identities-and-isolation)). In a generation
+  started with `lead_reply_version` that answer comes once the work is
+  assigned, the chat run ends with it, and the reviewed result follows as a
+  second message with no chat run, posted when the AI Employee's Task
+  Completed trigger fires
+  ([A lead that answers first](./agent_teams.md#a-lead-that-answers-first)).
 - **Teams hired with a team plan** (before builder version 11) use the Chat
   Employee for owner conversations.
   `submit_job` returns a receipt for substantive work and `get_job_status`
@@ -1411,7 +1426,9 @@ gets a gate (the edge from the agent now goes to the gate, and the reply reads
 the gate's text and recipient; one saved mutation with a `delete_edge` op, so
 an editor with it open follows), the tools asking first left out come in, a
 browser saved read-only is saved whole, and the talk agent gets its talk
-tools. Until then `set_ask_first` answers `needs_apply`.
+tools. Until then `set_ask_first` answers `needs_apply`. A hire built as the
+editor builds a team by a builder below 12 gets one edge the same way: from
+its AI Employee's Task Completed trigger to whatever Talk's trigger stops.
 
 ## "Done today"
 

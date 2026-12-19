@@ -109,7 +109,11 @@ flowchart TD
   chat trigger with the condition `{"field": "result.not_triggered",
   "operator": "eq", "value": true}` stops the gate in Talk's runs, and this
   empty-or-NO_REPLY check keeps nothing from going out in the app's runs. A
-  new schedule hire's report gate stops in Talk's runs the same way.
+  new schedule hire's report gate stops in Talk's runs the same way. The AI
+  Employee's Task Completed trigger has the same edge into the gate (builder
+  version 12; an older hire gets it on Apply, Turn on Talk and Start): the
+  run it starts reports reviewed work in Talk, and without the edge the gate
+  would draft that answer as an app reply with no recipient.
 - **Identity**: `t:{workflow_id}:{run_id}:{activity_id}` inside a Temporal
   activity, so a retry after a restart re-attaches to the same draft;
   `p:{execution}:{node}:{sha256(outputs)[:16]}` in-process, where one

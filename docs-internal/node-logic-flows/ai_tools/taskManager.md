@@ -68,7 +68,7 @@ published tool name; there is no model-supplied template argument.
 | `send_message` | `agent`, `message` | — | Same-job coordination; return a delivery receipt |
 | `list_agents` | — | — | Instances, capabilities and execution state |
 | `get_agent` | `agent` | — | Instance and recent runs/results |
-| `wait_for_agents` | — | `agents`, `timeout_seconds` | Wait for other instances for up to `timeout_seconds`; returns early when a teammate reports or a message arrives. Stays `pending` while a waited-on agent has an open (queued, blocked or running) task. Default selection excludes caller |
+| `wait_for_agents` | — | `agents`, `timeout_seconds` | Wait for other instances for up to `timeout_seconds`; returns early when a teammate reports or a message arrives, and at once (`timeout_seconds: 0` with a `note`) when one already waits in the caller's inbox. Stays `pending` while a waited-on agent has an open (queued, blocked or running) task. Default selection excludes caller |
 | `list_tasks` | — | `status` | This job's tasks, current references and allowed actions |
 | `get_task` | `task_ref` | — | Read task and attempts; reads also accept a task ID in this field |
 | `inspect_task` | `task_ref` | `detail`, `query`, `cursor`, `limit` | Bounded stored result and Temporal trace evidence |
@@ -87,6 +87,9 @@ The `wait_for_agents` row applies only when that tool is present in the
 admitted binding. Recipe-v3 managed teams with
 `delegation_runtime_version=1` omit it: after committing child work, the
 runtime parks the manager and resumes it from a matching durable inbox event.
+An AI Employee that answers first has no `wait_for_agents` in the turn that
+reads a Talk message or reviews returned work
+([Agent Teams](../../agent_teams.md#a-lead-that-answers-first)).
 
 `instructions` and `feedback` must contain nonblank text and are bounded to
 10,000 characters. Their whitespace is preserved in storage. `agent` and

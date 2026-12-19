@@ -30,7 +30,9 @@ review mutations preserve requirements and accumulated feedback. On an
 employee hired with a team plan, Talk exposes `submit_job` and retains its
 own history. A new Home hire's AI Employee, like one built in the editor, is a
 lead with no job: it reads each firing in a turn of its own and hands work to
-its Orchestrator with a spawn tool. See [Agent Teams](./agent_teams.md)
+its Orchestrator with a spawn tool. For the owner's Talk message it answers
+once the work is assigned and reports the reviewed result when its Task
+Completed trigger fires. See [Agent Teams](./agent_teams.md)
 for the complete contract and [validation](./agent_lifecycle_validation.md)
 for coverage. The direct delegation and legacy generation paths below remain
 compatibility behavior, not the version 1 team lifecycle.

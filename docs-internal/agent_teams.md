@@ -19,8 +19,8 @@ not replace its tool contract. Employee recipe version, graph version and
 | Task | A reviewed work item, retained through changes, retries and reassignment |
 | Task attempt | One execution contract, including instructions, feedback, dependencies and configuration |
 
-A new Home hire (builder version 11) is built as the editor builds an AI
-Employee team and records no team plan. Its triggers feed an AI Employee
+A new Home hire (builder version 11 and later) is built as the editor builds
+an AI Employee team and records no team plan. Its triggers feed an AI Employee
 (`ai_employee`); an Orchestrator (`orchestrator_agent`) connects its
 `output-top` to the AI Employee's `input-teammates`, and each specialist
 connects to the Orchestrator's, or to that of a member AI Employee that
@@ -76,6 +76,47 @@ answers that chat run: its text streams into the chat, Stop and the owner's
 spend limit apply, and so do the owner's model pick, Generated UI, attached
 images and the chat guide. No other turn of the lead carries that chat run.
 
+#### A lead that answers first
+
+Until 2026-12-19 an AI Employee handed a Talk message to its team lead and
+waited for the result in the same turn, so the chat run stayed live for the
+whole job: no reply, and Send disabled, for minutes. A generation started
+with `lead_reply_version: 1` in its manifest (every Start since then) lets it
+answer once the work is assigned and report the reviewed result when it is
+back. A generation started earlier keeps waiting until Reset and Start.
+
+`bootstrap_instance` decides it for each firing (`protocol.decide_reply_first`)
+on the whole graph the generation admitted, the control row's
+`graph_snapshot`: a run's own graph holds only the trigger that started it,
+so it never shows Talk's trigger and a Task Completed trigger together. All
+of these must hold:
+
+- the node is an `ai_employee` with no employee job and no team plan;
+- a team lead (`orchestrator_agent` or `ai_employee`) is on its
+  `input-teammates` handle;
+- exactly one Task Completed trigger is wired into it (`input-task`,
+  `input-main` or no handle), with no status, task or agent-name filter;
+- that trigger stops whatever Talk's trigger stops, such as an app hire's
+  reply gate (`task_trigger_routing.missing_review_stops`), and it does not
+  stop Reply in Chat.
+
+The answer is kept on the lead as `lead_reply_first` and replaced by each
+firing's. For such a lead:
+
+| Part | Behaviour |
+|---|---|
+| The turn that reads a Talk message | It is told to assign the work, tell the owner what it started and end the turn (`employee_handoff_prompt(reply_first=True)`), and it holds no `wait_for_agents` (`turn_context` sets `agent_reply_first`; `build_bindings` leaves the tool out, on a hot rebind too). The chat run ends with that answer. |
+| A turn that reads a schedule's or an app's firing | It waits for its team as before: that run's own answer is what its gate or report sends. |
+| The submitted or failed task | `complete_run` records the task event (`task_outcome`) although no run assigned the task, so the lead's Task Completed trigger fires. A task that fails because its turn was stopped or lost leaves the event for the reconciler (`_queue_task_event`). |
+| The review notice | The turn that assigned the work reads it while that turn still runs, since it is waiting for it. Otherwise it gets a turn of its own: a claim takes one handoff or one notice, never both (`_reads_now`, `TeamTask.context["assigning_turn"]`). Read beside another request, its result would be answered to that request's sender. |
+| The run the Task Completed trigger starts | `route_instance_task_event` finds the notice of the submission the event names (`review_delivery_id`), and `dispatch_wait` follows it to the turn that reads it, as it follows a firing's handoff. The run's answer is that turn's, which Reply in Chat posts as a second message. |
+| One request, one answer | The run answers `NO_REPLY` (`status: review_not_reported`, with a `reason`) when the notice was read by a turn that also read a firing's input (`answered_by_firing`), when the work went back for another attempt (`work_sent_back`), when it was not the first notice of its turn, or when nothing will read it (`notice_closed`, `lead_stopped`). |
+
+Limits. The result is posted in Talk only: an app's sender gets what the
+app's own run answered. A lead halted or closed with the notice unread
+reports nothing. A second Task Completed trigger on the lead, or a filter on
+it, turns answering first off.
+
 What keeps this lead's conversation and what ends it:
 
 - Stop and Resume keep it. A turn in flight pauses before its next model call
@@ -86,7 +127,9 @@ What keeps this lead's conversation and what ends it:
 - Each firing's run waits in `agent.instance.dispatch_wait` for the turn that
   reads its handoff, and answers from the run that read it
   (`AgentInstanceService.input_outcome`), never from the session's last turn,
-  which may be a later firing's. A session that ends before it reaches this
+  which may be a later firing's. It answers as soon as that run has ended,
+  while the session goes on to later turns: it looks every two seconds
+  (`FIRING_POLL_SECONDS`). A session that ends before it reaches this
   firing's handoff is woken again; after three wakes with the handoff still
   unread the run fails with `The agent did not read this message.` An attempt
   that runs again after a worker restart, and finds the lead already
@@ -110,7 +153,8 @@ and are marked as agent input, never owner approval.
 A team edge is configuration, never main flow: a run that starts at a
 teammate (its own Task Completed, say) does not run its lead or what the lead
 feeds, such as the lead's Reply in Chat (`collect_downstream_node_ids` in
-`services/run_graph.py`).
+`services/run_graph.py`). A run the lead's own Task Completed trigger starts
+does run the lead and what it feeds.
 
 ### Model-facing tools
 
@@ -131,7 +175,9 @@ the transcript.
 Recipe-v3 managed teams with `delegation_runtime_version=1` omit
 `wait_for_agents`. Their runtime parks the assigning turn after a committed
 Task Manager assignment and resumes it from a matching durable inbox event;
-the row above describes the other admitted workflows.
+the row above describes the other admitted workflows. A turn of a lead that
+answers first holds no `wait_for_agents` either (see "A lead that answers
+first" above).
 
 `<teammate>` is the exposed binding suffix, derived from node type and a stable
 node-ID hash. Use the published name. Labels do not retarget a binding.
@@ -274,7 +320,11 @@ acquire fresh physical leases on continuation. Such a wait reads the
 teammates' state, waits on one durable timer for up to `timeout_seconds`
 (0 to 300, default 30) and reads once more; a teammate's task result or a
 message to the waiting agent wakes it early through a `wake` Signal to its
-running turn (see [Temporal Architecture](TEMPORAL_ARCHITECTURE.md)). Stop is
+running turn (see [Temporal Architecture](TEMPORAL_ARCHITECTURE.md)). A wake
+that arrived before the wait began is already counted, so the first read also
+asks whether the agent's next inbox read would bring it something
+(`_input_waiting`, the inbox read's own rule in a transaction that is rolled
+back); if so the wait allows no time and the turn goes on at once. Stop is
 not held while it waits. The wait answers `pending` while a waited-on agent
 has an open task (queued, blocked or running), also between the turns of a
 manager that is waiting for its own team, so a lead keeps waiting until that

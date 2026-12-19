@@ -30,10 +30,17 @@ Task Manager and Task Completed trigger, made by the editor's bundle
 Employee's Skills node holds the owner's library skills plus
 `team-delegation`. A new hire's AI Employee follows `employee_handoff_prompt`
 (`services/agent_role.py`): a `[handoff]` input is the new message or event
-that started the run; a request that needs work goes to its Orchestrator
-with the Orchestrator's spawn tool, it waits with `wait_for_agents` in the
-same turn, reads the submitted task, accepts it or requests changes, and
-replies. Greetings, thanks and status questions it answers itself. With no
+that started the run, and a request that needs work goes to its Orchestrator
+with the Orchestrator's spawn tool. For an app event or a schedule tick it
+waits with `wait_for_agents` in the same turn, reads the submitted task,
+accepts it or requests changes, and replies. For the owner's Talk message,
+in a generation started with `lead_reply_version`, it tells the owner what
+it started and ends the turn; that turn holds no `wait_for_agents`. The
+submitted work then starts a turn of its own (a `[task_review]` input), and
+the answer of that turn is what the run of its Task Completed trigger
+returns and Reply in Chat posts
+([A lead that answers first](../../agent_teams.md#a-lead-that-answers-first)).
+Greetings, thanks and status questions it answers itself. With no
 team lead among its teammates the handoff text is empty, and it delegates as
 any lead does. The Orchestrator and nested managers assign work to connected reports
 and review each returned submission. In a version 3 team, Chat's board
@@ -63,11 +70,20 @@ for the shared contract.
   its own and answered from the run that read it, and it keeps its
   transcript between firings until Reset. The handoff of a Talk message
   carries its chat run, so that turn streams its answer and honours Stop and
-  the spend limit. The chat's Clear does not clear that transcript.
+  the spend limit. The turn that reports returned work carries none: its
+  answer is posted whole, as a second message. The chat's Clear does not
+  clear that transcript.
   [Agent Teams](../../agent_teams.md#identities-and-isolation)
 - A run that starts at one of its teammates (the Orchestrator's own Task
   Completed, say) does not run it or its replies: a team edge is never main
   flow.
+- It answers first only when the generation's whole graph allows it: a team
+  lead on its Team input, exactly one Task Completed trigger wired into it
+  with no filter, that trigger stopping whatever Talk's trigger stops, and
+  Reply in Chat after it. Otherwise, and in a generation started before
+  2026-12-19, it waits for its team in every turn.
+- A result is reported in Talk only. An app's sender gets what the app's own
+  run answered.
 
 ## Related
 

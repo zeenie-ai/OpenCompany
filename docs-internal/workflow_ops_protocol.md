@@ -164,7 +164,7 @@ failures (toast, log, retry, etc.).
 | Auto-add Skill on tool connect | WS request `evaluate_auto_skill` (frontend on edge connect/disconnect). The handler reads the wired Master Skill's saved row, so its `set_node_parameters` op is that whole row with only `skills_config` changed | `server/services/auto_skill.py` |
 | Agent Builder runtime tools | `apply_graph_additions`, then the persisted `workflow_ops_apply` push (mid-execution, from the agent's tool call) | `server/nodes/tool/agent_builder/__init__.py` |
 | Turn on Talk (any employee on Home, hired or built in Dev mode) | `apply_graph_additions`, then the persisted push | `server/services/employees/handlers.py` |
-| Upgrading an employee an older builder made (on Apply, Turn on Talk, Start) | `apply_graph_additions` with `removed_edges`, then the persisted push | `server/services/employees/upgrade.py` |
+| Upgrading an employee an older builder made (on Apply, Turn on Talk, Start): the live Ask first rule, and the edge that keeps an editor-team hire's Task Completed runs out of its gate | `apply_graph_additions` with `removed_edges`, then the persisted push | `server/services/employees/upgrade.py` |
 
 ## Two delivery modes
 

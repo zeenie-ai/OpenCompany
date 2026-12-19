@@ -26,7 +26,10 @@ lets a node run, and an edge from the app trigger with the condition
 `{"field": "result.not_triggered", "operator": "eq", "value": true}` stops it
 in the app's runs. It then drops an empty or NO_REPLY answer itself. A new
 schedule hire's one Reply in Chat posts both Talk answers and routine
-reports, with no "Post to Talk". See [Normal mode → Talk](../../normal_mode.md#talk).
+reports, with no "Post to Talk". In a run the AI Employee's Task Completed
+trigger starts it posts the reviewed result of work a Talk reply only
+started, as a second message
+([A lead that answers first](../../agent_teams.md#a-lead-that-answers-first)). See [Normal mode → Talk](../../normal_mode.md#talk).
 
 ## Inputs (handles)
 
@@ -77,7 +80,7 @@ flowchart TD
   S -- no --> T[Return posted=false: the conversation was reset or cleared]
   S -- yes --> U[services.chat.ledger.post_reply<br/>id a_run id, linked to the run]
   U --> J
-  R -- no --> G[services.chat_thread.record_chat_message<br/>session = workflow id, role = assistant]
+  R -- no --> G[services.chat_thread.record_chat_message<br/>session = workflow id, role = assistant,<br/>id = the posting step's on Temporal]
   G --> H{row saved?}
   H -- no --> I[Raise RuntimeError: the reply could not be saved]
   H -- yes --> J[broadcast chat.updated]
@@ -109,6 +112,14 @@ flowchart TD
   the run no longer exists (a Reset or the owner's Clear removed the
   conversation it answered) nothing is posted and the node succeeds with
   `posted: false`.
+- **Any other run**: a schedule's report, or the reviewed result an AI
+  Employee reports when work it assigned earlier is back, has no chat run to
+  save under. On Temporal its message id names the step that posts it,
+  `m_` plus a hash of the run's workflow id (one firing of its trigger) and
+  the node (`_post_uid`), so a step that runs again after it saved, or a run
+  started again for the same firing, finds the saved row and adds nothing.
+  Before 2026-12-19 the id was random and such a retry saved the message
+  twice. In process the id is still random.
 - **Generation**: `record_chat_message` stamps the row with the latest
   control's `root_execution_id` (`chat_thread.chat_execution_id`; none when
   nothing was started since the last Reset). The editor's chat pane reads the
@@ -136,7 +147,8 @@ flowchart TD
 - **Database writes**: one `chat_messages` row: `session_id` = the workflow id,
   `role` = `assistant`, `message` = the trimmed text, `execution_id` = the
   live generation, appended after the thread's last message; in a chat run,
-  `run_id` and `uid` name the run and its reply. On a Reset or a workflow
+  `run_id` and `uid` name the run and its reply, and in any other run on
+  Temporal `uid` names the posting step. On a Reset or a workflow
   delete, every row of the workflow's thread is deleted, with its chat runs.
 - **Broadcasts**: `chat.updated` (CloudEvents `com.opencompany.chat.updated`,
   data `{workflow_id, session_id, role: "assistant"}`), sent directly through

@@ -400,7 +400,11 @@ newer version wins in place.
   graph, the first to claim tracks the run and the others run untracked. Only the claimant may finish.
 - **The reply.** `chatReply` with a `run_scope` saves the answer through `ledger.post_reply`: the first reply takes
   the run's reply id `a_<run id>`, another reply node in the same run `a_<run id>.<n>`, and a retry from the same node
-  saves nothing new. A run whose conversation was reset or cleared posts nothing.
+  saves nothing new. A run whose conversation was reset or cleared posts nothing. Without a `run_scope` (a schedule's
+  report, or the reviewed result an AI Employee reports when work it assigned earlier is back) the post goes through
+  `chat_thread.record_chat_message` under an id made from the posting step, `m_` plus a hash of the run's workflow id
+  and the node, so a retried step, or a run started again for the same firing, saves it once. In process the id is
+  random.
 - **One chain.** Every message is appended after the session's active leaf (`chat_threads`) inside the same reserved
   transaction, so concurrent writes never fork the thread.
 - **The watchdog** (`services/chat/watchdog.py`, started by `main.py`) sweeps every `runs.watchdog_interval_s` and
@@ -423,7 +427,9 @@ Settings are in `server/config/chat_defaults.json` (`stream`, `steps`, `runs`).
   `chat_stream_for`) when the run's `run_scope` reached it, it is not working for another agent (no
   `parent_node_id`), and its output goes straight to a node whose plugin declares `answers_chat_run` (Reply in Chat).
   The payload also carries `chat_run_id` for every agent of the run. Both ride the AgentWorkflow's activity inputs
-  only (LLM steps and tool calls), so no workflow patch was needed and recorded histories replay unchanged.
+  only (LLM steps and tool calls), so no workflow patch was needed and recorded histories replay unchanged. A turn
+  with no `run_scope` does not stream: the answer an AI Employee gives when work it assigned earlier is back (the
+  run its Task Completed trigger starts) appears whole, as a new message, on `chat.updated`.
 - **Text.** `agent.execute_llm_step` passes a `ChatStreamEmitter` as the provider's `on_event` sink (providers that
   declare `streaming` in `llm_defaults.json` stream; for the others the unifier replays the finished response as
   events: see [Native LLM SDK](./native_llm_sdk.md)). Deltas go out every `stream.flush_ms` or `stream.flush_chars`.
@@ -627,7 +633,8 @@ are the two hosts.
   with the thread: the bar reads
   `get_chat_run_costs` from the usage service (`hooks/useUsageQueries.ts`, see
   [Pricing Service](./pricing_service.md)) and refreshes on `chat.updated`, and on `agent.instance.updated` for its
-  workflow, because a team works on after the reply that started it has finished. A reply whose run booked no call
+  workflow, because a team works on after the reply that started it has finished. For a new hire the turn that
+  reports returned work carries no chat run, so its calls count in the employee's month and under no reply. A reply whose run booked no call
   shows none. A run that stopped or failed without an answer has Try again in
   its note. Each command sends the thread's revision as read; a refusal is told in the host's words
   (`turns/runCopy.ts` `branchRefusalText`), `not_running` through the host's own refusal. A rating shows at once and
