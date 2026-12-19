@@ -24,6 +24,7 @@ function message(id: string, role: 'user' | 'assistant', patch: Partial<ChatMess
     attachments: [],
     parts: {},
     clientMessageId: null,
+    via: null,
     run: null,
     siblings: null,
     editable: false,

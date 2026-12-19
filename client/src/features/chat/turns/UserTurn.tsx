@@ -6,7 +6,9 @@
  * theme can paint.
  *
  * Files sent with it show above it (images as thumbnails, other files as
- * chips); a message that is only files has no bubble.
+ * chips); a message that is only files has no bubble. A message an outside
+ * product sent for the owner (through the MCP server, `via`) says which
+ * product above it, always, since the owner did not type it here.
  *
  * Under it, the hover bar: when they sent it, ‹ 1 / 2 › between their edits
  * of it, Edit (it opens in place; sending the edit starts a new branch of
@@ -36,6 +38,7 @@ export function UserTurn({ message, now, latest, compact }: { message: ChatMessa
 
   return (
     <div data-turn="user" data-message={message.id} className="chat-turn-user group/turn flex flex-col items-end gap-1.5">
+      {message.via && <span className="chat-turn-via px-1.5 text-xs text-fg-faint">Sent through {message.via.name}</span>}
       {message.attachments.length > 0 && <MessageAttachments attachments={message.attachments} />}
       {editing && actions ? (
         <UserEditBox

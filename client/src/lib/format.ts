@@ -14,3 +14,11 @@ export function usd(amount: number): string {
 export function monthDay(date: string): string {
   return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
 }
+
+/** "Oct 1": the day of an instant from the server (an ISO time), in the
+ *  viewer's own time zone. An instant that can't be read is "". */
+export function dayOfInstant(instant: string): string {
+  const date = new Date(instant);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(date);
+}

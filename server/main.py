@@ -204,6 +204,12 @@ async def lifespan(app: FastAPI):
     # (get_provider_usage_summary / get_api_usage_summary).
     import services.usage.handlers  # noqa: F401
 
+    # services/mcp_server/__init__.py self-registers the access-key commands
+    # (list_mcp_access_keys / create_mcp_access_key / delete_mcp_access_key),
+    # its endpoint's path as one that checks each request itself, and the
+    # access-key table, before the database creates its schema below.
+    import services.mcp_server  # noqa: F401
+
     container.wire(
         modules=[
             "routers.workflow",
@@ -428,6 +434,20 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         logger.warning("[CLI MCP] lifespan init failed: %s", exc)
 
+    # The same for the MCP server outside products connect to
+    # (services/mcp_server/app.py): its route below is one more ASGI app
+    # whose lifespan Starlette does not enter for us.
+    try:
+        from services.mcp_server.app import get_app as _get_mcp_app
+
+        _mcp_app = _get_mcp_app()
+        mcp_lifespan_ctx = _mcp_app.router.lifespan_context(_mcp_app)
+        await mcp_lifespan_ctx.__aenter__()
+        app.state.mcp_lifespan_ctx = mcp_lifespan_ctx
+        _startup_log("[MCP server] ready")
+    except Exception as exc:
+        logger.warning("[MCP server] lifespan init failed: %s", exc)
+
     # One-time status-broadcaster refresh: populates the cache and runs
     # the load-bearing auto-reconnects (Telegram bot via stored token,
     # Android relay via stored pairing). Per-WS-client refresh used to
@@ -553,6 +573,15 @@ async def lifespan(app: FastAPI):
     if settings.redis_enabled:
         await recovery_sweeper.stop()
         logger.info("Execution recovery sweeper stopped")
+
+    # Exit the MCP server's lifespan, entered after the CLI agents' one
+    # below and so left before it.
+    mcp_lifespan_ctx = getattr(app.state, "mcp_lifespan_ctx", None)
+    if mcp_lifespan_ctx is not None:
+        try:
+            await mcp_lifespan_ctx.__aexit__(None, None, None)
+        except Exception as exc:
+            logger.debug("[MCP server] lifespan shutdown: %s", exc)
 
     # Exit the CLI-agent MCP server's lifespan
     cli_mcp_lifespan_ctx = getattr(app.state, "cli_mcp_lifespan_ctx", None)
@@ -709,6 +738,29 @@ except Exception as exc:  # pragma: no cover — defensive; MCP must not block s
     logger.warning("[main] failed to mount CLI agent MCP server: %s", exc)
 
 
+# ---------------------------------------------------------------------------
+# The MCP server outside products connect to (services/mcp_server/)
+# ---------------------------------------------------------------------------
+#
+# Claude, ChatGPT, Cursor and other MCP clients talk to the owner's employees
+# through it. It is one exact route, not a mount: a mount would answer the
+# bare path with a redirect to the path plus a slash, which a client's POST
+# need not follow. The app behind it checks an access key on every request
+# (the cookie gate lets the path through, see services/mcp_server/__init__.py).
+try:
+    from starlette.routing import Route as _Route
+
+    from services.mcp_server import MCP_PATH as _MCP_PATH
+    from services.mcp_server.app import get_app as _get_mcp_app
+
+    app.router.routes.append(_Route(_MCP_PATH, endpoint=_get_mcp_app()))
+    logger.info("[main] serving the MCP server at %s", _MCP_PATH)
+except Exception as exc:  # pragma: no cover — defensive; MCP must not block startup
+    # An error, not a warning: Settings still shows the address, and nothing
+    # answers there until this is fixed (the MCP library is missing or old).
+    logger.error("[main] the MCP server is not served: %s", exc)
+
+
 # Stale lockfile sweep on startup — mirrors VSCode's behavior. PIDs in
 # leftover lockfiles that are no longer alive get cleaned up.
 @app.on_event("startup")
@@ -850,7 +902,9 @@ from fastapi.responses import FileResponse
 _CLIENT_DIST = _SpaPath(_client_dist())
 _SERVE_STATIC = _spa_os.environ.get("SERVE_STATIC_CLIENT", "true").lower() in ("1", "true", "yes")
 # Path prefixes owned by the backend — never shadowed by the SPA fallback.
-_NON_SPA_PREFIXES = ("api/", "ws/", "webhook/", "mcp/", "health", "docs", "redoc", "openapi.json")
+# ``.well-known/`` is where an MCP client that was refused at the MCP server
+# looks for sign-in metadata: it must read "not here", not the app's page.
+_NON_SPA_PREFIXES = ("api/", "ws/", "webhook/", "mcp/", "health", "docs", "redoc", "openapi.json", ".well-known/")
 
 if _SERVE_STATIC and (_CLIENT_DIST / "index.html").is_file():
     # The SPA owns "/" — no other GET "/" route exists (the legacy

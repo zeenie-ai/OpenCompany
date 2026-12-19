@@ -197,6 +197,7 @@ export function useSendChatMessage(
         attachments: refsOf(attachments),
         parts: {},
         clientMessageId,
+        via: null,
         run: null,
         siblings: null,
         editable: false,

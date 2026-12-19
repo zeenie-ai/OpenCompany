@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { monthDay, usd } from '../format';
+import { dayOfInstant, monthDay, usd } from '../format';
 
 describe('usd', () => {
   it('shows two decimals', () => {
@@ -26,5 +26,18 @@ describe('monthDay', () => {
     const november1 = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' }).format(Date.UTC(2026, 10, 1));
 
     expect(monthDay('2026-11-01')).toBe(november1);
+  });
+});
+
+describe('dayOfInstant', () => {
+  it('shows the day of an instant in the reader’s own time zone', () => {
+    const instant = '2026-12-01T09:00:00+00:00';
+    const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(instant));
+
+    expect(dayOfInstant(instant)).toBe(day);
+  });
+
+  it('shows nothing for a time it cannot read', () => {
+    expect(dayOfInstant('soon')).toBe('');
   });
 });

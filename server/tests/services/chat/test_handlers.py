@@ -283,3 +283,45 @@ async def test_the_owners_clear_ends_a_live_run(chat):
     assert await ledger.get_run(chat.database, sent["run_id"]) is None
     # The lane is free: a new conversation starts.
     assert (await send(chat, "Hello again"))["run_id"] is not None
+
+
+async def test_an_outside_caller_sends_as_the_principal_it_names(chat):
+    # The MCP server sends for the owner of an access key: it has no socket.
+    await talking(chat.database)
+    await chat.database.save_workflow("wf", "Salon", "Salon_1", {"nodes": [], "edges": [], "owner_id": "alice"})
+    data = {"message": "Book Saturday", "session_id": "wf", "timestamp": "t"}
+    assert await chat.handlers.send_owner_message(data, "mallory") == {"success": False, "error": "access_denied"}
+    assert chat.dispatched == []
+
+    via = {"kind": "mcp", "name": "Claude"}
+    sent = await chat.handlers.send_owner_message(data, "alice", via=via)
+    assert sent["success"] is True and sent["delivery"] == "now"
+    assert (await ledger.get_run(chat.database, sent["run_id"])).state == "pending"
+    # The thread says which product sent it; the employee is sent the same words.
+    read = await chat.handlers.handle_get_chat_messages({"session_id": "wf", "all_generations": True}, FakeSocket(user_id="alice"))
+    [message] = read["messages"]
+    assert message["via"] == via and message["text"] == "Book Saturday"
+    [dispatched] = chat.dispatched
+    assert dispatched["data"]["message"] == "Book Saturday" and "via" not in dispatched["data"]
+
+
+async def test_a_message_from_the_app_names_no_product(chat):
+    await talking(chat.database)
+    await send(chat)
+    read = await chat.handlers.handle_get_chat_messages({"session_id": "wf", "all_generations": True}, None)
+    assert "via" not in read["messages"][0]
+
+
+async def test_an_outside_callers_message_answers_no_held_call(chat):
+    # A message from the app declines a call the turn waits on (the test
+    # above); one from an outside product must decide no approval.
+    from services.approvals import store
+
+    await talking(chat.database)
+    first = await send(chat)
+    await held_call(chat.database, "ap_1", first["run_id"])
+    data = {"message": "No, call her instead.", "session_id": "wf", "timestamp": "t", "client_message_id": "c-2"}
+    refused = await chat.handlers.send_owner_message(data, "owner", via={"kind": "mcp", "name": "Claude"}, answers_held_calls=False)
+    assert refused == {"success": False, "error": "run_in_progress", "run_id": first["run_id"]}
+    assert (await store.get(chat.database, "ap_1")).status == "pending"
+    assert [saved["message"] for saved in await chat.database.read_chat_messages("wf")] == ["Book Saturday"]

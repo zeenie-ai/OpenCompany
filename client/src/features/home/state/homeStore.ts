@@ -16,7 +16,7 @@ import type { CredentialsIntent } from '@/stores/shellDialogsStore';
 import { SPIKE, spikeOrb } from '../orb/orb';
 
 export type HomeView = { kind: 'hire' } | { kind: 'employee'; workflowId: string };
-export type SettingsTab = 'profile' | 'billing' | 'skills' | 'connectors' | 'plugins' | 'access' | 'help';
+export type SettingsTab = 'profile' | 'billing' | 'skills' | 'connectors' | 'plugins' | 'access' | 'mcp' | 'help';
 
 /** The Welcome guide's steps, in order. The saved `onboarding_step` is an
  *  index into this list. */

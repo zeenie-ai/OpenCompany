@@ -8,7 +8,7 @@
  */
 
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { CircleHelp, CircleUserRound, CreditCard, Grid2x2Plus, Plug, Star, X, type LucideIcon } from 'lucide-react';
+import { Cable, CircleHelp, CircleUserRound, CreditCard, Grid2x2Plus, Plug, Star, X, type LucideIcon } from 'lucide-react';
 import { Tabs as TabsPrimitive } from 'radix-ui';
 import { OcLogo } from '@/components/brand/Logo';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,7 @@ import { NAV_ITEM } from '../ui/nav';
 import { MicroLabel, SearchField } from '../ui/primitives';
 import { BillingTab } from './BillingTab';
 import { HelpTab } from './HelpTab';
+import { McpTab } from './McpTab';
 import { PluginsTab } from './PluginsTab';
 import { ProfileTab } from './ProfileTab';
 import { SkillsTab } from './SkillsTab';
@@ -65,6 +66,14 @@ const PAGES: Page[] = [
     icon: CreditCard,
     keywords: 'plan invoices usage cost spend limit',
     render: () => <BillingTab />,
+  },
+  {
+    tab: 'mcp',
+    group: 'settings',
+    label: 'MCP server',
+    icon: Cable,
+    keywords: 'claude chatgpt cursor other apps connect access key api',
+    render: () => <McpTab />,
   },
   {
     tab: 'help',

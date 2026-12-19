@@ -1,0 +1,20 @@
+{
+  "_comment": "The MCP server outside products connect to, to talk to the owner's employees (services/mcp_server/, docs-internal/mcp_server.md). Read by services/mcp_server/config.py.",
+  "keys": {
+    "_comment": "Access keys the owner makes in Settings. max_per_owner: how many one owner may hold. name_max_chars: the longest name of a key (the name labels the messages its product sends). last_used_resolution_s: a key's last-used time is written at most this often, so a busy product does not write a row per request. refusal_log_every_s: a key that opens nothing is logged at most this often per address, so a public address cannot be made to fill the log.",
+    "max_per_owner": 20,
+    "name_max_chars": 40,
+    "last_used_resolution_s": 60,
+    "refusal_log_every_s": 60
+  },
+  "tools": {
+    "_comment": "reply_wait_s: how long send_message and get_reply wait for the employee before answering 'working' with the run to ask about again; kept under 60 s, after which Codex gives a tool call up by default. reply_poll_s: how often the run is read while waiting. message_max_chars: the longest message a product may send. reply_max_chars: the most of one reply returned (Claude Code keeps about 25,000 tokens of a tool result). conversation_default / conversation_max: how many messages get_conversation returns when the caller names no number, and at most. conversation_text_max_chars: the most of each message in that listing.",
+    "reply_wait_s": 45,
+    "reply_poll_s": 1,
+    "message_max_chars": 20000,
+    "reply_max_chars": 60000,
+    "conversation_default": 20,
+    "conversation_max": 100,
+    "conversation_text_max_chars": 4000
+  }
+}

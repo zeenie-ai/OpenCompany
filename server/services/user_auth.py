@@ -263,13 +263,22 @@ class UserAuthService:
         user_id = payload.get("sub")
         if not user_id:
             return None
+        return await self.get_active_user(user_id)
 
+    async def get_active_user(self, subject: Any) -> Optional[User]:
+        """The account a session's subject names (``sub``, also the
+        principal a signed-in socket acts as), when it exists and is active.
+
+        What a session token and an MCP access key
+        (``services/mcp_server``) both come down to: a key acts as the
+        account that made it only while that account could still sign in.
+        """
         try:
-            numeric_id = int(user_id)
+            numeric_id = int(subject)
         except (TypeError, ValueError):
             # A non-numeric `sub` means a malformed or foreign token; a bare
             # int() here raised ValueError and surfaced as a 500.
-            logger.debug("Token carried a non-numeric subject")
+            logger.debug("A session subject was not numeric")
             return None
 
         user = await self.get_user_by_id(numeric_id)

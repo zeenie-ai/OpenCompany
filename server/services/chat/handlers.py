@@ -30,7 +30,7 @@ from fastapi import WebSocket
 from core.container import container
 from core.logging import get_logger
 from services.chat import branches, choice, ledger, reducer
-from services.chat.access import ChatAccessDenied, authorize_session, session_id_of
+from services.chat.access import ChatAccessDenied, authorize_owner, authorize_session, session_id_of, socket_principal
 from services.chat.attachments import MAX_ATTACHMENTS, AttachmentRefused, check_attachments
 from services.chat.feedback import FeedbackRefused, feedback_for, set_feedback
 from services.chat.events import MESSAGE_WIRE_ROUTING_KEY, dispatch_chat_message_received
@@ -120,6 +120,10 @@ def _wire_message(
     client_message_id = (row.get("meta") or {}).get("client_message_id")
     if client_message_id:
         wire["client_message_id"] = client_message_id
+    # The outside product that sent the message for the owner, if one did.
+    via = (row.get("meta") or {}).get("via")
+    if via:
+        wire["via"] = via
     run = (runs or {}).get(run_id or "")
     if run is not None:
         wire["run"] = _wire_run(run)
@@ -155,6 +159,14 @@ async def _thread_state(database: Any, session_id: str) -> Dict[str, Any]:
         "active_leaf_id": thread.active_leaf_uid if thread is not None else None,
         "revision": thread.revision if thread is not None else 0,
     }
+
+
+async def shown_messages(database: Any, session_id: str) -> List[Dict[str, Any]]:
+    """The rows on the path a session shows, oldest first, of every
+    generation (as Home's thread reads them)."""
+    rows = await database.read_chat_messages(session_id)
+    thread = await _thread_state(database, session_id)
+    return branches.active_path(rows, thread["active_leaf_id"])
 
 
 async def _answers_session(database: Any, control: Any, session_id: str) -> bool:
@@ -258,6 +270,18 @@ def _declined(rows: List[Any], timestamp: str, delivery: Optional[str]) -> Dict[
 # ``message`` is checked below: a message may be only files.
 @ws_handler()
 async def handle_send_chat_message(data: Dict[str, Any], websocket: WebSocket) -> Dict[str, Any]:
+    """The owner's message from the app: :func:`send_owner_message`, sent as
+    the socket's principal."""
+    try:
+        principal = socket_principal(websocket)
+    except ChatAccessDenied:
+        return dict(_DENIED)
+    return await send_owner_message(data, principal)
+
+
+async def send_owner_message(
+    data: Dict[str, Any], principal: str, *, via: Optional[Dict[str, Any]] = None, answers_held_calls: bool = True
+) -> Dict[str, Any]:
     """Save the owner's message, start its run, and dispatch it. Answers
     ``{message_id, run_id, delivery, timestamp}``; ``run_in_progress`` (with
     the live ``run_id``), ``not_running``, ``engine_unavailable`` (Temporal is
@@ -280,7 +304,14 @@ async def handle_send_chat_message(data: Dict[str, Any], websocket: WebSocket) -
     it declines it, the message its note (RFC-0007 D3,
     ``services/approvals/waiting.py``), saves no message, starts no run and
     answers ``{message_id: null, run_id: null, declined: {run_id,
-    approval_ids}, delivery}``. Sent again, it answers the same."""
+    approval_ids}, delivery}``. Sent again, it answers the same.
+
+    ``principal`` is who sends it: a socket's, or the one an access key of
+    the MCP server names (``services/mcp_server``). ``via`` names the outside
+    product that sent it for the owner; it is kept on the message
+    (``meta.via``) and the thread shows it. Such a caller passes
+    ``answers_held_calls=False``: its message never answers a call the turn
+    holds, so an outside product decides no approval."""
     message = data.get("message")
     raw_attachments = data.get("attachments")
     if not isinstance(message, str) or not (message.strip() or raw_attachments):
@@ -291,7 +322,7 @@ async def handle_send_chat_message(data: Dict[str, Any], websocket: WebSocket) -
     timestamp = data.get("timestamp") or datetime.now(timezone.utc).isoformat()
     database = container.database()
     try:
-        scope = await authorize_session(database, websocket, session_id)
+        scope = await authorize_owner(database, principal, session_id)
     except ChatAccessDenied:
         return dict(_DENIED)
 
@@ -327,14 +358,18 @@ async def handle_send_chat_message(data: Dict[str, Any], websocket: WebSocket) -
             return dict(_UNAVAILABLE)
     track = scope.workflow_id is not None and await _answers_session(database, control, session_id)
     try:
-        options = await _run_options(database, websocket, data.get("options")) if track else {}
+        options = await choice.run_options(database, container.auth_service(), data.get("options"), principal=principal) if track else {}
     except choice.ChoiceRefused as exc:
         return {"success": False, "error": "model_unavailable", "detail": exc.detail}
     except ValueError as exc:
         return {"success": False, "error": "invalid_request", "detail": str(exc)}
 
+    meta: Dict[str, Any] = dict(press["meta"]) if press is not None else {}
+    if via:
+        meta["via"] = dict(via)
+
     decline_key = None
-    if scope.workflow_id is not None and press is None and not attachments:
+    if answers_held_calls and scope.workflow_id is not None and press is None and not attachments:
         from services.approvals.waiting import declined_with
 
         decline_key = _decline_key(session_id, data.get("client_message_id"))
@@ -353,17 +388,16 @@ async def handle_send_chat_message(data: Dict[str, Any], websocket: WebSocket) -
             kind="action" if press is not None else "message",
             message_kind="action" if press is not None else "text",
             client_message_id=data.get("client_message_id"),
-            meta=press["meta"] if press is not None else None,
+            meta=meta or None,
             options=options,
             attachments=attachments or None,
         )
     except ledger.RunInProgress as exc:
         if decline_key is not None:
             from services.approvals.waiting import decline_with_message
-            from services.authz.ws_surface import execution_principal
 
             declined = await decline_with_message(
-                database, run_id=exc.run.run_id, owner=execution_principal({}, websocket), message=message, decision_key=decline_key
+                database, run_id=exc.run.run_id, owner=principal, message=message, decision_key=decline_key
             )
             if declined:
                 return _declined(declined, timestamp, delivery)

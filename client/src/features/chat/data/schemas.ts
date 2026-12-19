@@ -82,6 +82,7 @@ const messageSchema = z
     attachments: z.array(z.unknown()).catch([]),
     parts: z.record(z.string(), z.unknown()).catch({}),
     client_message_id: z.string().nullable().catch(null),
+    via: z.object({ kind: z.string(), name: z.string().min(1) }).nullable().catch(null),
     run: messageRunSchema.nullable().catch(null),
     siblings: siblingsSchema.nullable().catch(null),
     editable: z.boolean().catch(false),
@@ -101,6 +102,9 @@ const messageSchema = z
     attachments: row.attachments,
     parts: row.parts,
     clientMessageId: row.client_message_id,
+    /** The outside product that sent the message for the owner (through the
+     *  MCP server), named after its access key; null when the owner typed it. */
+    via: row.via,
     run: row.run,
     /** Null when it is the only one. */
     siblings: row.siblings && row.siblings.count > 1 ? row.siblings : null,

@@ -18,6 +18,7 @@ import { Switch } from '@/components/ui/switch';
 import { Slider } from '@/components/ui/slider';
 import { Input } from '@/components/ui/input';
 import { CostPanel } from '@/components/ui/CostPanel';
+import { McpAccessPanel } from '@/components/ui/McpAccessPanel';
 import Modal from './Modal';
 import {
   useUserSettingsQuery,
@@ -432,6 +433,12 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({
               saves on its own, apart from this panel's Save and Reset. */}
           <div className="mb-4">
             <CostPanel />
+          </div>
+
+          {/* MCP server: the same panel as Home > Settings > MCP server.
+              It reads and saves on its own too. */}
+          <div className="mb-4">
+            <McpAccessPanel />
           </div>
 
           {/* Process Manager */}

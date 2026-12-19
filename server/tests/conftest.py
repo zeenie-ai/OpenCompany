@@ -134,6 +134,18 @@ sys.modules["core.auth_cookies"] = _auth_cookies_mod
 _auth_cookies_spec.loader.exec_module(_auth_cookies_mod)
 setattr(_core_pkg, "auth_cookies", _auth_cookies_mod)
 
+# core.rate_limit is stdlib-only (the sliding-window limiter of the login
+# routes), and services/mcp_server/app.py imports it at module load to keep
+# refused access keys from filling the log, so expose the real module.
+_rate_limit_spec = _importlib_util.spec_from_file_location(
+    "core.rate_limit",
+    SERVER_DIR / "core" / "rate_limit.py",
+)
+_rate_limit_mod = _importlib_util.module_from_spec(_rate_limit_spec)
+sys.modules["core.rate_limit"] = _rate_limit_mod
+_rate_limit_spec.loader.exec_module(_rate_limit_mod)
+setattr(_core_pkg, "rate_limit", _rate_limit_mod)
+
 # core.approot is stdlib-only and is imported at module load by
 # core.env_defaults, core.paths and core.config (app-tree root + env file
 # locations, OPENCOMPANY_APP_ROOT override). It must be resolvable under

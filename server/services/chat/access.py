@@ -45,20 +45,33 @@ def session_id_of(data: Any) -> str:
     return text or DEFAULT_SESSION
 
 
-async def authorize_session(database: Any, websocket: Any, session_id: str) -> ChatScope:
-    """The scope a socket may use, or :class:`ChatAccessDenied`."""
+def socket_principal(websocket: Any) -> str:
+    """Who a socket acts as, or :class:`ChatAccessDenied`: the internal
+    worker socket acts as no one."""
     scope = getattr(websocket, "scope", None)
     if isinstance(scope, dict) and scope.get("path") == "/ws/internal":
         raise ChatAccessDenied()
+    return execution_principal({}, websocket)
+
+
+async def authorize_owner(database: Any, principal: str, session_id: str) -> ChatScope:
+    """The scope ``principal`` may use, or :class:`ChatAccessDenied`. For a
+    caller that is not a socket of the app (the MCP server, whose access
+    key names the principal)."""
     if session_id == DEFAULT_SESSION:
         return ChatScope(session_id=session_id, workflow_id=None)
     saved = await database.get_workflow(session_id)
     if saved is None:
         raise ChatAccessDenied()
     owner = _owner_of(saved)
-    if owner and owner != execution_principal({}, websocket):
+    if owner and owner != principal:
         raise ChatAccessDenied()
     return ChatScope(session_id=session_id, workflow_id=session_id)
 
 
-__all__ = ["ChatAccessDenied", "ChatScope", "authorize_session", "session_id_of"]
+async def authorize_session(database: Any, websocket: Any, session_id: str) -> ChatScope:
+    """The scope a socket may use, or :class:`ChatAccessDenied`."""
+    return await authorize_owner(database, socket_principal(websocket), session_id)
+
+
+__all__ = ["ChatAccessDenied", "ChatScope", "authorize_owner", "authorize_session", "session_id_of", "socket_principal"]

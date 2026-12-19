@@ -181,6 +181,21 @@ describe('ChatPane', () => {
     expect(screen.getAllByText('Any bookings today?')).toHaveLength(1);
   });
 
+  it('says which outside product sent a message for the owner', async () => {
+    // A product connected through the MCP server sends as the owner; the
+    // thread names it, since the owner did not type that message here.
+    const finished = { run_id: 'r1', state: 'finished', outcome: { type: 'success' } };
+    server.messages = [
+      row('m1', 'user', 'Book Saturday', { run_id: 'r1', run: finished, via: { kind: 'mcp', name: 'Claude' } }),
+      row('a_r1', 'assistant', 'Saturday is booked.', { run_id: 'r1' }),
+      row('m2', 'user', 'Thanks'),
+    ];
+    renderPane();
+    expect(await screen.findByText('Sent through Claude')).toBeInTheDocument();
+    expect(await screen.findByText('Thanks')).toBeInTheDocument();
+    expect(screen.getAllByText(/^Sent through/)).toHaveLength(1);
+  });
+
   it('frees the box when a resent message names a run that already ended', async () => {
     // The first send went through but its answer never arrived: the draft
     // kept its id, and the server had already answered it.

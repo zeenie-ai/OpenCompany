@@ -118,9 +118,11 @@ class TestChatMessageProducerCanaryEmit:
         factory_src = inspect.getsource(events.chat_message_received)
         assert '"default"' not in factory_src, "the factory must not embed the session != 'default' scoping rule"
 
-        handler_src = inspect.getsource(handlers.handle_send_chat_message)
-        assert "workflow_id=scope.workflow_id" in handler_src
-        assert "session_id == DEFAULT_SESSION" in inspect.getsource(access.authorize_session)
+        # The WebSocket command and the MCP server both send through
+        # send_owner_message, which is where the scope is decided.
+        assert "send_owner_message(data, principal)" in inspect.getsource(handlers.handle_send_chat_message)
+        assert "workflow_id=scope.workflow_id" in inspect.getsource(handlers.send_owner_message)
+        assert "session_id == DEFAULT_SESSION" in inspect.getsource(access.authorize_owner)
 
     def test_the_workflow_trusts_the_same_source_and_type(self):
         """MachinaWorkflow reads a chat run id only from an event this
