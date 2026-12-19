@@ -388,6 +388,13 @@ class Settings(BaseSettings):
     gateway_enabled: bool = Field(default=True, validation_alias="OPENCOMPANY_GATEWAY_ENABLED")
     gateway_url: str = Field(default="https://api.gw.opencompany.sh", validation_alias="OPENCOMPANY_GATEWAY_URL")
 
+    # OpenCompany account (services/account, docs-internal/account_link.md):
+    # Login on its Connectors card links this install to the person's
+    # opencompany.sh account, through the accounts service at account_url.
+    # Off until that service serves the app sign-in; false hides the card.
+    account_enabled: bool = Field(default=False, validation_alias="OPENCOMPANY_ACCOUNT_ENABLED")
+    account_url: str = Field(default="https://opencompany.sh", validation_alias="OPENCOMPANY_ACCOUNT_URL")
+
     # Residential Proxy Configuration
     proxy_enabled: bool = Field(default=False, env="PROXY_ENABLED")
     proxy_budget_daily_usd: float = Field(default=50.0, env="PROXY_BUDGET_DAILY_USD")
