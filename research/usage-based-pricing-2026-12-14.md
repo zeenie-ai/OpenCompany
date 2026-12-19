@@ -8,7 +8,7 @@ Keep this file out of the public repository. It holds margin numbers, hosting se
 
 - Part 1 is the report: answers, design, numbers, order of work, open decisions.
 - Part 2 is what the code says today, with file and line.
-- Part 3 holds the eight sets of web research notes. Every figure there has a source link and a date.
+- Part 3 holds the eleven sets of web research notes. Every figure there has a source link and a date.
 
 How it was made. On 2026-12-14 twelve read-only agents worked in parallel: five read the code (this repository and the sibling repositories `zeenie-services` and `disutopia-web`), seven researched the web. I then re-read the decisive items myself: the gateway runbook, its configuration and routing code, the usage recorder, the accounts service's plan and Dodo files, and the website's plan copy. A second, independent fetch re-checked six outside pages: Dodo's merchant acceptance page, LiteLLM's budget reservation, provider margin and pass-through pages, Google's Workspace quota and pricing page, and treg's terms. "Re-checked" below means one of those. The web agents' shared search allowance ran out partway through, so some later items rest on a single vendor page or are marked "from memory" in Part 3. Nothing here is legal or tax advice.
 
@@ -545,7 +545,7 @@ For others:
 
 ## 14. Does the credit model break any rule?
 
-Checked later on 2026-12-14. Five more agents read the governing texts themselves: the model vendors' terms, Dodo's agreement and credit billing pages, the developer terms of Google, Microsoft, X and Meta, LiteLLM's licence, and the EU's consumer pages. I read the website's privacy policy and terms in the `disutopia-web` repository. A sixth agent then checked consumer law on auto-recharge, refunds and expiry: section 14.5, with its notes as Notes K in Part 3. Nothing here is legal advice.
+Checked later on 2026-12-14. Five more agents read the governing texts themselves: the model vendors' terms, Dodo's agreement and credit billing pages, the developer terms of Google, Microsoft, X and Meta, LiteLLM's licence, and the EU's consumer pages. I read the website's privacy policy and terms in the `disutopia-web` repository. A sixth agent then checked consumer law on auto-recharge, refunds and expiry: section 14.5, with its notes as Notes K in Part 3. On 2026-12-19 three more agents checked a balance the customer loads by hand, with no auto-recharge: section 14.6, with Notes L, M and N. Nothing here is legal advice.
 
 ### 14.1 Fine as designed
 
@@ -604,7 +604,7 @@ Almost everywhere checked, an automatic top-up is treated as a recurring charge:
 | Where | Rule | What it means here |
 |---|---|---|
 | India | Dark patterns guidelines (2023): "SaaS billing" includes "silent recurring transactions whereby the user's account is debited without being notified"; "basket sneaking" includes "automatic addition of paid ancillary services with a pre-ticked box"; "subscription trap" includes a cancellation that is hidden or complex. E-commerce rules (2020): rule 4(9) bars recording consent "in the form of pre-ticked checkboxes"; rule 7(1) asks for "the procedure to cancel regular payments", fees, chargeback options and the total price in one figure including tax | off by default, a notice for every charge, the off switch as easy as the on switch, no nudged amounts |
-| India, from 2027-01-01 | Amended e-commerce rules (government release of 2026-09-10; gazette text not read) | a yearly dark-pattern self-audit with a certificate shown on the site; link-up with the National Consumer Helpline |
+| India, from 2027-01-01 | Amended e-commerce rules (government release of 2026-09-10; rule 4(15) read on 2026-12-19 in a reproduction of the gazette text, section 14.6) | a yearly dark-pattern self-audit with a certificate shown on the site; link-up with the National Consumer Helpline |
 | United States | The Restore Online Shoppers' Confidence Act: a top-up triggered by a low balance fits its "negative option feature". The FTC's 2021 policy statement: disclosures next to the consent, "A 'pre-checked box' does not constitute affirmative consent", name the entity that bills, cancelling as easy as signing up. The FTC's 2024 click-to-cancel rule was vacated on 2025-07-08 | the material terms before the card details, express consent, a simple way to stop |
 | California | Automatic renewal law: an automatic top-up is probably a "continuous service" | the terms beside the consent, express consent, a confirmation the customer keeps, consent records for three years, cancellation online |
 | United Kingdom, from 2027-01-01 | New rules for subscription contracts (government guidance of 2026-12-10); the top-up probably counts | the key terms in the checkout flow, a reminder about every six months, exit online, a confirmation within 24 hours, a 14-day cooling-off period; penalties up to 300,000 GBP or 10 percent of global turnover |
@@ -628,6 +628,61 @@ What keeps the design within these rules (the agent's checklist; a lawyer to con
 8. Never sell or describe credits as a gift.
 
 For the lawyer, beside section 9.6: whether the automatic top-up is a negative option (United States), a continuous service (California) and a subscription contract (United Kingdom); whether AI credits count as a service for withdrawal, and whether Dodo or OpenCompany owes the refund; whether an expiry or a no-refund clause survives in the EU, the UK, California and India; whether an Indian company is exposed to US unclaimed-property claims.
+
+### 14.6 A balance the customer loads by hand (checked 2026-12-19)
+
+The question: with no auto-recharge, where the customer loads credit by a one-time payment they start themselves, does the model still run into the dark-pattern rules? Three agents read the texts: India (Notes L), the EU and UK (Notes M) and the United States (Notes N). Read whole on 2026-12-19: India's 2023 guidelines in the regulator's own copy, the Consumer Protection Act sections in PRS India's copy of the gazette, the EU authorities' principles on in-game currencies, the EU's Digital Fairness Act proposal with its annexes, the FTC's 2022 staff report and its Genshin Impact complaint. The EU consumer rights directive would not load again, so its points stay from memory.
+
+**The top-up itself breaks nothing found.**
+
+- India: it matches none of the 13 practices in Annexure 1. Basket sneaking, subscription trap and SaaS billing each need an add-on the user did not choose, or a recurring charge.
+- United States: the renewal law applies only to a "negative option feature", where "the customer's silence or failure to take an affirmative action" is read as acceptance (16 CFR 310.2(w)). A top-up confirmed each time has none. The FTC's virtual-currency cases rest on real cost hidden behind game currency; its Genshin Impact complaint says the company "could have transparently priced virtual goods". A dollar balance with dollar prices does that.
+- EU and UK: no text read attacks a top-up in real money with a free choice of amount.
+- Business buyers: India's Act excludes a person who "avails of such service for any commercial purpose" (s.2(7), read).
+
+**The model is not cleared as a whole.** India's clause 4 bans "any dark pattern practice" under the general definition, and Annexure 1 says its entries "provide only guidance". Each screen and term is judged on its own, and the choices still open decide the outcome:
+
+| Choice | Text | What keeps it clean |
+|---|---|---|
+| "Credits are non-refundable" | India: an unfair contract includes "imposing on the consumer any unreasonable charge, obligation or condition which puts such consumer to disadvantage" (s.2(46)(vi)); rule 7(4) bars refusing a refund for a deficient service; the National Commission called a no-refund membership clause "one-sided and unfair" (press report of 2026-11-10). EU: the authorities' principles list as a practice to avoid "Denying consumers' right to withdraw ... within 14 days for any in-game virtual currency that remains unused". California: a gift certificate under 15 USD is cashable (Civil Code 1749.5(b)(2)); the definition "includes gift cards and electronic gift cards" and has no gift element; no ruling found either way | Refund unused paid balance on request, to the original payment method; always refund failed calls |
+| Expiry of unused balance | No text read bans it in India or the EU. California bans "An expiration date" on a gift certificate (the same open question). Washington: stored value is "presumed abandoned" three years after the last activity and passes to the state (RCW 63.30.090) | No expiry on paid balance; see the 365-day point below |
+| Work stopping at zero | India, drip pricing (iv): "a user is prevented from availing a service which is already paid for unless something additional is purchased"; forced action, illustration (a): "prohibiting a user from continuing with the use of product or service for the consideration originally paid and contracted for, unless they upgrade for a higher rate or fees". EU proposal, Annex 1 item 57: "Creating the false impression that the consumer does not have any other option apart from the prominently featured option" | Estimate before a long task; pause and keep what was produced; "use my own key" as prominent as "top up"; no overdraft |
+| Refunds paid as credit only | India: the regulator directed a ride-hailing company to give consumers the choice of a refund to the bank account or a coupon (press release title and summary only); rule 4(10). EU: the same means of payment (directive Article 13(1), from memory). US: the FTC's Epic order "bars Epic from blocking consumers from accessing their accounts for disputing unauthorized charges" | Refund to the card by default; credit only if the customer picks it; never restrict an account over a chargeback |
+| "Free" | India, drip pricing (iii): "advertised as free without appropriate disclosure of the fact that the continuation of use requires in-app purchase". UK banned practice 23, and the EU's list as carried into the proposal (item 29): "Describing a product as 'gratis', 'free', 'without charge' or similar if the consumer has to pay anything other than the unavoidable cost of responding to the commercial practice". US: conditions "in close conjunction with the offer" (16 CFR 251.1) | "Free with your own AI keys (your provider bills you), or buy credit" beside every "free" |
+| Amounts offered | India rule 4(9): no consent "in the form of pre-ticked checkboxes". FTC report: "Preselection". EU proposal item 55: defaults for "a different quantity of the product". The EU principles list "Denying consumers the possibility to choose the specific amount" | Nothing preselected above the minimum; equal weight; keep the custom amount |
+| Per-use prices and the markup | No text requires showing the margin. India: drip pricing (i), and the right "to be informed about the quality, quantity, potency, purity, standard and price" (s.2(9)(ii)). Minnesota: disclose "the factors that determine the total price" and "that the total cost of the services may vary" (325D.44 subd. 1a(g)) | A published price list in dollars and a cost per run; never "at cost" or "vendor price" |
+| A fee added at checkout | California's Attorney General: "if a business only accepts credit cards as a form of payment, then the credit card fee is mandatory", so it belongs in the advertised price; Massachusetts and Minnesota the same. UK guidance: drip pricing "is prohibited". India rule 7(1)(e). The FTC's fees rule covers only "Live-event tickets" and "Short-term lodging" | One price including tax and any fee |
+| Bonus credit | India, false urgency, illustration (b): "falsely creating time-bound pressure to make a purchase". FTC report: "False Limited Time Message". India's new rule 4(13), if the bonus is framed as a price cut: show the lowest price of the prior 30 days | Real end dates; say what happens to bonus credit on a refund |
+| Low-balance prompts | India, nagging: "repeated and persistent interactions ... to effectuate a transaction and make some commercial gains, unless specifically permitted by the user" | One notice per threshold, set by the customer, with an off switch |
+
+The 5 USD minimum breaks no text by itself. All three agents gave the same strongest case against the model: a minimum far above the per-use price, no refunds, expiry and bonuses together profit from balances that go unused. Without the no-refund and expiry terms that case has little left.
+
+**In the app today.**
+
+- The out-of-allowance message already names the free path and lets the run resume: "Your OpenCompany allowance for this month is used up." with the hint "Ask your OpenCompany admin to raise it, or add your own key for this provider in Settings > Connectors, then resume." (`server/services/gateway/errors.py:20-38`).
+- The model picker shows no price before a call: `client/src/components/ui/ModelMenu.tsx` has no price or cost text, and `get_chat_models` in `server/services/chat/choice.py` sends none.
+- The gateway holds each call's worst case before admitting it (section 5.4; Part 2, A.6). A customer with a few dollars left can be refused on a large model and asked to top up, though the call would have cost cents. That leftover is paid-for service the customer cannot use without buying more, which is the drip pricing (iv) pattern. Cap the output to what the balance covers, or refund the remainder on request.
+
+**New rules and dates.**
+
+- **India, in force 2027-01-01:** rule 4(15), "Every e-commerce entity shall comply with the Guidelines for Prevention and Regulation of Dark Patterns, 2023 and also conduct yearly self-audit to ensure that its platform is free from dark patterns and a certificate to this effect shall be displayed prominently." Read in a reproduction of the gazette text and in the government's release; the official gazette PDF would not load. An e-commerce entity is "any person who owns, operates or manages digital or electronic facility or platform for electronic commerce", so the rule applies once credit is sold to consumers in India. A law firm's note (secondary) says no audit method, format or auditor is specified.
+- **India, penalties (read):** the regulator may order a practice discontinued (s.20(c)); up to ten lakh rupees for a misleading advertisement (s.21); up to six months or twenty lakh rupees for ignoring a direction (s.88).
+- **EU:** the Digital Fairness Act was proposed on 2026-11-11 (COM(2026) 1100 final). It is not law; it would apply 12 months after it enters into force. Article 14(1): a trader offering "paid-for virtual currencies" for "virtual items or other products" must show their "monetary value in the currency in which the consumer acquired the first virtual currency". A dollar balance with dollar prices already shows that. Charging in euros or pounds for a dollar balance, bonus credit, or "credits" as a unit each move the balance toward what the article regulates. Article 14(2) would switch paid virtual currencies off by default for minors.
+- **Indian company law (secondary copies only):** under the Companies (Acceptance of Deposits) Rules 2014, rule 2(1)(c)(xii)(a), an advance for goods or services stays outside "deposit" if it is appropriated within 365 days. Commentators disagree on whether an unused advance converts automatically, and whether the rule reaches a balance sold through a merchant of record is a question for the accountant. If it does, a balance that never expires and is never refunded is the worst case. Refunding balances idle for about a year would satisfy this rule and the consumer rules together.
+
+**Corrections to section 14.5 and Notes K.**
+
+- Notes K read "SaaS billing" illustration (c) as a risk for expiring balances. That entry covers payments collected "on a recurring basis", so it is weak for a one-time top-up. The texts that apply to unused balance are in the table above.
+- Notes K left the Digital Fairness Act unchecked (its item 13). It is now read, as above.
+- The Commission notice C/2026/3601 mentioned in Notes K was not found anywhere. Treat that mention as unconfirmed.
+
+**Not verified.**
+
+- The EU consumer rights directive text (EUR-Lex returned empty pages again): the 14-day withdrawal and same-payment-method points are from memory, backed by the EU authorities' principles, which were read.
+- The official gazette PDF of India's 2026 amendment; the regulator's refund-mode order; the National Commission's order (press reports only).
+- Any court ruling on California's gift-certificate law and a balance bought for the buyer's own use.
+- Whether selling through a merchant of record moves any of these duties to it.
+- What has happened to the Digital Fairness Act since 2026-11-11.
 
 ---
 
@@ -972,7 +1027,7 @@ The main repository is MIT. The accounts service and the website have no licence
 
 # Part 3. Research notes (2026-12-14)
 
-The web research agents' notes (seven from the first pass, and Notes K from the compliance check in section 14), unedited except that headings are moved two levels down. Each figure carries its source and the date it was seen. Items the agents could not confirm are marked in the text and listed at the end of each set. The agents were told not to put the product's name into searches, so the notes describe it generically.
+The web research agents' notes (seven from the first pass, Notes K from the compliance check in section 14, and Notes L, M and N from the check of 2026-12-19 in section 14.6), unedited except that headings are moved two levels down. Each figure carries its source and the date it was seen. Items the agents could not confirm are marked in the text and listed at the end of each set. The agents were told not to put the product's name into searches, so the notes describe it generically.
 
 ## Notes E. Billing mechanics, payment rails, tax and fraud
 
@@ -3687,3 +3742,1190 @@ Source: DBT, *Guidance on the subscription contracts rules (DMCCA and SCRs)*, pu
 11. **EBA Q&A on SCA for merchant-initiated transactions:** from memory.
 12. A **2026 Commission notice in the Official Journal** (reference C/2026/3601) reported in a search result as citing the CPC principles on withdrawal for unused in-game currency: not opened; status and title unknown.
 13. The status of the EU **Digital Fairness Act** proposal: not checked.
+
+## Notes L. India: a balance loaded by hand (2026-12-19)
+
+### India check: manual prepaid top-up design vs dark-pattern and consumer law
+
+Date of research: 2026-12-19. Verification task (an earlier answer said "not a dark pattern").
+
+Labels: [P] primary text read today (official site, or a named mirror of the official text);
+[S] secondary (press, law-firm note, search-result snippet); [M] from memory, not verified today.
+
+Web searches used: 8 of 8. Fetches are listed per source.
+
+---
+
+#### 1. Guidelines for Prevention and Regulation of Dark Patterns, 2023
+
+Source [P]: official CCPA PDF, https://ccpa.doca.gov.in/files/The%20Guidelines%20for%20Prevention%20and%20Regulation%20of%20Dark%20Patterns,%202023_1732707717.pdf
+(Gazette of India Extraordinary, Part III Sec. 4, No. 783, 30 Nov 2023; F. No. CCPA-1/1/2023-CCPA-(Reg); ADVT.-III/4/Exty./569/2023-24; signed Nidhi Khare, Chief Commissioner). Read in full (Hindi and English).
+
+Enabling power: "In exercise of the powers conferred by section 18 of the Consumer Protection Act, 2019 (35 of 2019), the Central Consumer Protection Authority hereby issues the following guidelines to provide for the prevention and regulation of dark patterns".
+
+Clause 1(2): "It shall come into force on the date of its publication in the Official Gazette."
+
+Clause 2 definitions (relevant):
+- (d) "“commercial gains” mean monetary gain or financial advantage of any kind;"
+- (e) "“dark patterns” shall mean any practices or deceptive design pattern using user interface or user experience interactions on any platform that is designed to mislead or trick users to do something they originally did not intend or want to do, by subverting or impairing the consumer autonomy, decision making or choice, amounting to misleading advertisement or unfair trade practice or violation of consumer rights;"
+- (g) "“platform” under these guidelines shall have the same meaning as defined under Consumer Protection (E-Commerce) Rules, 2020;"
+- (i) "“specified dark patterns” mean the dark patterns as listed and defined in Annexure 1 and shall include any other dark pattern that Central Consumer Protection Authority may specify from time to time or otherwise;"
+- (j) "“user” shall mean any person who accesses or avails any computer resource of a platform."
+- (2) "The words and expressions used in these guidelines but not defined, and defined in the Act, shall have the same meaning as respectively assigned to them in the Act."
+
+Clause 3: "Application. - These guidelines shall apply to - (i) all platforms, systematically offering goods or services in India; (ii) advertisers; (iii) sellers."
+Clause 4: "Prohibitions against engaging in dark patterns. - No person, including any platform, shall engage in any dark pattern practice."
+Clause 5: "Conditions for dark patterns. - Any person, including any platform, shall be considered to be engaging in a dark pattern practice if it engages in any practice specified in Annexure 1 of the guidelines."
+Clause 6: "Guidelines not in derogation of other laws. –– Where a dark pattern practice is regulated under any other law for the time being in force or the rules or regulations made thereunder, the provisions contained in these guidelines shall be in addition to and not in derogation of such other laws."
+Clause 7: "Interpretation- In case of any ambiguity or dispute in interpretation of the guidelines, the decision of the Central Consumer Protection Authority shall be final."
+
+Penalty/enforcement: the Guidelines contain NO penalty clause. Enforcement is through the Act (ss.18-22, 88-89, below). [P]
+
+Annexure 1 preamble: "The dark pattern practices and illustrations specified below provide only guidance and shall not be construed as an interpretation of law or as a binding opinion or decision as different facts or conditions may entail different interpretations:"
+
+NOTE: clause 4 prohibits "any dark pattern practice" (the general definition in 2(1)(e)), and clause 2(1)(i) lets CCPA specify more "from time to time or otherwise". So a design outside the 13 entries can still be caught by the general definition. This is the main reason "not a dark pattern" is too broad as a conclusion.
+
+Annexure 1 entries requested (verbatim, English text):
+
+(1) "“False Urgency” means falsely stating or implying the sense of urgency or scarcity so as to mislead a user into making an immediate purchase or taking an immediate action, which may lead to a purchase, including -
+(i) showing false popularity of a product or service to manipulate user decision;
+(ii) stating that quantities of a particular product or service are more limited than they actually are.
+Illustrations:
+(a) presenting false data on high demand without appropriate context. For instance, “Only 2 rooms left! 30 others are looking at this right now”;
+(b) falsely creating time-bound pressure to make a purchase, such as describing a sale as an ‘exclusive’ sale for a limited time only for a select group of users."
+
+(3) "“Confirm shaming” means using a phrase, video, audio or any other means to create a sense of fear or shame or ridicule or guilt in the mind of the user so as to nudge the user to act in a certain way that results in the user purchasing a product or service from the platform or continuing a subscription of a service, primarily for the purpose of making commercial gains by subverting consumer choice.
+Illustrations:
+(a) a platform for booking flight tickets using the phrase “I will stay unsecured”, when a user does not include insurance in their cart;
+(b) a platform that adds a charity in the basket without user’s consent and uses a phrase such as “charity is for rich, I don’t care” when a user prefers to opt out of contributing towards charity."
+
+(4) "“Forced action” mean forcing a user into taking an action that would require the user to buy any additional goods or subscribe or sign up for an unrelated service or share personal information in order to buy or subscribe to the product or service originally intended by the user.
+Illustrations:
+(a) prohibiting a user from continuing with the use of product or service for the consideration originally paid and contracted for, unless they upgrade for a higher rate or fees;
+(b) forcing a user to subscribe to a newsletter in order to purchase a product;
+(c) forcing a user to download an unintended or unrelated separate app to access a service originally advertised on another app e.g. A user downloads app, X, meant for listing houses for renting. Once the user downloads X, they are forced to download another app, Y, for hiring a painter. Without downloading Y, the user is unable to access any services on X;
+(d) forcing a user to share personal information linked with Aadhar or credit card, even when such details are not necessary for making the intended purchase;
+(e) forcing a user to share details of his contacts or social networks in order to access products or services purchased or intended to be purchased by the user;
+(f) Making it difficult for consumers to understand and alter their privacy settings, thereby encouraging them to give more personal information than they mean to while making the intended purchase."
+
+(6) [re-quoted because it bears on (iii) and (ix)] "“Interface interference” means a design element that manipulates the user interface in ways that (a) highlights certain specific information; and (b) obscures other relevant information relative to the other information; to misdirect a user from taking an action as desired.
+Illustrations:
+(a) designing a light colored option for selecting “No” in response to a pop-up asking a user if they wish to make a purchase or concealing the cancellation symbol in tiny font or changing the meaning of key symbols to mean the opposite;
+(b) A ‘X’ icon on the top-right corner of a pop-up screen leading to opening-up of another advertisement rather than closing it;
+(c) designing a virtually less prominent designing a light colored option for selecting “No” in response to a pop-up asking a user if they wish to make a purchase." (sic)
+
+(7) "“Bait and switch” means the practice of advertising a particular outcome based on the user’s action but deceptively serving an alternate outcome.
+Illustrations:
+(a) a seller offers a quality product at a cheap price but when the consumer is about to pay or buy, the seller states that the product is no longer available and instead offers a similar looking product but more expensive;
+(b) a product is unavailable but is falsely shown as available to lure the consumer to move it to the shopping cart. Once the consumer moves it to the shopping cart, it is revealed that the product is ‘out of stock’ and instead, a higher-priced product is now available."
+
+(8) [re-quoted: decides (iv), (ix), (x)] "“Drip pricing” means a practice whereby-
+(i) elements of prices are not revealed upfront or are revealed surreptitiously within the user experience; or
+(ii) revealing the price post-confirmation of purchase, i.e. charging an amount higher than the amount disclosed at the time of checkout; or
+(iii) a product or service is advertised as free without appropriate disclosure of the fact that the continuation of use requires in-app purchase; or
+(iv) a user is prevented from availing a service which is already paid for unless something additional is purchased.
+Explanation-: A marketplace e-commerce entity shall not be liable for price fluctuations to the extent attributable to price changes by third party sellers or due to other factors beyond their control.
+Illustrations: ... (b) A consumer has downloaded a mobile application for playing chess, which was advertised as ‘play chess for free’. However, after 7 days, the app asked for a payment to continue playing chess. The fact that the free version of the game is available only for a limited time, i.e., 7 days in this case, was not disclosed to the consumer at the time of downloading the mobile application; ..."
+
+(9) "“Disguised advertisement” means a practice of posing, masking advertisements as other types of content such as user generated content or new articles or false advertisements, which are designed to blend in with the rest of an interface in order to trick customers into clicking on them.
+Explanation-
+(a) for the purposes of this paragraph, the expression “disguised advertisement” shall also include misleading advertisement as defined in clause 2(28) of the Act and the “Guidelines for Prevention of Misleading Advertisements and Endorsements for Misleading Advertisements, 2022” shall also be applicable to it.
+(b) in relation to content posted by a seller or an advertiser on a platform, the responsibility of making the disclosure that such content is an advertisement shall be on such seller or advertiser."
+
+(10) "“Nagging” means a dark pattern practice due to which a user is disrupted and annoyed by repeated and persistent interactions, in the form of requests, information, options, or interruptions, to effectuate a transaction and make some commercial gains, unless specifically permitted by the user.
+Illustrations:
+(a) websites asking a user to download their app, again and again;
+(b) platforms asking users to give their phone numbers or other personal details for supposedly security purposes;
+(c) constant request to turn on or accept notifications or cookies with no option to say “NO”."
+
+(11) "“Trick Question” means the deliberate use of confusing or vague language like confusing wording, double negatives, or other similar tricks, in order to misguide or misdirect a user from taking desired action or leading consumer to take a specific response or action
+Illustrations:
+(a) while giving a choice to opt, “Do you wish to opt out of receiving updates on our collection and discounts forever?” using phrases like, “Yes. I would like to receive updates” and “Not Now”, instead of the option, “Yes”."
+
+(12) [re-quoted: illustration (c) is the closest text to forfeited unused balance] "“Saas billing” refers to the process of generating and collecting payments from consumers on a recurring basis in a software as a service (SaaS) business model by exploiting positive acquisition loops in recurring subscriptions to get money from users as surreptitiously as possible.
+Illustrations:
+(a) no notification is given to the user when free trial is converted to paid;
+(b) silent recurring transactions whereby the user’s account is debited without being notified or simply stated auto-renewing monthly subscriptions without telling users;
+(c) charging customers for features and services they don’t use;
+(d) using shady credit card authorization practices to deceive consumers."
+
+(13) "“Rogue Malwares” means using a ransomware or scareware to mislead or trick user into believing there is a virus on their computer and aims to convince them to pay for a fake malware removal tool that actually installs malware on their computer.
+Illustrations:
+(a) when a pirating website/app promises the consumer to provide free content (audio or audio-visual or others) but actually leads to an imbedded malware when the link is accessed;
+(b) when consumers gain access to the content on pirated platforms but keep getting pop-ups that have advertisements on them which are imbedded with malware;
+(c) when consumers are prompted to click on an advertisement or are automatically redirected to an advertisement, but instead find their personal filed locked up, followed by a demand to make a payment to regain access."
+
+##### Amendments / additions since 2023
+Source [P]: https://ccpa.doca.gov.in/guidelines.php (footer "Last Updated: 29-09-2026"). Lists 6 guidelines and 7 advisories. No amendment to the 2023 Dark Patterns Guidelines and no added dark pattern is listed. Nothing on wallets, refunds, prepaid balances or advance payments.
+
+Advisory of 5 June 2025 [P] https://ccpa.doca.gov.in/files/Advisory-7.pdf (scanned; read as image):
+- para 2: the Guidelines "categorically encompasses 13 types of Dark Patterns."
+- para 4: "the Consumer Protection (E-Commerce) Rules, 2020 clearly stipulates under Rule 4(9) that every e-commerce entity shall only record the consent of a consumer for the purchase of any good or service offered on its platform where such consent is expressed through an explicit and affirmative action, and no such entity shall record such consent automatically, including in the form of pre-ticked checkboxes."
+- para 5: "Therefore, all e-commerce platforms are advised to take necessary steps to ensure that their platforms do not engage in such deceptive and unfair trade practice which are in the nature of Dark Patterns. Inter-alia, all e-commerce platforms are advised to conduct self-audits to identify dark patterns, within 3 months of the issue of this advisory, and take necessary steps to ensure that their platforms are free from such dark patterns. The e commerce platforms, based on the self-audit reports, are also encouraged to give self-declarations that their platform is not indulging in any dark patterns."
+
+---
+
+#### 2. Consumer Protection Act, 2019 (35 of 2019)
+
+Source [P, named mirror]: PRS India copy of the Gazette of India Extraordinary, Part II Sec. 1, No. 54, 9 Aug 2019:
+https://PRSINDIA.org/files/bills_acts/bills_parliament/2021/Consumer Protection Act 2019.pdf
+(Act as enacted; later amendments to these sections, if any, not checked. [M] I know of none.)
+India Code / e-gazette not tried (failed TLS last time); consumeraffairs.nic.in reset the connection.
+
+s.2(7): "“consumer” means any person who—
+(i) buys any goods for a consideration which has been paid or promised or partly paid and partly promised, or under any system of deferred payment and includes any user of such goods other than the person who buys such goods for consideration paid or promised or partly paid or partly promised, or under any system of deferred payment, when such use is made with the approval of such person, but does not include a person who obtains such goods for resale or for any commercial purpose; or
+(ii) hires or avails of any service for a consideration which has been paid or promised or partly paid and partly promised, or under any system of deferred payment and includes any beneficiary of such service other than the person who hires or avails of the services for consideration paid or promised, or partly paid and partly promised, or under any system of deferred payment, when such services are availed of with the approval of the first mentioned person, but does not include a person who avails of such service for any commercial purpose.
+Explanation.—For the purposes of this clause,—
+(a) the expression "commercial purpose" does not include use by a person of goods bought and used by him exclusively for the purpose of earning his livelihood, by means of self-employment;
+(b) the expressions "buys any goods" and "hires or avails any services" includes offline or online transactions through electronic means or by teleshopping or direct selling or multi-level marketing;"
+
+s.2(9)(ii): "the right to be informed about the quality, quantity, potency, purity, standard and price of goods, products or services, as the case may be, so as to protect the consumer against unfair trade practices;"
+
+s.2(11): "“deficiency” means any fault, imperfection, shortcoming or inadequacy in the quality, nature and manner of performance which is required to be maintained by or under any law for the time being in force or has been undertaken to be performed by a person in pursuance of a contract or otherwise in relation to any service and includes— (i) any act of negligence or omission or commission by such person which causes loss or injury to the consumer; and (ii) deliberate withholding of relevant information by such person to the consumer;"
+
+s.2(16): "“e-commerce” means buying or selling of goods or services including digital products over digital or electronic network;"
+
+s.2(28): "“misleading advertisement” in relation to any product or service, means an advertisement, which—
+(i) falsely describes such product or service; or
+(ii) gives a false guarantee to, or is likely to mislead the consumers as to the nature, substance, quantity or quality of such product or service; or
+(iii) conveys an express or implied representation which, if made by the manufacturer or seller or service provider thereof, would constitute an unfair trade practice; or
+(iv) deliberately conceals important information;"
+
+s.2(41)(ii) (restrictive trade practice includes): "any trade practice which requires a consumer to buy, hire or avail of any goods or, as the case may be, services as condition precedent for buying, hiring or availing of other goods or services;"
+
+s.2(42): "“service” means service of any description which is made available to potential users and includes, but not limited to, the provision of facilities in connection with banking, financing, insurance, transport, processing, supply of electrical or other energy, telecom, boarding or lodging or both, housing construction, entertainment, amusement or the purveying of news or other information, but does not include the rendering of any service free of charge or under a contract of personal service;"
+
+s.2(46): "“unfair contract” means a contract between a manufacturer or trader or service provider on one hand, and a consumer on the other, having such terms which cause significant change in the rights of such consumer, including the following, namely:—
+(i) requiring manifestly excessive security deposits to be given by a consumer for the performance of contractual obligations; or
+(ii) imposing any penalty on the consumer, for the breach of contract thereof which is wholly disproportionate to the loss occurred due to such breach to the other party to the contract; or
+(iii) refusing to accept early repayment of debts on payment of applicable penalty; or
+(iv) entitling a party to the contract to terminate such contract unilaterally, without reasonable cause; or
+(v) permitting or has the effect of permitting one party to assign the contract to the detriment of the other party who is a consumer, without his consent; or
+(vi) imposing on the consumer any unreasonable charge, obligation or condition which puts such consumer to disadvantage;"
+
+s.2(47) (relevant parts): "“unfair trade practice” means a trade practice which, for the purpose of promoting the sale, use or supply of any goods or for the provision of any service, adopts any unfair method or unfair or deceptive practice including any of the following practices, namely:—
+(i) making any statement, whether orally or in writing or by visible representation including by means of electronic record, which— ... (f) makes a false or misleading representation concerning the need for, or the usefulness of, any goods or services; ... (i) materially misleads the public concerning the price at which a product or like products or goods or services, have been or are, ordinarily sold or provided, and, for this purpose, a representation as to price shall be deemed to refer to the price at which the product or goods or services has or have been sold by sellers or provided by suppliers generally in the relevant market unless it is clearly specified to be the price at which the product has been sold or services have been provided by the person by whom or on whose behalf the representation is made; ...
+(iii) permitting— (a) the offering of gifts, prizes or other items with the intention of not providing them as offered or creating impression that something is being given or offered free of charge when it is fully or partly covered by the amount charged, in the transaction as a whole; ...
+(vi) manufacturing of spurious goods or offering such goods for sale or adopting deceptive practices in the provision of services;
+(vii) not issuing bill or cash memo or receipt for the goods sold or services rendered in such manner as may be prescribed;
+(viii) refusing, after selling goods or rendering services, to take back or withdraw defective goods or to withdraw or discontinue deficient services and to refund the consideration thereof, if paid, within the period stipulated in the bill or cash memo or receipt or in the absence of such stipulation, within a period of thirty days;"
+(The full s.2(47) list (i)(a)-(j), (ii)-(ix) is in the PDF; only (viii) concerns refunds and it is limited to defective goods and deficient services. There is no general right to a refund of unused prepaid value in the Act.)
+
+s.20: "Where the Central Authority is satisfied on the basis of investigation that there is sufficient evidence to show violation of consumer rights or unfair trade practice by a person, it may pass such order as may be necessary, including— (a) recalling of goods or withdrawal of services which are dangerous, hazardous or unsafe; (b) reimbursement of the prices of goods or services so recalled to purchasers of such goods or services; and (c) discontinuation of practices which are unfair and prejudicial to consumers' interest: Provided that the Central Authority shall give the person an opportunity of being heard before passing an order under this section."
+
+s.21(1): "Where the Central Authority is satisfied after investigation that any advertisement is false or misleading and is prejudicial to the interest of any consumer or is in contravention of consumer rights, it may, by order, issue directions to the concerned trader or manufacturer or endorser or advertiser or publisher, as the case may be, to discontinue such advertisement or to modify the same in such manner and within such time as may be specified in that order."
+s.21(2): "... it may, by order, impose on manufacturer or endorser a penalty which may extend to ten lakh rupees: Provided that the Central Authority may, for every subsequent contravention by a manufacturer or endorser, impose a penalty, which may extend to fifty lakh rupees."
+s.21(4): "Where the Central Authority is satisfied after investigation that any person is found to publish, or is a party to the publication of, a misleading advertisement, it may impose on such person a penalty which may extend to ten lakh rupees."
+s.21(7) factors: population/area affected, frequency and duration, vulnerability, "(d) the gross revenue from the sales effected by virtue of such offence."
+s.24: appeal against ss.20/21 orders to the National Commission within thirty days.
+s.39(1) (Commission orders) includes "(c) to return to the complainant the price, or, as the case may be, the charges paid by the complainant along with such interest ...", "(d) ... compensation ... Provided that the District Commission shall have the power to grant punitive damages", "(g) to discontinue the unfair trade practice ...".
+s.49(2) and s.59(2): the State / National Commission "may also declare any terms of contract, which is unfair to any consumer, to be null and void."
+s.88: "Whoever, fails to comply with any direction of the Central Authority under sections 20 and 21, shall be punished with imprisonment for a term which may extend to six months or with fine which may extend to twenty lakh rupees, or with both."
+s.89: "Any manufacturer or service provider who causes a false or misleading advertisement to be made which is prejudicial to the interest of consumers shall be punished with imprisonment for a term which may extend to two years and with fine which may extend to ten lakh rupees; and for every subsequent offence, be punished with imprisonment for a term which may extend to five years and with fine which may extend to fifty lakh rupees."
+s.92: no cognizance of ss.88/89 offences "except on a complaint filed by the Central Authority or any officer authorised by it".
+s.94: Central Government may take measures to prevent unfair trade practices in e-commerce (basis of the E-Commerce Rules); s.101(2)(zg).
+
+---
+
+#### 3. Consumer Protection (E-Commerce) (Amendment) Rules, 2026
+
+Official gazette PDF: NOT read. What was read:
+- [P, named mirror] PIB release of 10 Sep 2026 (Release ID 2308759), as a PDF print copy hosted by LiveLaw:
+  https://www.livelaw.in/pdf_upload/2026/09/15/press-release-press-information-bureau-700276.pdf
+  (pib.gov.in itself returned HTTP 403 to a different release; not retried.)
+- [P, named mirror; third-party reproduction of the gazette text, not checked against the official PDF] taxguru.in:
+  https://taxguru.in/corporate-law/consumer-protection-commerce-amendment-rules-2026.html
+- [S] Khaitan & Co Ergo note, 18 Sep 2026: https://www.khaitanco.com/sites/default/files/2026-09/Ergo_E-Commerce%20Amendment%20Rules_18%20September%202026.pdf
+- [S] search snippets naming it G.S.R. 789(E) of 9 Sep 2026 under s.101(2)(zg) (taxheal.com returned 403).
+
+Verbatim (taxguru reproduction):
+- 1(1): "These rules may be called the Consumer Protection (E-Commerce) (Amendment) Rules, 2026."
+- 1(2): "They shall come into force with effect from 1st January, 2027."
+- Inserted rule 4(15): "(15) Every e-commerce entity shall comply with the Guidelines for Prevention and Regulation of Dark Patterns, 2023 and also conduct yearly self-audit to ensure that its platform is free from dark patterns and a certificate to this effect shall be displayed prominently."
+- Inserted rule 4(13): "(13) Where an e-commerce entity or the seller announces a price reduction for any goods or services on its platform, it shall indicate the prior price of such goods or services along with reduced price. Explanation – For the purposes of this sub-rule, "prior price" means the lowest price of a good or service thirty days prior to the announcement of price reduction."
+- Signed "ANUPAM MISHRA, Addl. Secy."; F. No. "J-10/3/2018-CPU". Enabling clause: "In exercise of the powers conferred by clause (zg) of sub-section (2) of section 101".
+- Per the same page (paraphrased by the fetch tool): no provision on refunds as such, cancellation, prepaid instruments, wallets, store credit, advance payment or total-price display; refund/return items appear only as disclosure items in amended rules 5(3)(c), 6(5)(d), 7(1)(a).
+
+PIB release verbatim:
+- "Dark patterns: E-commerce entities shall comply with the Guidelines for Prevention and Regulation of Dark Patterns, 2023, undertake a yearly self-audit and prominently display a certificate of compliance."
+- "Price reductions: Where a price reduction is announced, the reduced price and prior price shall both be displayed. The “prior price” means the lowest price at which the goods or services were offered during the 30 days preceding the announcement."
+- "The Consumer Protection (E-Commerce) (Amendment) Rules, 2026 shall come into force from January 1, 2027."
+- Other items: NCH convergence mandatory; copy of recorded complaint; no manipulated search results; sponsored listing disclosure; seller/product info for marketplaces incl. "return/refund"; bundled fees ban for marketplaces.
+
+Khaitan [S]: "The 2026 Amendment does not specify the audit methodology, scope, reporting format or who is qualified to conduct it. There is also no stated consequence for a certificate that later proves inaccurate." and "Contraventions of the E-Commerce Rules attract the same penalties as those under the Consumer Protection Act, 2019."
+
+Who it binds: "Every e-commerce entity". Definition (2020 Rules, below): any person who owns, operates or manages a digital platform for electronic commerce. A company selling its own credit on its own website/app is an e-commerce entity (inventory model) on the plain text. Rule 2(1)(a) covers "digital products". The merchant of record running checkout does not obviously take the company outside the definition.
+
+##### Consumer Protection (E-Commerce) Rules, 2020 (base text, pre-2026 wording)
+Source [P, named mirror; not checked against gazette G.S.R. 462(E) of 23 Jul 2020]: https://www.legitquest.com/act/consumer-protection-e-commerce-rules-2020/91C8
+- 2(1): "Save as otherwise expressly provided by the Central Government by notification, these rules shall apply to: (a) all goods and services bought or sold over digital or electronic network including digital products; (b) all models of e-commerce, including marketplace and inventory models of e-commerce; (c) all e-commerce retail, including multi-channel single brand retailers and single brand retailers in single or multiple formats; and (d) all forms of unfair trade practices across all models of e-commerce: Provided that these rules shall not apply to any activity of a natural person carried out in a personal capacity not being part of any professional or commercial activity undertaken on a regular or systematic basis."
+- 2(2): "Notwithstanding anything contained in sub-rule (1), these rules shall apply to a e-commerce entity which is not established in India, but systematically offers goods or services to consumers in India."
+- 3(1)(b): "“e-commerce entity” means any person who owns, operates or manages digital or electronic facility or platform for electronic commerce, but does not include a seller offering his goods or services for sale on a marketplace e-commerce entity;"
+- 3(1)(f): "inventory e-commerce entity means an e-commerce entity which owns the inventory of goods or services and sells such goods or services directly to the consumers and shall include single brand retailers and multi-channel single brand retailers;"
+- 3(1)(i): "“platform” means an online interface in the form of any software including a website or a part thereof and applications including mobile applications;"
+- 4(8): "No e-commerce entity shall impose cancellation charges on consumers cancelling after confirming purchase unless similar charges are also borne by the e- commerce entity, if they cancel the purchase order unilaterally for any reason."
+- 4(9): "Every e-commerce entity shall only record the consent of a consumer for the purchase of any good or service offered on its platform where such consent is expressed through an explicit and affirmative action, and no such entity shall record such consent automatically, including in the form of pre-ticked checkboxes."
+- 4(10): "Every e-commerce entity shall effect all payments towards accepted refund requests of the consumers as prescribed by the Reserve Bank of India or any other competent authority under any law for the time being in force, within a reasonable period of time, or as prescribed under applicable laws."
+- 4(11)(a): "No e-commerce entity shall. manipulate the price of the goods or services offered on its platform in such a manner as to gain unreasonable profit by imposing on consumers any unjustified price having regard to the prevailing market conditions, the essential nature of the good or service, any extraordinary circumstances under which the good or service is offered, and any other relevant consideration in determining whether the price charged is justified;"
+- 7(1): "Every inventory e-commerce entity shall provide the following information in a clear and accessible manner, displayed prominently to its users: (a) accurate information related to return, refund, exchange, warranty and guarantee, delivery and shipment, cost of return shipping, mode of payments, grievance redressal mechanism, and any other similar information which may be required by consumers to make informed decisions; ... (c) information on available payment methods, the security of those payment methods, the procedure to cancel regular payments under those methods, any fees or charges payable by users, charge back options, if any, and the contact information of the relevant payment service provider; ... (e) total price in single figure of any good or service along with the breakup price for the good or service, showing all the compulsory and voluntary charges, such as delivery charges, postage and handling charges, conveyance charges and the applicable tax; and"
+- 7(4): "No inventory e-commerce entity shall refuse to take back goods, or withdraw or discontinue services purchased or agreed to be purchased, or refuse to refund consideration, if paid, if such goods or services are defective, deficient spurious, or if the goods or services are not of the characteristics or features as advertised or as agreed to, or if such goods or services are delivered late from the stated delivery schedule: Provided that in the case of late delivery, this sub-rule shall not apply if such late delivery was due to force majeure."
+(7(1)(a) was amended in 2026 per taxguru; the amended wording was not read.)
+
+---
+
+#### 4. Enforcement on wallets / prepaid balances
+
+(a) Refund forced into coupon/credit:
+- [S] PIB release title (via search result; pib.gov.in returned 403, not retried): "Central Consumer Protection Authority directs Ola to develop mechanism providing choice to consumers regarding refund mode", https://www.pib.gov.in/PressReleasePage.aspx?PRID=2064519 . Search summary: CCPA directed the platform "to implement a mechanism allowing consumers to choose their preferred method of refund, either directly to their bank account or via coupon, during the grievance redressal process"; it had "only provided a coupon code which could be used for the next ride without providing a clear choice." Statutory basis not read.
+- [S] Later dark-pattern penalties (search results only): ₹10 lakh on the same ride-hailing operator for a pre-ride "tip" feature held an unfair trade practice and a dark pattern (PRID=2335741); ₹10 lakh on another ride-hailing platform "for Misleading Tipping Prompts and Dark Patterns" (PRID=2310526).
+- [S] CCPA found a restaurant chain guilty of unfair trade practice for refusing to refund a service charge as "non-refundable" per company policy; ₹50,000 penalty (LiveLaw, https://www.livelaw.in/consumer-cases/ccpa-holds-chaayos-guilty-of-unfair-trade-practice-for-levying-mandatory-service-charge-imposes-50000-penalty-542426).
+
+(b) Forced or minimum wallet top-ups: no CCPA/DoCA order or advisory found (2 searches, official domains + LiveLaw).
+(c) Non-refundable or expiring prepaid balances: no CCPA order found. Closest Commission decision:
+- [S] LiveLaw, 10 Nov 2026, https://www.livelaw.in/consumer-cases/country-clubs-no-refund-clause-for-holiday-membership-is-one-sided-unfair-ncdrc-upholds-90000-refund-557952 : NCDRC (Justice A.P. Sahi, President; Bharat Kumar Pandya, Member) dismissed a revision petition and upheld a refund of ₹90,000 paid for a holiday membership whose benefits were never used; the "no refund" clause was "one-sided and unfair", refusal was "patently unfair and unjust", and keeping the fee would cause "unjust and disproportionate enrichment of the companies." Article names no statutory section.
+- [S] search summary: a Hyderabad District Commission treated refusal to refund advance payments under a "fees are non-refundable" clause as deficiency and unfair trade practice (not read).
+(d) "Advance" payments: [S] CCPA directed an online travel platform to refund booking amounts for Covid-lockdown cancellations (PRID=2031663; title only).
+
+##### Not read, from memory [M] (flag for counsel)
+- RBI Master Direction on Prepaid Payment Instruments: closed-system PPIs (usable only for the issuer's own goods/services, no cash-out) are not payment systems needing RBI authorisation. Expiry/notice rules for authorised PPIs would not bind a closed-system balance but could be used as a benchmark.
+- Companies (Acceptance of Deposits) Rules, 2014, rule 2(1)(c)(xii)(a): an advance for goods/services is not a "deposit" if appropriated against supply within 365 days. An Indian company holding unexpiring, non-refundable customer balances beyond 365 days may raise a deposits question. This pulls the opposite way from "never expire" and is an argument for refundability.
+- Whether the "manner" of bills under s.2(47)(vii) has been prescribed: unknown.
+
+---
+
+#### 5. Application to the design
+
+Verdict: The confirmed core (one-time, user-started top-up; no saved card, no auto-recharge, no subscription; closed-loop balance) matches none of the 13 Annexure entries. Basket sneaking, subscription trap and SaaS billing all need either an unconsented add-on or recurring charges; none present. So "the top-up mechanism is not a dark pattern" holds on the text. "The design is not a dark pattern" does NOT hold yet: (1) the Guidelines prohibit "any dark pattern" under the general 2(1)(e) definition, and Annexure 1 is "only guidance"; (2) at least five undecided choices map onto Annexure entries (drip pricing (iii)/(iv), forced action ill.(a), nagging, false urgency ill.(b), confirm shaming, interface interference); (3) the biggest exposures (non-refundable, expiry, credit-only refunds) sit outside the Guidelines, in s.2(46) unfair contract, s.2(47)(viii), E-Commerce Rules 4(10) and 7(4), and the CCPA's refund-mode direction. From 1 Jan 2027, rule 4(15) makes a yearly self-audit and a displayed certificate mandatory for every e-commerce entity, which on the definitions includes this company's own website/app sale of credit.
+
+Feature table:
+| # | Feature | Text it could breach | Design that avoids it |
+|---|---|---|---|
+| i | One-time top-up | Low. E-Com R.4(9) (explicit consent), R.7(1)(e) total price incl. tax in single figure, Drip (i)/(ii) if GST/FX added late; s.2(47)(vii) receipt | Show total incl. taxes and the INR estimate before pay; MoR receipt each top-up; no pre-selected add-ons |
+| ii | 5 USD minimum | No direct text. s.2(46)(vi) "unreasonable ... condition" only in combination with no-refund/expiry | Disclose minimum and typical per-task costs upfront; make unused balance refundable so the minimum is not a forfeit |
+| iii | Fixed amounts + custom box | Interface interference; R.4(9) (pre-selection); False urgency (i) "false popularity" labels | No default above minimum; equal visual weight; only true "popular" labels; custom box as easy as presets |
+| iv | Undisclosed markup | No duty to disclose margin. Risk if per-use prices not shown before use: Drip (i); s.2(9)(ii); s.2(28)(iv)/s.2(11)(ii) if marketed as "vendor price"/"at cost"; R.4(11)(a) weak | Publish per-model/per-tool prices in the balance currency; show cost per run; never claim vendor/list price |
+| v | "Non-refundable" | s.2(46)(vi); s.2(47)(viii) and R.7(4) (mandatory refund for deficient service, cannot be contracted out); R.7(1)(a) accuracy; NCDRC no-refund analogy [S]; s.49(2)/59(2) term void | Refund unused paid balance on request to original method; always refund failed/deficient calls; say so plainly |
+| vi | 12-month expiry | No direct text found. s.2(46)(vi); unjust-enrichment analogy [S]; s.2(28)(iv) if not disclosed at purchase. [M] deposits rule pulls the other way | No expiry, or expiry only after long inactivity with advance notice and refund of the remainder; disclose before payment |
+| vii | Bonus credit, deadline | False urgency ill.(b) if deadline false/resetting; s.2(47)(iii)(a) if "free" bonus funded by higher prices; R.4(13) if framed as a price cut | Genuine extra credit; real fixed end dates; state how bonus is treated on refund; if "x% off", show 30-day prior price |
+| viii | Low-balance prompts | Nagging ("repeated and persistent ... unless specifically permitted"); Confirm shaming (fear copy) | One notice per threshold crossing; user-set threshold; easy off switch; dismissible; neutral copy |
+| ix | Stop at zero, "top up" screen | Drip (iv) if paid-for results are withheld; Forced action ill.(a) if a pre-priced task stops mid-way; Interface interference if BYOK option buried; Drip (ii) if balance goes negative | Stop at a step boundary; deliver and save all paid results; estimate before start; equal-weight "use my own key" option; no overdraft without consent |
+| x | "Free app" | Drip (iii) + chess illustration; s.2(28)(iv); s.2(47)(iii)(a); s.21/s.89 penalties | "Free app. Bring your own AI keys (billed by your provider) or buy credit from us" next to every "free" claim; nothing paywalled behind credit without saying so |
+| xi | Failed/disputed charge refunded as credit only | s.2(47)(viii); R.4(10); R.7(4); CCPA refund-mode direction [S] (coupon-only refund) | Refund to original payment method by default; credit only if the user chooses it |
+
+Also relevant to an AI agent product: Bait and switch if a user picks model A at price X and the service silently routes to a pricier model; Disguised advertisement if the agent recommends paid tools/partners as neutral output.
+
+Strongest regulator argument (text it rests on): The company takes cash and converts it into a US-dollar balance that is non-refundable and expires, sets a minimum several hundred times a single use, adds bonuses to make users prepay more, prices each use at a markup the user cannot see until after the work runs, and then halts the user's work with a top-up screen. Each step is defensible alone; together a regulator would call it "an unfair method" under s.2(47) and an "unreasonable charge, obligation or condition which puts such consumer to disadvantage" under s.2(46)(vi), with the forfeited balance framed through SaaS billing ill.(c) "charging customers for features and services they don't use" (weak: that entry's chapeau is recurring billing) and Drip pricing (i)/(iv); it would cite its own refund-mode direction (coupon-only refunds) and the NCDRC's "unjust and disproportionate enrichment" finding on a no-refund clause; remedies s.20(c) discontinuation, s.39(1)(c) refund with interest, s.49(2)/59(2) voiding the term, and s.88 if a direction is ignored.
+
+#### What could not be read
+- Official gazette PDF of G.S.R. 789(E) (relied on taxguru reproduction + PIB release copy).
+- Any PIB page directly (403); CCPA ride-hailing refund-mode order text and its statutory basis.
+- Official 2020 E-Commerce Rules gazette (relied on legitquest mirror; 2026-amended rule 7(1) wording not read).
+- RBI PPI Master Direction; Companies (Acceptance of Deposits) Rules 2014 (memory only).
+- Any CCPA/DoCA action on minimum top-ups or expiring balances: none found in 2 searches.
+- Original NCDRC order (only LiveLaw report).
+
+## Notes M. EU and UK: a balance loaded by hand (2026-12-19)
+
+### EU and UK consumer law against a manual prepaid top-up design: verification notes
+
+Written 2026-12-19. Not legal advice.
+
+Labels: [P] primary text read today (mirror named where used); [S] secondary, or a search-engine
+snippet of a primary page that could not be opened; [M] from memory, not verified today.
+
+How the texts were read:
+- PDFs on commission.europa.eu were downloaded and their text read whole (CPC key principles; DFA
+  proposal and annexes). These quotes are exact.
+- gov.uk pages and the DSA mirror were read through a fetch tool that returns quotes of at most
+  125 characters. Long provisions are therefore given as consecutive exact fragments.
+- EUR-Lex returned empty pages on every try (consolidated CRD PDF, CRD ELI 2022-05-28, UCPD
+  Guidance redirect, ELI C/2026/3601 xhtml). legislation.gov.uk returned empty pages (CRD art 6
+  HTML, art 16 plain HTML, chapter III PDF). europarl.europa.eu (TA-8-2019-0399) was empty.
+  lexparency.org failed the certificate check; lexparency.de reset the connection. None of these
+  was retried further.
+- Web searches used: 8 of 8.
+
+The design under test: an Indian company sells a desktop AI app worldwide. The app is free when
+the user brings their own model keys. Optionally the user buys prepaid credit in USD by a one-time
+card payment they start themselves (minimum 5 USD; tiles 5/10/20/50 and a custom amount) through a
+merchant of record. No automatic recharge, no subscription. The credit is spent only on the
+company's metered services (model calls and tool calls), each priced per use at a markup over the
+vendor's list price. The credit cannot be withdrawn as cash or transferred. Undecided: refunds,
+expiry, bonus credit, low-balance prompts, and what happens at zero balance mid-task.
+
+---
+
+#### 1. EU Digital Fairness Act: published as a proposal
+
+[P] Commission news item, 11 November 2026:
+https://commission.europa.eu/news-and-media/news/making-your-online-experience-fairer-2026-11-11_en
+- Calls it the "newly proposed" Digital Fairness Act. Short quotes the fetch tool returned: "a ban on
+  manipulative marketing tactics" (so-called "dark patterns"); "free trials turning into
+  subscription traps"; "clear and transparent pricing". The page does not mention virtual
+  currencies.
+
+[P] Commission review page (links the proposal, annexes, Q&A, factsheet, impact assessment):
+https://commission.europa.eu/law/law-topic/consumer-protection-law/review-eu-consumer-law_en
+- Says the Commission adopted the proposal "on 11 November". Quotes: "unwanted conversion of free
+  trials into paid subscriptions"; "obscure dynamic pricing and misleading pricing practices".
+
+[P] Proposal text (PDF, read whole):
+https://commission.europa.eu/document/download/0575d59f-554f-4a9e-b54b-e6b717175809_en?filename=Proposal%20for%20a%20Digital%20Fairness%20Act_0.pdf
+- Cover: "Brussels, 11.11.2026 COM(2026) 1100 final 2026/0356 (COD) Proposal for a REGULATION OF
+  THE EUROPEAN PARLIAMENT AND OF THE COUNCIL on promoting fair business-to-consumer commercial
+  practices in the offline and digital single market, and repealing Directive 2005/29/EC (Digital
+  Fairness Act)".
+- Same package: COM(2026) 1110 final (directive simplifying the CRD) and COM(2026) 1120 final (new
+  CPC Regulation).
+- Status: a proposal only. Art 40: "1. This Regulation shall enter into force on the twentieth day
+  following its publication in the Official Journal of the European Union. 2. It shall apply from
+  [12 months after the entry into force]." I found no later legislative step. Not binding today.
+- Territorial reach (explanatory memorandum, describing the UCPD it carries over): "It applies to
+  any trader targeting consumers in the EU, including when these traders are established outside
+  the EU."
+
+##### DFA on dark patterns [P]
+- Art 10(1): "Traders shall not design, organise or operate their online interfaces, including
+  visual, auditory and other components thereof, in a manner that is likely to deceive or
+  manipulate consumers, or in a manner that is likely to otherwise materially distort the economic
+  behaviour of consumers."
+- Art 10(2): "Part III of Annex I contains a list of dark patterns which shall in all circumstances
+  be regarded as unfair."
+- Art 3(11): "'online interface' means any software, including a website, part of a website or an
+  application, including a mobile application, that is operated by or on behalf of a trader and
+  serves to give consumers access to products;" This covers a desktop app and the company's own
+  website.
+- Recital 52: "Exploitative design features that materially distort the economic behaviour of
+  consumers by directing consumers to choices or actions that benefit the trader, but which may not
+  be in the consumer's interests, including, for example, by giving more prominence to choices that
+  benefit the trader, decreasing the prominence of material information or forcing consumers to
+  click through too many steps to access it, or making the choice indicated by the consumer lead to
+  an unexpected result, should be deemed unfair."
+- Recital 51: "While Regulation (EU) 2022/2065 prohibits intermediary service providers operating
+  online platforms from using dark patterns in the design and organisation of their online
+  interfaces, that prohibition does not apply to dark patterns covered by this Regulation, which
+  relate exclusively to business-to-consumer commercial practices."
+- Recital 16: "this Regulation should not affect accepted advertising and marketing practices, such
+  as legitimate product placement, brand differentiation or the offering of incentives which may
+  legitimately affect consumers' perceptions of products and influence their behaviour without
+  impairing the consumer's ability to make an informed decision."
+- Annexes (read whole): https://commission.europa.eu/document/download/a0539d90-2758-48e5-9010-1e856030d166_en?filename=Annexes%20to%20the%20Proposal%20for%20a%20Digital%20Fairness%20Act.pdf
+  Annex 1 Part III "Dark patterns":
+  - 53. "Making false claims about the availability or the popularity of a product, or not clearly
+    and unambiguously disclosing relevant qualifications about the availability or the popularity
+    of that product."
+  - 54. "Persistently displaying statements throughout the ordering process about the availability
+    or popularity of a product or promotional offer to create an impression of scarcity."
+  - 55. "Using default options which the consumer is required to reject or otherwise inferring the
+    consent of the consumer to payment for an additional product, a different quantity of the
+    product or a different product."
+  - 56. "Presenting the option to decline an invitation to purchase or to continue the supply of a
+    product as the wrong choice."
+  - 57. "Creating the false impression that the consumer does not have any other option apart from
+    the prominently featured option."
+  - 58. "Persistently requesting that consumers make a choice or change their choice where that
+    choice has already been made, where this is not necessary for the trader to comply with legal
+    requirements."
+  - 59. "Using misleading or ambiguous language in the presentation of choices to consumers,
+    including by reversing the linguistic or framing logic within a list of choices, or using double
+    negatives."
+  - 60. "Presenting the price or, where applicable, information about the duration of the contract
+    and its automatic renewal, in an invitation to purchase with less prominence than other items of
+    material information."
+  - 61. "Sending or displaying to the consumer notifications that falsely suggest that another
+    consumer, the trader or a third party has contacted the consumer, or that a matter requires the
+    consumer's attention."
+  - 62. "Making the steps required to refuse, withdraw or change a choice disproportionately more
+    numerous, complex or time-consuming than is reasonably necessary."
+  Annex 1 Part I, also relevant:
+  - 11. A price comparison against a reference price is banned "where the reference price for the
+    comparison is not a current price charged for the product by a clearly identified competitor on
+    the market."
+  - 12. "Presenting a price to the consumer for a product without including, in the price displayed
+    at the first stage at which pricing information is given to the consumer, all foreseeable fees,
+    taxes, charges or other payments that the consumer will unavoidably incur if the consumer
+    purchases the product."
+  - 13. "Falsely stating that a product will only be available for a very limited time, or that it
+    will only be available on particular terms for a very limited time, in order to elicit an
+    immediate decision and deprive consumers of sufficient opportunity or time to make an informed
+    choice."
+  - 14. "Stating that a product will only be available for a very limited time, or that it will only
+    be available on particular terms for a very limited time, without disclosing the duration of the
+    promotional offer."
+  - 17. "Presenting rights given to consumers in law as a distinctive feature of the trader's offer."
+  - 29. "Describing a product as 'gratis', 'free', 'without charge' or similar if the consumer has to
+    pay anything other than the unavoidable cost of responding to the commercial practice and
+    collecting or paying for delivery of the item."
+  - 47. "Making persistent and unwanted solicitations by telephone, fax, e-mail or other remote media
+    except in circumstances and to the extent justified under national law to enforce a contractual
+    obligation. This is without prejudice to Regulation (EU) 2016/679."
+  The correlation table (Annex 2) maps UCPD Annex I "Point 20" to DFA "Point 29", and UCPD
+  "Article 7(4)" to DFA "Article 7(4)".
+
+##### DFA on virtual currencies and prepaid credit [P]
+- Art 3(17): "'paid-for virtual currencies' means virtual currencies acquired through payment
+  transactions within the meaning of Article 3, point 8 of Regulation (EU) [Payment Services
+  Regulation] or, where applicable, in exchange for another paid-for virtual currency;" (Art 3 does
+  not define "virtual currency" itself.)
+- Art 14(1): "A trader offering or making available to consumers paid-for virtual currencies that
+  are used for the purpose of purchasing virtual items or other products offered by that trader,
+  shall indicate the corresponding monetary value of those virtual items or other products, or their
+  estimated monetary value in the currency in which the consumer acquired the first virtual
+  currency."
+- Art 14(2): "Where a trader's products are directed at minors or where the trader is aware with
+  reasonable certainty that the product is used by minors, the trader shall ensure that paid-for
+  virtual currencies are disabled by default for minors and shall ensure that paid-for virtual
+  currencies can only be activated upon parent or guardian approval."
+- Recital 61 (extracts): "Such spending-maximising commercial practices include the use of virtual
+  currencies, making available variable reward systems or making available pay-to-progress or
+  pay-to-win mechanisms. The use of virtual currencies or other tokens or coins that can be acquired
+  in full or in part through payment transactions ... to purchase virtual items or other products,
+  makes it more difficult for consumers to assess the true cost of an economic transaction. Virtual
+  currencies that are locked inside a specific video game, gaming platform or app, hold no external
+  cash value and cannot be cashed out or traded outside the video game, gaming platform or app, do
+  not fall within the scope of Regulation (EU) [Payment Services Regulation] or Regulation (EU)
+  2023/1114 ..." ... "the real-world monetary value of such products in the currency used to purchase
+  the virtual currency should be indicated to them in a prominent, clear and comprehensible manner,
+  irrespective of any legal classification or definition of in-game currencies in Union law. Where
+  the monetary value cannot be directly determined, it may be estimated based on what the consumer
+  would have to pay in full, directly or indirectly through another virtual currency without
+  applying quantity discounts or other promotional offers. Points or other items collected or
+  obtained through loyalty programmes do not amount to virtual currency in the meaning of this
+  Regulation."
+- Note: "or other products" and "app" mean Art 14 is not limited to games.
+- The DFA proposal has no rule on expiry or refund of unused prepaid currency. I searched both
+  documents; there is none.
+
+##### DFA, other articles relevant to the design [P]
+- Art 7(4)(c), material in an invitation to purchase: "the price inclusive of taxes, or where the
+  nature of the product means that the price cannot reasonably be calculated in advance, the manner
+  in which the price is calculated, as well as, where appropriate, all additional freight, delivery
+  or postal charges or, where these charges cannot reasonably be calculated in advance, the fact
+  that such additional charges may be payable;"
+- Art 7(4)(e): "for products and transactions involving a right of withdrawal or cancellation, the
+  existence of such a right;"
+- Art 6(1)(g), misleading action as to "the consumer's rights, including the right to replacement
+  or reimbursement under Directive (EU) 2019/771, or the risks that the consumer may face."
+- Art 9: account is to be taken of "(a) its timing, location, nature or persistence;" ... "(c) the
+  exploitation by the trader of any vulnerability within the meaning of Article 5(3), or any
+  specific misfortune or circumstance of such gravity as to impair the consumer's judgement, of
+  which the trader is aware, to influence the consumer's decision with regard to the product;"
+  "(d) any onerous or disproportionate non-contractual barriers imposed by the trader where a
+  consumer wishes to exercise rights under the contract, including rights to terminate a contract or
+  to switch to another product or another trader;"
+- Art 13 (personalised pricing): "Traders shall not personalise the price based on profiling ... in
+  a manner that is reasonably likely to cause harm to the consumer where: (a) the trader is aware
+  with reasonable certainty that the consumer is a minor; (b) the trader is aware with reasonable
+  certainty that the consumer is vulnerable ..."
+- Art 17(1): traders whose products are designed "in a manner that is intended, or can reasonably be
+  foreseen to encourage compulsive or excessive use" must offer tools to disable "(b) notifications
+  not triggered by, or not directly related to, the consumer's interaction or activity on the
+  service;" and "(c) features incentivising engagement at regular times or with greater frequency,
+  including through penalties or loss of benefits for failing to engage regularly or within
+  specified time intervals;"
+- Art 28(1): "Traders shall not use automated calling systems without human intervention (automatic
+  calling machines), SMS, MMS or electronic mail for the purposes of direct marketing without the
+  consumer's prior consent within the meaning of Article 4, point (11) of Regulation (EU) 2016/679."
+  Art 28(2) allows email marketing of the trader's "own similar products" to existing customers
+  only if "consumers clearly and distinctly are given the opportunity to object, free of charge and
+  in an easy manner".
+- Art 29: "Traders shall not engage in any conduct that undermines effective compliance with their
+  obligations in Chapter III, regardless of whether that conduct is of a contractual, commercial,
+  technical or any other nature, or consists in the use of behavioural techniques or interface
+  design."
+- Recital 22: "payment" is "any consideration of an asset value", including where "the consumer
+  does not pay with money but provides personal data to the trader".
+- Explanatory memorandum, simplification measures (COM(2026) 1110, not read whole): "Traders no
+  longer need to provide mandatory pre-contractual information about the right of withdrawal when
+  the consumer explicitly agrees to receive immediate access to online digital content."
+- Explanatory memorandum: the proposal is "consolidating into binding provisions the interpretation
+  set out in the Commission Notice of 17 December 2021".
+
+##### DFA on "free" claims [P]
+- Annex 1 item 29 (above) carries over UCPD Annex I point 20 word for word, per the correlation
+  table.
+- Art 20 regulates free trials that convert into paid contracts. It does not apply to a
+  one-time top-up.
+
+---
+
+#### 2. CPC Network, "Key principles on in-game virtual currencies" (21 March 2025) [P]
+
+URL (worked today): https://commission.europa.eu/document/download/8af13e88-6540-436c-b137-9853e7fe866a_en?filename=Key+principles+on+in-game+virtual+currencies.pdf
+Reference: "Ref. Ares(2025)2303808 - 21/03/2025"; "Published 21 March 2025".
+
+What it covers: "These key principles apply to in-game virtual currencies understood as digital
+representations of value that are purchased with real-world monetary value and then used by
+consumers to pay a price in exchange for the supply of in-game digital service or content within a
+video game." It is written for "traders in the gaming sector". Footnote 2 excludes cryptocurrencies
+and currencies that can only be earned through gameplay.
+
+Legal status, footnote 1: "These key principles and the recommendations contained in it are without
+prejudice to the applicable European consumer protection legislation ... Implementing the
+recommendations contained in this document is therefore no guarantee for compliance with the legal
+requirements. Likewise, not respecting the recommendations contained in this document cannot be
+automatically considered unlawful. The present document does therefore by no means bind the
+national authorities or the European Commission. Solely the competent authorities and courts can
+finally decide on the legality of commercial practices". The legal bases it cites: UCPD, CRD, UCTD.
+
+General statement (price section): "Exploiting cognitive biases in a manner that causes consumers to
+either overspend (compared to what they otherwise would have) or to be left with unneeded amounts of
+in-game virtual currency, is likely to unfairly impact consumers' transactional decisions."
+
+Principles, verbatim headings and the parts relevant to a money-denominated balance:
+- PRINCIPLE 1: "Price indication should be clear and transparent". Legal basis: "Articles 6 (1) (d)
+  and 7 of the UCPD, and Article 6 (1) (e) of the CRD." Action points: "When in-game virtual
+  currency or in-game digital content or services are offered for sale, their price in real-world
+  money should be clearly and prominently displayed"; "The price should be indicated based on what
+  the consumer would have to pay in full, directly or indirectly via another in-game virtual
+  currency, the required amount of in-game virtual currency, without applying quantity discounts or
+  other promotional offers".
+- PRINCIPLE 2: "Practices obscuring the cost of in-game digital content and services should be
+  avoided". Practices to avoid: "Offering for purchase and mixing different in-game virtual
+  currencies in one video game for purchasing in-game digital content or services"; "Requiring
+  several exchanges of in-game virtual currencies before making any in-game purchase".
+- PRINCIPLE 3: "Practices that force consumers to purchase unwanted in-game virtual currency should
+  be avoided". Legal basis: "Articles 5, 8 and 9 of the UCPD." Text: "Traders should not engage in
+  practices distorting the economic behavior of consumers by designing video games in ways that
+  force the consumers to spend more real-world money on in-game currency than they need to buy the
+  selected in-game content or services." Practices to avoid: "Offering in-game virtual currencies
+  only in bundles mismatching the value of purchasable in-game digital content and services";
+  "Denying consumers the possibility to choose the specific amount of in-game virtual currency to be
+  purchased".
+- PRINCIPLE 4: "Consumers should be provided with clear and comprehensible pre-contractual
+  information". Legal basis: "Article 6 of the CRD." Required items include "The price in real-world
+  monetary value" and "The existence and conditions of the consumer's right of withdrawal".
+- PRINCIPLE 5: "Consumers' right of withdrawal should be respected". Legal basis: "Articles 9 to 16
+  of the CRD." Text: "For digital content to be exempted from the right of withdrawal, the consumer
+  must give their express consent to begin using the content or service immediately (before the
+  14-day period expires) and acknowledge that their right of withdrawal will be lost. The consent and
+  acknowledgement can be requested and provided together in a single click but separately from the
+  click to purchase the digital content, e.g. the "buy" button. In addition, the trader must provide
+  the consumer with confirmation of the respective contract including confirmation of the consumer's
+  express consent and acknowledgment." Practices to avoid: "Exempting the purchase of in-game virtual
+  currency, which is not digital content, from the right of withdrawal"; "Denying consumers' right to
+  withdraw from a contract for the purchase of in-game virtual currency within 14 days for any
+  in-game virtual currency that remains unused"; "Denying consumer's right to withdraw from contracts
+  for the purchase of in-game digital content or services, regardless of whether the player pays
+  with real-world money, in-game virtual currencies, or provides personal data to the trader".
+- PRINCIPLE 6: "Contractual terms should be fair and written in plain and clear language". Legal
+  basis: "Article 3 (1) and (3) of the UCTD." Text: "Contract terms cannot limit the consumers'
+  statutory rights when making purchases with virtual currencies." Terms to avoid: "Terms that give
+  the trader the unilateral right to cease, modify or withdraw the purchased digital content or
+  services or the purchased in-game virtual currencies at any moment in an unfair manner"; "Terms
+  which deny or limit consumers their legal rights or their ability to exercise those rights,
+  including when making purchases using in-game virtual currencies"; "Terms granting traders a right
+  to unilaterally modify the value of in-game virtual currencies"; "Terms granting traders the
+  ability to ban, suspend or remove consumers' access to their accounts or purchased digital content
+  or services without the ability to contest the reason for this action".
+- PRINCIPLE 7: "Game design and gameplay should be respectful of different consumer
+  vulnerabilities". Legal basis: "Articles 5-8 and Point 28 of Annex I of the UCPD." It names
+  'whales' as possibly vulnerable: "video games that base their business model on targeting 'whales'
+  are likely to target a vulnerable group of consumers."
+- The document says nothing about expiry of unused currency.
+
+##### C/2026/3601
+NOT VERIFIED. A web search for "C/2026/3601" found nothing. EUR-Lex (ELI xhtml) returned an empty
+page. I cannot say what the notice is or whether it addresses unused prepaid currency.
+
+---
+
+#### 3. Consumer Rights Directive 2011/83/EU as amended by (EU) 2019/2161
+
+Could not read any copy today: EUR-Lex PDF and ELI empty; lexparency.org certificate error;
+lexparency.de connection reset; legislation.gov.uk (original text) empty; europarl.europa.eu
+empty. The texts below are [M] unless marked otherwise.
+
+- Art 6(1)(e) [M]: "the total price of the goods or services inclusive of taxes, or where the nature
+  of the goods or services is such that the price cannot reasonably be calculated in advance, the
+  manner in which the price is to be calculated, as well as, where applicable, all additional
+  freight, delivery or postal charges and any other costs or, where those charges cannot reasonably
+  be calculated in advance, the fact that such additional charges may be payable. ..."
+  [P, as cited] The CPC principles cite Art 6(1)(e) as the basis for showing the real-money price.
+- Art 8(2) [M]: before the order, the trader must show points (a), (e), (o), (p) of Art 6(1)
+  "clearly and prominently"; the order button must be "labelled in an easily legible manner only with
+  the words 'order with obligation to pay' or a corresponding unambiguous formulation"; otherwise
+  "the consumer shall not be bound by the contract or order."
+- Art 10 [M]: if information on the withdrawal right is missing, "the withdrawal period shall expire
+  12 months from the end of the initial withdrawal period"; it ends 14 days after the information is
+  given within those 12 months.
+- Art 14(3) [M]: a consumer who withdraws after asking for performance to begin pays "an amount which
+  is in proportion to what has been provided until the time the consumer has informed the trader of
+  the exercise of the right of withdrawal, in comparison with the full coverage of the contract".
+- Art 14(4) [M]: the consumer bears no cost for services performed in the withdrawal period where the
+  trader failed to give the Art 6(1)(h)/(j) information, or the consumer did not expressly request
+  performance to begin; and none for digital content not on a tangible medium where prior express
+  consent, acknowledgement, or confirmation is missing.
+- Art 16(a) as amended [M]: "service contracts after the service has been fully performed and, if
+  the contract places the consumer under an obligation to pay, where the performance has begun with
+  the consumer's prior express consent and acknowledgement that he will lose his right of withdrawal
+  once the contract has been fully performed by the trader;"
+- Art 16(m) as amended [M]: digital content not on a tangible medium "if the performance has begun
+  and, where the contract places the consumer under an obligation to pay, where: (i) the consumer has
+  provided prior express consent to begin the performance during the right of withdrawal period;
+  (ii) the consumer has provided acknowledgement that he thereby loses his right of withdrawal; and
+  (iii) the trader has provided confirmation in accordance with Article 7(2) or Article 8(7)."
+  [S] Search-engine snippet of the original 2011 text (legislation.gov.uk, page itself refused): "the
+  supply of digital content which is not supplied on a tangible medium if the performance has begun
+  with the consumer's prior express consent and his acknowledgment that he thereby loses his right of
+  withdrawal."
+- Art 22 [M]: "Before the consumer is bound by the contract or offer, the trader shall seek the
+  express consent of the consumer to any extra payment in addition to the remuneration agreed upon
+  for the trader's main contractual obligation. If the trader has not obtained the consumer's express
+  consent but has inferred it by using default options which the consumer is required to reject in
+  order to avoid the additional payment, the consumer shall be entitled to reimbursement of this
+  payment."
+- Not asked but decisive for feature (xi): Art 13(1) [M] requires reimbursement "using the same means
+  of payment as the consumer used for the initial transaction, unless the consumer has expressly
+  agreed otherwise and provided that the consumer does not incur any fees". Digital Content Directive
+  2019/770 Art 18 [M] has the same rule for refunds after non-conformity.
+
+---
+
+#### 4. Unfair Commercial Practices Directive 2005/29/EC and the 2021 Guidance
+
+- The UCPD text itself was not read (EUR-Lex refused). [P, through the DFA] DFA Annex 1 item 29
+  carries over UCPD Annex I point 20 (per the correlation table); its wording is quoted in section 1.
+  DFA Art 7(4)(c) carries over UCPD Art 7(4)(c) (same table). [M] The UCPD wording is the same as
+  the DFA text quoted.
+- [P] Commission UCPD page:
+  https://commission.europa.eu/law/law-topic/consumer-protection-law/unfair-commercial-practices-and-price-indication/unfair-commercial-practices-directive_en
+  It lists the 2021 Guidance (CELEX 52021XC1229(05)). Its download link redirects to EUR-Lex, which
+  refused. The page states Directive (EU) 2024/825 "entered into application on 27 September 2026."
+- Guidance 2021/C 526/01, section 4.2.7: NOT READ. [M] Its definition, as I remember it: "Dark
+  patterns are a type of malicious nudging, generally incorporated into digital design interfaces.
+  Dark patterns could be data-driven and personalised, or implemented on a more general basis,
+  tapping into heuristics and behavioural biases, such as default effects or scarcity and social
+  proof biases." [M] I remember examples of visual prominence, pre-selection, nagging, and hidden
+  information. I do not remember an example on prepaid credit, minimum purchases or nudged amounts,
+  and I could not check.
+- [S] Secondary (cuatrecasas.com summary): the Guidance gives pre-ticked boxes and fake
+  timers/limited-stock claims as examples, and it is "merely guidance".
+
+---
+
+#### 5. Digital Services Act Art 25
+
+Mirror read: eu-digital-services-act.com (the page links to Cyber Risk GmbH; it does not claim to
+reproduce the Official Journal). Quotes are exact fragments [P, mirror].
+- Art 25(1): "Providers of online platforms shall not design, organise or operate their online
+  interfaces" "in a way that deceives or manipulates the recipients of their service" "or in a way
+  that otherwise materially distorts or impairs the ability of the recipients of their service" "to
+  make free and informed decisions."
+- Art 25(2): "The prohibition in paragraph 1 shall not apply to practices covered by Directive
+  2005/29/EC" "or Regulation (EU) 2016/679."
+- Art 25(3): guidelines may address "(a) giving more prominence to certain choices when asking the
+  recipient of the service for a decision; (b) repeatedly requesting that the recipient of the
+  service make a choice where that choice has already been made, especially by presenting pop-ups
+  that interfere with the user experience; (c) making the procedure for terminating a service more
+  difficult than subscribing to it."
+- Art 3(i): "'online platform' means a hosting service that, at the request of a recipient of the
+  service," "stores and disseminates information to the public," "unless that activity is a minor and
+  purely ancillary feature of another service" "or a minor functionality of the principal service"
+  ...
+- Art 3(g)(iii): "a 'hosting' service, consisting of the storage of information" "provided by, and
+  at the request of, a recipient of the service."
+- Art 19(1): "This Section, with the exception of Article 24(3) thereof, shall not apply to providers
+  of online platforms" "that qualify as micro or small enterprises as defined in Recommendation
+  2003/361/EC." (Art 25 sits in that Section [M].)
+- Conclusion: a company selling its own software and credit from its own website is not a hosting
+  service that disseminates users' information to the public, so it is not an online platform.
+  Art 25 does not bind it. Even for an online platform, Art 25(2) excludes practices the UCPD
+  covers, and Art 19 exempts micro and small enterprises. The only opening: if the product adds a
+  public gallery where users publish content, that part could be an online platform, unless it is
+  minor and ancillary. Even then the small-enterprise exemption applies.
+
+---
+
+#### 6. United Kingdom
+
+##### CMA207, Unfair commercial practices (gov.uk) [P]
+https://www.gov.uk/government/publications/unfair-commercial-practices-cma207 (first published 4
+April 2025, updated 18 November 2025); HTML guidance:
+https://www.gov.uk/government/publications/unfair-commercial-practices-cma207/unfair-commercial-practices
+- Drip pricing: "The practice of showing consumers an initial headline price for a product" "and
+  subsequently introducing additional mandatory charges as consumers proceed with a purchase or
+  transaction" "sometimes called 'drip pricing' – is prohibited."
+- Footnote 5: "'Drip pricing' occurs when consumers are shown an initial price for a product" "and
+  additional fees are introduced as consumers proceed with a purchase or transaction."
+- Material information in an invitation to purchase: "the total price of the product (including any
+  mandatory fees, taxes, charges or other payments" "that the consumer must pay if they purchase the
+  product);" and "where the total price cannot be reasonably calculated in advance, because of the
+  nature of the product," "the way the total price will be calculated, to enable the consumer to
+  calculate the price". Source of the rule: "is set out in section 230(2) of the DMCC Act".
+- "a single price figure inclusive of all mandatory charges will be able to fit on or within all
+  types of devices and media"; "The price of a product is usually material information."
+- Banned practice 23: "Describing a product as 'gratis', 'free', 'without charge' or similar if the
+  consumer has to pay" "anything other than the unavoidable cost of responding to the commercial
+  practice" "and collecting or paying for delivery of the item."
+- Pressure example: a countdown clock used "in order to pressure them into making an immediate
+  decision to buy."
+- Status: "This guidance is not a substitute for, or definitive interpretation of, the law".
+- It does not mention virtual currencies, tokens, prepaid balances, minimum spend or bundles.
+
+##### CMA209, Price transparency (gov.uk) [P]
+https://www.gov.uk/government/publications/price-transparency-cma209 (18 November 2025, updated 7
+January 2026). Summary page quotes: "It's illegal to hide additional fees, taxes or other charges"
+"(sometimes called 'drip pricing')"; "In the invitation to purchase, you must give the customer the
+total price of the product."; "The total price should normally include any unavoidable or
+'mandatory' charges."; "you must provide prominent information about how the customer can calculate
+the charge". It does not mention credits, tokens, virtual currency or prepaid balances. The full
+58-page PDF was downloaded but not read.
+
+##### UK government on virtual currency [P]
+https://www.gov.uk/guidance/loot-boxes-in-video-games-update-on-improvements-to-industry-led-protections
+(18 July 2023), paragraph 15: "Consumer law requires that businesses do not act unfairly when dealing
+with consumers." ... "which requires that traders are meaningfully transparent about what they are
+offering." ... "for example the purchase and use of in-game currency which can be purchased with
+real-world money."
+[S] Search snippet of the Consumer Rights Act 2015 explanatory notes (legislation.gov.uk, refused):
+for in-game currency, a trader must give back the money originally paid "using the means of payment
+that the consumer used to buy that in-game currency, unless the consumer agrees otherwise."
+[S] Search snippet, CMA209 consultation summary: "there are well-established means of presenting
+foreign currency prices in pounds sterling" (travel context).
+I found nothing from the CMA or the UK government specifically on prepaid credit balances.
+
+##### Consumer Contracts Regulations 2013, regs 36, 37, 40
+legislation.gov.uk refused. [S] Search-engine snippets of reg 37: "37.—(1) Under a contract for the
+supply of digital content not on a tangible medium, the trader must not begin supply of the digital
+content before the end of the cancellation period provided for in regulation 30(1), unless—"; "(b)
+the consumer gave that consent but did not acknowledge when giving it that the right to cancel would
+be lost"; "the copy or confirmation must include confirmation of the consent and acknowledgement."
+[M] Reg 36: service supply in the cancellation period only on the consumer's express request; a
+consumer who then cancels pays a proportionate amount; nothing if the request or information was
+missing. [M] Reg 40: no payment beyond the main price without express consent obtained before the
+consumer is bound; consent is not inferred from default options. Otherwise the payment is
+refundable.
+
+---
+
+#### 7. Applying the texts to the design
+
+Characterisation (my analysis): the purchase of credit is a distance contract for future digital
+services. The balance is spent as services are performed. Under the CRD and the UK CCR, services
+attract the 14-day right to withdraw. The right ends only when the service is fully performed (Art
+16(a) [M]), which for a credit balance means when it is used up. The CPC treats paid virtual currency
+as "not digital content", which closes off the Art 16(m) digital-content route for the credit itself.
+
+| Feature | Text it could breach | Design that avoids it |
+|---|---|---|
+| (i) One-time top-up | Nothing bans it. Duties: CRD 6(1)(e), 6(1)(h), 8(2) button, 8(7) confirmation [M]; DFA Annex 1 item 12 and CMA drip pricing if VAT or fees are added after the headline amount [P]; DFA Art 14 if the user pays in EUR/GBP while balance and prices are in USD [P]. | Show the VAT-inclusive total on every tile. Label the button as an order with obligation to pay. Charge in the balance's currency, or show prices in the purchase currency. Send a confirmation email. Restrict accounts to adults (DFA Art 14(2)). |
+| (ii) 5 USD minimum vs cents per use | CPC Principle 3 by analogy; UCPD Art 5/8/9 general clause. A risk mainly if combined with no refund and expiry (stranded paid value). | Keep the minimum, say why (card fees), refund unused balance on request, no expiry. |
+| (iii) Tiles plus custom box | The custom box answers CPC Principle 3's second practice. Risk only from design: a pre-selected larger tile (DFA item 55; CRD 22 [M]); unequal prominence (DFA recital 52, item 57); false "most popular" (item 53). | No preselection, or preselect the minimum. Equal visual weight. Custom box as visible as the tiles. No popularity badges unless true. |
+| (iv) Undisclosed markup | No text requires disclosure of cost or margin. Breach only if marketing implies pass-through or "at cost" pricing (DFA/UCPD Art 6(1)(d)), if the vendor price is shown as a reference "saving" (item 11), or if price per task cannot be estimated (Art 7(4)(c); CMA "the way the total price will be calculated"). Personalised markups would need CRD 6(1)(ea) disclosure [M] and DFA Art 13. | Publish per-unit prices before use, give a pre-run estimate and a running cost, and use one price list for everyone. Never claim "vendor prices". |
+| (v) "Credits are non-refundable" | CRD Art 9-14 [M]; CPC Principle 5 ("within 14 days for any ... currency that remains unused") [P]; misleading statement of rights (DFA/UCPD Art 6(1)(g)); UCTD Art 3 (CPC Principle 6) [P]. UK: CCR regs 29-36 [M]. The strongest single breach. | "Unused credit is refundable within 14 days of purchase; used credit is not." Before first use, get an express request (separate from the buy click) to start services at once. Confirm it by email. Better still: refund unused balance on account closure. |
+| (vi) 12-month expiry | No EU or UK text read bans it. Risks: UCTD Art 3 unfairness, and the CPC "left with unneeded amounts" statement, especially with the minimum. If expiry is tied to inactivity, it arguably fits DFA Art 17(1)(c) "loss of benefits for failing to engage". Must be disclosed before purchase (UCPD Art 7). National gift-card rules [M] unchecked. | No expiry. If you must: a long term, disclosed on the purchase screen, a reminder before expiry, and a refund of the residue. |
+| (vii) Bonus credit | Volume incentives are accepted (DFA recital 16). Fake or undisclosed deadlines: DFA items 13 and 14 [P], UCPD Annex I [M], CMA countdown example [P]. Overspend: CPC general statement [P]. A bonus makes the balance no longer equal to money paid, so it becomes a virtual currency under DFA Art 14 and CPC Principle 1. | Small bonus. If time-limited, state the real end date. No countdown pressure. Keep per-use prices at full price (as recital 61 says). On a refund, return the paid portion and forfeit the bonus pro rata, and disclose this. |
+| (viii) Low-balance prompts | Promotional emails without consent or opt-out: DFA Art 28, ePrivacy [M]. Repeated nags after dismissal: DFA item 58, Art 25(3)(b)-type conduct. False urgency: item 61. Item 47 if persistent. | A user-set threshold, one notice per crossing, dismissal respected, an email opt-out, factual wording. |
+| (ix) Zero balance mid-task, "top up to continue" | DFA items 56, 57, 62; DFA/UCPD Art 8-9 (timing; exploiting the sunk-cost moment); Art 9(d) barriers; DCD retrieval of the user's content [M]. | Estimate before the run and warn if the balance may not cover it. Pause, never discard. Keep partial output. Offer equal-weight choices: top up, switch to own key, save and stop, cancel. Never bill past zero without express consent (CRD 22 [M]). |
+| (x) "Free" app | Black list: UCPD Annex I point 20 [M] = DFA item 29 [P] = CMA banned practice 23 [P]. "anything other than the unavoidable cost" is not limited to payments to the trader, so if normal use needs a paid third-party key, a bare "free" claim is exposed. Data as payment: DFA recital 22. | Qualify it in the same place and size: "Free app. Use your own AI keys (provider charges apply), free local models, or buy credit." Or "free to download". |
+| (xi) Credit-only refunds | CRD Art 13(1) same means of payment unless expressly agreed [M]; DCD Art 18 [M]; UK CRA 2015 (explanatory notes on in-game currency) [S]; a failed charge must be reversed. | Refund to the original card by default. Offer credit only as an option the user picks. |
+
+Strongest case a regulator would make: the undecided choices together (5 USD floor against
+cent-level prices, "non-refundable", 12-month expiry, tiered bonus) form a model that profits when
+paid balances go unused. The CPC network says such practices are "likely to unfairly impact
+consumers' transactional decisions", and Principle 5 names "Denying consumers' right to withdraw ...
+within 14 days for any ... currency that remains unused". Add a bare "free" claim (black-listed, no
+materiality test) and a mid-task paywall whose only prominent button is "top up" (DFA item 57). The
+core design (a user-started one-time top-up in real money, custom amount, no auto-recharge) is not
+itself attacked by any text read.
+
+#### 8. Could not verify
+- CRD consolidated text (all CRD quotes are [M]); UCPD original text; UCPD Guidance 4.2.7; CCR 2013
+  regs 36, 37, 40 (only reg 37 snippets [S]); C/2026/3601 (not found at all); the DFA's progress
+  after 11 November 2026; CMA209 full PDF (downloaded, not read); national expiry rules for prepaid
+  credit; whether the merchant of record is the "trader" for the sale (likely both are, in law [M]).
+
+## Notes N. United States: a balance loaded by hand (2026-12-19)
+
+### N. US check: manual one-time prepaid top-up (dark pattern? consumer law)
+
+Research notes, 2026-12-19. Not legal advice.
+Tags: [P] primary text read today (mirror named), [S] secondary, [M] from memory, unverified.
+Search budget: 4 of 8 web searches used. No company, product or person names in any search.
+
+#### Design under test (as given)
+Desktop AI app, free with own model keys. Optional website account; prepaid USD balance bought by a
+one-time card payment the user starts (5 USD minimum; 5/10/20/50/custom) through a merchant of record.
+No saved-card auto-recharge, no subscription. Spent only on the company's metered services (model and
+tool calls, per-use price = vendor list price + markup). Not withdrawable, not transferable, never sold
+as a gift. Undecided: refundability, expiry, bonus credit, low-balance prompts, zero-balance behaviour.
+
+---
+
+#### 1. FTC staff report "Bringing Dark Patterns to Light" (Sept 2022)
+
+Source [P]: https://www.ftc.gov/system/files/ftc_gov/pdf/P214800%20Dark%20Patterns%20Report%209.14.2022%20-%20FINAL.pdf
+(fetched; PDF saved locally and read in full, 48 pages)
+
+Definition (p.2): "the term “dark patterns” has been used to describe design practices that trick or
+manipulate users into making choices they would not otherwise have made and that may cause harm."
+Appendix A (p.21): "Digital Dark Patterns are design practices that trick or manipulate users into making
+choices that they might not otherwise have made."
+Fn 6: "There are certain dark patterns that the FTC has consistently found to be unlawful, while others
+would depend on a case-by-case evaluation of all the attendant facts."
+
+Four categories (body headings):
+- I. "Design Elements that Induce False Beliefs" - "Some dark patterns manipulate consumer choice by
+  inducing false beliefs."
+- II. "Design Elements that Hide or Delay Disclosure of Material Information" - "Some dark patterns
+  operate by hiding or obscuring material information from consumers, such as burying key limitations of
+  the product or service in dense Terms of Service documents that consumers don’t see before purchase."
+- III. "Design Elements that Lead to Unauthorized Charges" - "Another common dark pattern involves
+  tricking someone into paying for goods or services that they did not want or intend to buy, whether the
+  transaction involves single charges or recurring charges."  (NB: single charges are in scope.)
+- IV. "Design Elements that Obscure or Subvert Privacy Choices".
+Appendix A types: Endorsements (Social Proof), Scarcity, Urgency, Obstruction, Sneaking or Information
+Hiding, Interface Interference, Coerced Action, Asymmetric Choice.
+
+Virtual currency / prepaid / fees (verbatim):
+- Appendix A, "Intermediate Currency": "Hiding the real cost by requiring consumers to buy things with
+  virtual currency  Example: “coins” or “acorns” in kids’ apps"
+- p.11 (Amazon): "a child may be prompted to use or acquire seemingly fictitious currency, including a
+  ‘boatload of doughnuts, a can of stars, and bars of gold,’ but in reality the child is making an in-app
+  purchase using real money."
+- p.10: "The company advertised kids gaming apps as “free” while burying in fine-print on app description
+  pages the fact that app users could make in-app purchases."
+- p.7: "some dark patterns trick people into paying hidden fees."
+- p.8-9: "“drip pricing,” in which firms advertise only part of a product’s total price to lure in
+  consumers, and do not mention other mandatory charges until late in the buying process."
+- p.9: "companies should include any unavoidable and mandatory fees in the upfront, advertised price, and
+  failure to do so has the potential to deceive consumers in violation of the FTC Act."
+  "Relatedly, companies must not mislead consumers to believe that fees are mandatory when they are not."
+- Appendix A, "Hidden Costs": "Adding hidden fees or other charges that people don’t know about"
+- Appendix A, "Drip Pricing": "Advertising only part of a product’s total price initially and then
+  imposing other mandatory charges late in the buying process  Example: a “convenience fee” that appears
+  only when a shopper reaches the check-out screen"
+- Appendix A, "Price Comparison Prevention": "Keeping shoppers from easily comparing prices by bundling
+  things, using different measures (price per unit v. price per ounce), or listing the price per payment
+  ... without disclosing the total number of payments or overall cost"
+- Appendix A, "Hidden Subscription or Forced Continuity": "... Offering a product for a small one-time
+  fee, then automatically enrolling people into a subscription or continuity plan without their consent"
+- Appendix A, "Nagging": "Asking repeatedly and disruptively if a user wants to take an action OR Making a
+  request that doesn’t let the user permanently decline – and then repeatedly prompting them with the
+  request"
+- Appendix A, "Pay-to-Play or Grinding": "Saying that things are available with a purchase or download,
+  but then charging users to actually obtain those things OR Making the free version of a game so
+  cumbersome and labor-intensive that the player is induced to unlock new features with in-app purchases"
+- Appendix A, "Forced Registration or Enrollment": "Making users create an account or share their
+  information to complete a task  Example: “Create an account to continue with your purchase”"
+- Appendix A, "False Limited Time Message": "... saying the offer is good only for a limited time or that
+  the deal ends soon – but without a deadline or with a meaningless deadline that just resets when reached"
+- Appendix A, "Bait and Switch": "A choice or interaction leads to an unexpected, undesirable outcome"
+- p.14: "companies looking to stay on the right side of the law should make sure their procedures for
+  obtaining consent include an affirmative, unambiguous act by the consumer."
+- p.6: "businesses should look not just at the effect their design choices have on sales, click-through
+  rates, or other profit-based metrics, but also on how those choices affect consumers’ understanding of
+  the material terms of the transaction."
+Nothing in the report on minimum purchase amounts or on a balance denominated in dollars.
+
+##### Epic Games (Dec 2022)
+Source [P]: https://www.ftc.gov/news-events/news/press-releases/2022/12/fortnite-video-game-maker-epic-games-pay-more-half-billion-dollars-over-ftc-allegations
+(WebFetch summariser returned fragments; quotes are sentence fragments as returned)
+- "deployed design tricks, known as dark patterns, to dupe millions of players into making unintentional
+  purchases."
+- "Fortnite's counterintuitive, inconsistent, and confusing button configuration led players to incur
+  unwanted charges…"
+- "Up until 2018, Epic allowed children to purchase V-Bucks by simply pressing buttons without requiring
+  any parental…"
+- "Using internal testing, Epic purposefully obscured cancel and refund features to make them more
+  difficult to find."
+- "The FTC alleged that Epic locked the accounts of customers who disputed unauthorized charges with their
+  credit card companies." / "Consumers whose accounts have been locked lose access to all the content they
+  have purchased…" / "…consumers were warned that they could be banned for life if they disputed any
+  future charges."
+- Order: "the order prohibits Epic from charging consumers through the use of dark patterns or from
+  otherwise charging… …without obtaining their affirmative consent." "The order also bars Epic from
+  blocking consumers from accessing their accounts for disputing unauthorized charges." $245 million
+  refunds.
+Did not read the order PDF itself.
+
+##### Cognosphere / Genshin Impact (Jan 17 2025)
+Press release [P]: https://www.ftc.gov/news-events/news/press-releases/2025/01/genshin-impact-game-developer-will-be-banned-selling-lootboxes-teens-under-16-without-parental
+(fragments as returned)
+- "Players must exchange real dollars for bundles of virtual currency" "with exchange rates in unusual
+  denominations"
+- "obscured real costs and misled all players about the odds of obtaining prizes"
+- Order: "Prohibited from selling loot boxes using virtual currency without providing an option for
+  consumers" "to purchase them directly with real money;" "Prohibited from misrepresenting loot box odds,
+  prices and features;" "Required to disclose loot box odds and exchange rates for multi-tiered virtual
+  currency;" $20M penalty; under-16 parental consent; COPPA.
+Business blog [P]: https://www.ftc.gov/business-guidance/blog/2025/01/level-tips-businesses-ftcs-settlement-genshin-impact-developer-hoyoverse
+- "The process of trading real money for virtual money involves various steps and exchange rates."
+- "without an option for people to buy them directly with U.S. dollars."
+Complaint [P], read in full: https://www.ftc.gov/system/files/ftc_gov/pdf/cognosphere_complaint.pdf
+(Case 2:25-cv-00447, C.D. Cal., filed 01/17/25)
+- ¶18/¶21: Singapore parent; "Plaintiff’s claims ... arise from or relate to Defendants’ acts or
+  practices aimed at or taking place in the United States."  (foreign incorporation no shield)
+- ¶56: "These multiple layers of currency create abstraction between the real money spent and the
+  player’s purchases in the game."
+- ¶57: "If a player has fewer than 160 Primogems, the amount needed to exchange for a single Wish token,
+  the game prompts the player to “top-up,” or spend real money to buy Genesis Crystals"
+- ¶58: bundles $0.99-$99.99; "the true cost to open a loot box is generally between $2 to $3, depending on
+  the virtual currency bundle purchased, with larger bulk purchases required to get a more favorable
+  rate."
+- ¶59: "confusing series of real andvirtual currency rates, from dollars to Genesis Crystals to Primogems
+  to Wish tokens to loot boxes, in mismatched and unintuitive denominations, serves to mislead consumers,
+  especially children and teenagers, about the amount of money that players spend"
+- ¶85: "Genshin Impact’s multi-tier virtual currency system permeates the design of the game, for example,
+  through prompts urging players to “top up” their supplies of virtual currency by spending real money."
+- ¶86: "Nor does the design of Genshin Impact’s multi-tier virtual currency system generate any offsetting
+  benefits to consumers or competition. To the contrary, HoYoverse could have transparently priced
+  virtual goods within the game to make clear to players the true amounts that they spend within the game
+  and the true cost of loot box prizes."
+- ¶88: "the Genshin Impact game interface allows users of all ages to easily and frictionlessly buy and
+  spend hundreds of dollars worth of virtual currency within moments."
+- Count IV: "Unfair Selling and Offering a Multi-Tier Virtual Currency System to Children and Teenagers";
+  ¶114 "Defendants’ practice of selling bundles of virtual currency in a multi-tiered system to children
+  and teenagers obscures the amount that these consumers spend".
+- Count III "Misrepresentations of Cost of Loot Box Prizes".
+
+Does any of it reach a balance shown in dollars? The Genshin theory rests on conversion through
+non-dollar units ("unusual denominations", "multiple tiers"); ¶86 names transparent pricing as the
+non-deceptive alternative, which a USD balance with USD per-use prices is. The order's real-money and
+exchange-rate terms have nothing to bite on. The Genshin unfairness count is also expressly about
+children/teens. Epic's order terms (affirmative consent for charges; no account lock for disputes) are
+currency-neutral and reach any design. Residual hook: per-use prices shown only in tokens or "credits"
+rather than dollars would recreate the abstraction (Intermediate Currency / Price Comparison
+Prevention). Also: Genshin ¶57/¶85 cited top-up prompts at insufficient balance as part of the scheme.
+
+---
+
+#### 2. All-in pricing laws
+
+California SB 478 / Civ. Code 1770(a)(29). leginfo not fetched (known to refuse).
+AG FAQ [P]: https://oag.ca.gov/hiddenfees (fragments)
+- Rule: "[a]dvertising, displaying, or offering a price for a good or service that does not include all
+  mandatory fees or charges"
+- "Fees that are contingent on certain later conduct by a consumer... are not mandatory"
+- "a credit card processing fee is not a mandatory fee if the customer can avoid the fee by paying a
+  different way" / "if a business only accepts credit cards as a form of payment, then the credit card fee
+  is mandatory"
+- "Fees for optional services or features do not need to be included in the advertised price."
+- "It applies equally to online and brick-and-mortar businesses"
+- Excludable: "taxes and/or fees that the government imposes on the transaction"; "reasonable shipping
+  costs for physical goods".
+- FAQ does not address digital services specifically, minimum purchases, or prepaid/gift.
+[M] caution: CLRA reaches "goods or services"; Fairbanks v. Superior Court (2009) 46 Cal.4th 56 held an
+intangible (insurance) outside CLRA; a Santa Clara tentative ruling read today (Vaca v. Google,
+25CV460041, 12/17/2026, [P] courts.ca.gov PDF) cites Fairbanks: "The existence of ancillary platform
+services does not automatically bring an intangible product within the CLRA." Whether prepaid service
+credit is a CLRA "service" is unverified; do not rely on that to escape 1770(a)(29).
+
+FTC Rule on Unfair or Deceptive Fees, 16 CFR Part 464 [P] (Cornell LII):
+- 464.1: "Covered good or service means: (1) Live-event tickets; or (2) Short-term lodging, ..."
+- 464.2(a): "It is an unfair and deceptive practice ... for any business to offer, display, or advertise
+  any price of a covered good or service without clearly and conspicuously disclosing the total price."
+- 464.3: "In any offer, display, or advertisement for a covered good or service ... misrepresent any fee or
+  charge, including: the nature, purpose, amount, or refundability of any fee or charge"
+=> Does not reach AI credit top-ups. Section 5 drip-pricing theory (staff report p.9) still does.
+URLs: https://www.law.cornell.edu/cfr/text/16/464.1 , /464.2 , /464.3
+
+Massachusetts 940 CMR 38.00 [P] (Cornell LII mirror; mass.gov returned 403, not retried). LII numbering
+appears shifted (38.02 = scope, 38.03 = definitions, 38.04 = rule):
+- Scope: applies "In connection with any Advertising or marketing, solicitation, or offer of Sale" that is
+  targeted to or results in a sale in Massachusetts.
+- "Product": "A good, whether tangible or intangible, or service available for Sale or included as part of
+  a Sale" "for personal, family, or household use."
+- "Total Price. The maximum price a consumer must pay for a Product, inclusive of all fees, charges, or
+  other expenses." "Total Price may exclude Government Charges or Shipping Charges."
+- 38.04(1): violation to misrepresent or fail to disclose clearly and conspicuously "at the time of the
+  initial presentation of the price" the Total Price; (2) fees' nature/purpose/amount; optional or
+  waivable fees flagged with instructions to avoid them; (4) Total Price before requiring billing info;
+  (6) Total Price more prominent.
+=> A separate processing fee on a top-up must be in the Total Price unless genuinely optional and flagged.
+URLs: https://www.law.cornell.edu/regulations/massachusetts/940-CMR-38-02 , -38-03 , -38-04
+
+Minnesota Stat. 325D.44 subd. 1a [P] (revisor.mn.gov, 2026 Statutes):
+- (a) deceptive to advertise, display or offer "a price for goods or services that does not include all
+  mandatory fees or surcharges."
+- (b) "mandatory fee" includes a fee that "(1) must be paid in order to purchase the goods or services
+  being advertised; (2) is not reasonably avoidable by the consumer; or (3) a reasonable person would
+  expect to be included"; excludes government taxes.
+- (g) "A person offering services where the total cost of a service is determined by consumer selections
+  and preferences, or where the total cost of the service relates to distance or time, is compliant with
+  this subdivision if the person discloses in a clear and conspicuous manner (1) the factors that
+  determine the total price, (2) any mandatory fees associated with the transaction, and (3) that the
+  total cost of the services may vary."
+=> A card processing fee with no fee-free payment path is mandatory. Subd. (g) is a direct requirement for
+metered per-use pricing: disclose the pricing factors and that cost varies.
+URL: https://www.revisor.mn.gov/statutes/cite/325D.44 (exemptions in subd. 1b not read)
+
+---
+
+#### 3. Gift certificate law
+
+California Civ. Code 1749.45 [P] (FindLaw mirror): "As used in this title, "gift certificate" includes
+gift cards and electronic gift cards" "but does not include any gift card usable with multiple sellers of
+goods or services," "provided the expiration date, if any, is printed on the card."
+URL: https://codes.findlaw.com/ca/civil-code/civ-sect-1749-45/
+Civ. Code 1749.5 [P] (FindLaw; version operative April 1, 2026):
+- (a) unlawful to sell a gift certificate that contains "An expiration date." or "A service fee,
+  including, but not limited to, a service fee for dormancy, except as provided in subdivision (f)."
+- (b)(1) redeemable in cash or replaced; (b)(2) cash value under "fifteen dollars ($15)" redeemable in cash.
+- (d) "A gift certificate sold without an expiration date is valid until redeemed or replaced."
+- (e)(1) exception for certificates given free through awards/loyalty/promotional programs (expiry printed).
+- (i) "For purposes of this section, "cash" includes, but is not limited to, currency or check."
+URL: https://codes.findlaw.com/ca/civil-code/civ-sect-1749-5/
+No definition of "gift card"; the text contains no "bought as a gift" element. That is the strongest
+textual argument that an own-use single-seller electronic balance is covered.
+
+Court/regulator statements (3 searches allowed; 2 used):
+- No decision found applying or refusing 1749.5 to an own-use prepaid account balance or app credit.
+- Freeman v. Wal-Mart Stores (2003) 111 Cal.App.4th 660 [P, vlex excerpt, truncated]: card labelled
+  "Shopping Card", receipts called it "gift card"; Wal-Mart demurred that "the shopping card is not a gift
+  certificate"; held only that the cards "do not contain expiration dates and therefore do not violate
+  section 1749.5" (pre-2004 dormancy-fee law). Excerpt cut off before the gift-certificate analysis.
+  https://case-law.vlex.com/vid/freeman-v-wal-mart-893297364
+- Search snippet [S] described a Santa Clara tentative ruling where a platform argued its "store credit"
+  falls in an exemption; the current tentative PDF no longer contains it; not verified.
+- SB 1272 (2024) Senate Judiciary analysis [P] read in full: no statement on scope (own-use, accounts).
+  https://sjud.senate.ca.gov/sites/sjud.senate.ca.gov/files/sb_1272_laird_sjud_analysis.pdf
+
+Federal, 12 CFR 1005.20 [P] (consumerfinance.gov):
+- (a)(1) "“Gift certificate” means a card, code, or other device that is:" issued on a prepaid basis
+  "primarily for personal, family, or household purposes to a consumer in a specified amount that may not
+  be increased or reloaded"; (a)(2) "store gift card": "whether or not that amount may be increased or
+  reloaded"; redeemable "at a single merchant or an affiliated group of merchants".
+- (b) excluded: "(2) Reloadable and not marketed or labeled as a gift card or gift certificate."
+- Comment 20(b)(2)-2: "“marketed or labeled as a gift card or gift certificate” means directly or
+  indirectly offering, advertising," "or otherwise suggesting the potential use of a card, code or other
+  device, as a gift for another person." ... "even if it is only occasionally marketed as a gift card".
+- Comment 20(a)-1: applies "even if it is not issued in card form" ... "to an account number or bar code
+  that can be used to access underlying funds."
+URL: https://www.consumerfinance.gov/rules-policy/regulations/1005/20/
+=> Reloadable, never marketed as a gift: outside Reg E 1005.20. One "gift credit" feature or "give to a
+friend" copy flips it.
+
+---
+
+#### 4. Unclaimed property
+
+RUUPA (2016) final text: NJ State Library copy behind a bot check; not retried. Used one enacting state
+instead: Washington, chapter 63.30 RCW (RUUPA-based, 2022 c 225) [P] app.leg.wa.gov.
+- RCW 63.30.010(31) "Stored value card" means "a record evidencing a promise made for consideration by the
+  seller or issuer of the record" "that goods, services, or money will be provided to the owner of the
+  record to the value or amount shown in the record." Includes a record "which is prefunded and whose value
+  or amount is decreased on each use and increased by payment of additional consideration"; "Does not
+  include a loyalty card, gift certificate, or game-related digital content."
+- 63.30.010(25) "Property" includes "A credit balance, customer's overpayment, stored value card, security
+  deposit, refund, credit memorandum, ..."; does not include "Game-related digital content;" "A loyalty
+  card;" "A gift certificate complying with chapter 19.240 RCW;" "Store credit for returned merchandise".
+- 63.30.010(10) "Game-related digital content" includes "Game-play currency such as a virtual wallet, even
+  if denominated in United States currency" - exists only in an electronic game; an AI service balance is
+  not that.
+- RCW 63.30.090(1): "the net card value of a stored value card, other than a payroll card, is presumed
+  abandoned" "on the latest of three years after:" issue/deposit, last indication of interest, or balance
+  verification. (2) "The amount presumed abandoned in a stored value card is the net card value".
+- RCW 63.30.040(6): "Money or a credit owed to a customer as a result of a retail business transaction,
+  three years after the obligation arose;" (17) catch-all three years.
+- No business-to-business exemption among section titles (63.30.010-.925); full text not searched.
+- No exemption found for balances redeemable only for the issuer's own services.
+URLs: https://app.leg.wa.gov/RCW/default.aspx?cite=63.30.010 , .090 , .040 , chapter list ?cite=63.30
+[M] RUUPA and most states treat a contractual expiry/forfeiture as not defeating the state's custodial
+claim; Washington's anti-forfeiture/dormancy-charge text (63.30.330) not read.
+[M] Who is the "holder" when a merchant of record sells the credit is not verified.
+
+---
+
+#### 5. ROSCA
+
+15 U.S.C. 8403 [P] (LII): "It shall be unlawful for any person to charge or attempt to charge any consumer
+for any goods or services" "sold in a transaction effected on the Internet through a negative option
+feature" "(as defined in the Federal Trade Commission's Telemarketing Sales Rule in part 310 of title 16,"
+"Code of Federal Regulations)" unless disclosure / express informed consent / simple mechanism to stop
+recurring charges.
+16 CFR 310.2(w) [P] (LII, fragment): negative option feature is "a provision under which the customer's
+silence or failure to take an affirmative action to reject goods or services" [or to cancel] is
+interpreted by the seller as acceptance. Staff report fn 83 quotes it in full: "Negative option feature
+means, in an offer or agreement to sell or provide any goods or services, a provision under which the
+customer's silence or failure to take an affirmative action to reject goods or services or to cancel the
+agreement is interpreted by the seller as acceptance of the offer."
+=> A top-up the user starts and confirms each time has no provision treating silence as acceptance, so
+no negative option feature and ROSCA does not apply. A saved-card auto-recharge would add one.
+
+---
+
+#### Other text read
+16 CFR 251.1 "Free" guide [P] (LII): "all such offers must be made with extreme care so as to avoid any
+possibility that consumers will be misled or deceived." Conditions "should be set forth clearly and
+conspicuously at the outset of the offer" "so as to leave no reasonable probability that the terms of the
+offer might be misunderstood." "should appear in close conjunction with the offer".
+URL: https://www.law.cornell.edu/cfr/text/16/251.1
+
+---
+
+#### Application (feature by feature)
+
+(i) One-time top-up: no text prohibits it. ROSCA out (no negative option). Risk only from the charge
+flow: Epic order "affirmative consent"; staff report category III covers "single charges". Design:
+explicit confirm screen showing amount charged, total incl. any fee, what it buys; no pre-filled amount
+above the minimum.
+
+(ii) 5 USD minimum: no statute read addresses minimums. Exposure comes from combination with (v)/(vi):
+minimum far above typical need + no refund + expiry = forced breakage, a Section 5 unfairness argument
+(substantial injury, not reasonably avoidable, no countervailing benefit beyond processing cost). Design:
+state why (card fees), show "about N typical tasks", keep balance non-expiring and refundable on request.
+
+(iii) Fixed amounts + custom box: fine. Avoid preselecting a larger amount (Appendix A "Preselection":
+"the site automatically shows shoppers the most expensive option") or false-hierarchy styling.
+
+(iv) Undisclosed markup: no US text read requires disclosing a markup over a vendor's price. Deceptive
+only if copy implies pass-through, "at cost" or "same as provider" pricing. Real requirements: per-use
+price in dollars before use (staff report p.6 material terms; "Price Comparison Prevention"); Minnesota
+subd. 1a(g) requires disclosing the factors that set the total and "that the total cost of the services
+may vary". Design: dollar price per call/token unit, running cost, estimate before long tasks.
+
+(v) "Credits are non-refundable": strongest legal risk if California treats the balance as an "electronic
+gift card" - 1749.5(b)(2) requires cash redemption under $15; no court ruling either way found. Also a
+Section 5 hidden-limitation risk if only in terms. Design: refund unused balance on request (at least
+under $15 for CA users), disclose before purchase.
+
+(vi) 12-month expiry: 1749.5(a)(1) bans expiration dates on gift certificates (same coverage question);
+Reg E 5-year rule avoided only by reloadable + never-gift; Washington treats a stored value card as
+abandoned after 3 years and reportable to the state, so expiry at 12 months conflicts with the custodial
+model [M on anti-forfeiture]. Design: no expiry of paid balance.
+
+(vii) Bonus credit: lawful if real. Deadline must be real (Appendix A "False Limited Time Message",
+"Baseless Countdown Timer"). Genshin ¶58 cites "larger bulk purchases required to get a more favorable
+rate" inside the obscured-cost theory; in dollars this is a plain volume discount. Disclose whether bonus
+expires (1749.5(e)(1) allows expiry only for certificates given without "money or other thing of value"
+in exchange - bonus tied to a purchase may not qualify) and spend order (paid vs bonus) affecting refunds.
+
+(viii) Low-balance emails/prompts: "Nagging" if repeated with no permanent off; Genshin ¶57/¶85 treats
+"top up" prompts as part of the unfair scheme (children, multi-tier). Design: user-set threshold, one
+alert per crossing, opt-out, no in-flow modal that blocks work.
+
+(ix) Stop at zero with "top up to continue": risk if work in progress is lost or held until paid
+("Bait and Switch", "Pay-to-Play", sunk-cost pressure). Design: warn before a task likely exceeds
+balance, pause and save state, let user resume later or switch to own keys, no countdown.
+
+(x) Advertising "free": staff report p.10 Amazon "free" with buried in-app purchases; 16 CFR 251.1(c)
+conditions "in close conjunction". Design: "Free with your own model keys; optional prepaid credit for
+built-in models" next to every "free".
+
+(xi) Refund failed/disputed charge as credit only: Epic order bars blocking accounts "for disputing
+unauthorized charges"; converting a failed charge into store credit keeps money for undelivered service
+(unfairness) and, if credit, may itself be unclaimed property ("refund, credit memorandum" in RCW
+63.30.010(25)). Design: refund to original payment method; never restrict accounts for chargebacks.
+
+Separate processing fee on top-up: CA (AG FAQ card-only = mandatory), MN (not reasonably avoidable =
+mandatory), MA (Total Price at first presentation) all require it in the headline price; FTC 464 does not
+apply (tickets/lodging only) but staff report drip-pricing guidance does.
+
+Strongest case against the design: a California UCL "unlawful" claim that the dollar balance is an
+"electronic gift card" (1749.45 has no gift-intent element) so any expiry violates 1749.5(a) and a
+"non-refundable" term violates 1749.5(b)(2), pleaded together with Section 5 unfairness (minimum
+purchase far above unit cost + forfeiture = breakage the consumer cannot avoid) and, if a fee is added
+at checkout, 1770(a)(29) drip pricing. Without expiry, non-refundability, a separate fee or credit-only
+refunds, none of these has a clear hook.
+
+#### Not verified / not read
+- RUUPA 2016 official text (bot check); any B2B or issuer-services exemption in RUUPA.
+- Epic and Genshin order PDFs themselves (press-release summaries only).
+- leginfo text of Civ. Code 1770(a)(29) (AG FAQ used); MN 325D.44 subd. 1b exemptions; MA full text
+  (LII summaries via fetcher, not raw).
+- Any court decision on 1749.5 and own-use prepaid balances; whether a merchant of record changes who is
+  the gift-certificate issuer or unclaimed-property holder.
+- Washington 63.30.330 dormancy charge / anti-forfeiture; RCW 19.240 (WA gift certificate law, which
+  separately bans expiry) not read.
