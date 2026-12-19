@@ -187,8 +187,12 @@ def _agent_child_workflow_id(root_workflow_id: str, agent_node_id: str) -> str:
 #: waits for the owner (RFC-0007). ``task_review_routing_version``: an
 #: employee team's taskTrigger listens as ``task-review:<workflow>:<node>``,
 #: with its owner binding (``DeploymentManager._start_canary_listener``).
+#: ``lead_reply_version``: an AI Employee that hands work to a team lead
+#: answers the owner's chat message right after assigning, and its Task
+#: Completed run posts the reviewed result; no command here branches on it,
+#: the activities that prepare and route its turns do.
 GENERATION_FLAGS = ("pi_harness_version", "approval_wait_version", "agent_lifecycle_version", "agent_protocol_version",
-                    "task_review_routing_version")
+                    "task_review_routing_version", "lead_reply_version")
 
 
 def _frozen_routing_from_input(
@@ -791,7 +795,7 @@ class MachinaWorkflow:
                             context[key] = workflow_data[key]
                 if frozen_routing.get("approval_wait_version") == 1:
                     context["approval_wait_version"] = 1
-                for flag in ("agent_lifecycle_version", "agent_protocol_version"):
+                for flag in ("agent_lifecycle_version", "agent_protocol_version", "lead_reply_version"):
                     if frozen_routing.get(flag) == 1:
                         context[flag] = 1
                 if workflow_data.get("browser_routing_version") == 1:

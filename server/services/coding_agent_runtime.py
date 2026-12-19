@@ -5,8 +5,9 @@ Pi was installed keep the native v1 implementation, including later firings.
 This module contains no settings reads or IO and is safe in workflow code.
 
 :func:`freeze_generation_harness` also freezes whether held calls wait for
-the owner (``approval_wait_version``, RFC-0007), a generation flag the same
-way.
+the owner (``approval_wait_version``, RFC-0007) and whether an AI Employee
+answers a chat message before its team has finished (``lead_reply_version``),
+generation flags the same way.
 """
 
 from typing import Any, Mapping
@@ -15,6 +16,10 @@ PI_HARNESS_VERSION = 1
 PI_HARNESS_KEY = "pi_harness_version"
 PI_WORKFLOW_NAME = "PiCodingAgentWorkflow"
 APPROVAL_WAIT_KEY = "approval_wait_version"
+#: 1: an AI Employee that hands work to a team lead answers the owner's chat
+#: message right after assigning, and its Task Completed run posts the
+#: reviewed result (services/agent_role.py, services/task_trigger_routing.py).
+LEAD_REPLY_KEY = "lead_reply_version"
 
 
 def uses_pi(node_type: str, context: Mapping[str, Any]) -> bool:
@@ -63,7 +68,7 @@ def freeze_generation_harness(payload: dict, manifest: Mapping[str, Any] | None)
         raise ValueError("Unsupported recorded Coding Agent harness version")
     _freeze(payload, PI_HARNESS_KEY, version)
     _freeze(payload, APPROVAL_WAIT_KEY, 1 if (manifest or {}).get(APPROVAL_WAIT_KEY) == 1 else None)
-    for key in ("agent_lifecycle_version", "agent_protocol_version"):
+    for key in ("agent_lifecycle_version", "agent_protocol_version", LEAD_REPLY_KEY):
         _freeze(payload, key, 1 if (manifest or {}).get(key) == 1 else None)
 
 
