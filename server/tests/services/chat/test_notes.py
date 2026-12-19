@@ -222,7 +222,7 @@ async def test_reply_in_chat_never_shows_the_block(monkeypatch, database, hub):
 
     saved = []
 
-    async def record_chat_message(database, session_id, role, text):
+    async def record_chat_message(database, session_id, role, text, *, uid=None):
         saved.append(text)
         return {"uid": "m_1"}
 
