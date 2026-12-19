@@ -113,6 +113,8 @@ Compose publishes the app on `127.0.0.1` only, so only this machine reaches it. 
 
 The proxy should also refuse `/ws/internal`. That is where the backend's Temporal workers call back in; it skips the login check and runs any node a message names, `shell` included. The handshake requires a token derived from `SECRET_KEY` (see [authentication.md](./authentication.md)), and the workers reach it inside the container, so blocking it at the proxy costs nothing and adds a second layer. Keep `Host` intact through the proxy, or list the public origin in `CORS_ORIGINS`: every WebSocket handshake refuses an `Origin` that is neither the request's own host nor listed there. Compose keeps the `127.0.0.1` mapping by default to limit exposure to this machine. The image enables login; register the owner before exposing it through a proxy.
 
+`/mcp` is the other path that skips the login check: outside apps (Claude, Cursor and others) talk to the owner's employees there, each request with an access key the owner makes in Settings, under the same `Origin` rule as the sockets (see [mcp_server.md](./mcp_server.md)). An app that connects from its vendor's cloud needs the proxy to pass `/mcp` through on https, port 443. Nothing answers there until the owner has made a key.
+
 ## Upgrading
 
 ```bash

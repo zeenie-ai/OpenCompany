@@ -127,6 +127,9 @@ client/src/
 │   │   ├── CostPanel.tsx    # This month's cost by employee + two limits (per reply, and a monthly budget per
 │   │   │                    # employee) + Skip reviews when sure (a percent). One component, mounted unchanged in
 │   │   │                    # Home's Settings > Billing and Dev's Settings panel. An employee's row opens to EmployeeUsage
+│   │   ├── McpAccessPanel.tsx # The MCP server other apps connect to: its address, the access keys, a new key
+│   │   │                    # shown once. One component, mounted unchanged in Home's Settings > MCP server and
+│   │   │                    # Dev's Settings panel (docs-internal/mcp_server.md)
 │   │   ├── EmployeeUsage.tsx # One employee's cost, model tokens, finished tasks: since their last Reset
 │   │   │                    # this month (Usage), or the whole month (the cost panel, period="month")
 │   │   ├── UsageButton.tsx  # Usage: the same button in Home's header and the editor's top toolbar,
@@ -215,6 +218,8 @@ client/src/
 │   │                               # this month's cost and tokens by employee (the cost panel) and since
 │   │                               # each one's last Reset (the team list, Usage), and finished tasks
 │   │                               # (Billing for the month, Usage since the Reset)
+│   ├── useMcpAccessKeys.ts         # The MCP server's access keys: list (read again on every mount), make
+│   │                               # (the key is readable once and not kept in the cache), remove
 │   ├── useApiKeys.ts               # WS-based API key CRUD
 │   ├── useApiKeyValidation.ts      # Provider-specific validation helpers
 │   ├── useComponentPalette.ts / useDragAndDrop.ts / useDragWorkspaceFile.ts

@@ -22,6 +22,11 @@ notes remain historical compatibility context. Draft recommendations below
 are not evidence that an unimplemented change is enabled. Upstream flags,
 billing and discovery guarantees are dated external references.
 
+"FastMCP" below is the SDK class the bridge was built on when this was
+written. Since December 2026 the bridge subclasses `MCPServer` of the `mcp`
+SDK's version 2 and serves the session-based protocol revisions only; see
+[CLI framework](cli_agent_framework.md).
+
 ## Abstract
 
 Host platforms that spawn `claude -p` from a backend (OpenCompany, Cline,

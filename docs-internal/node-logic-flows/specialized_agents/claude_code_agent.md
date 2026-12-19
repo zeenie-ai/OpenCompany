@@ -180,7 +180,7 @@ flowchart TD
 
 - **Binaries**: `@anthropic-ai/claude-code`, OpenCompany-managed — auto-installed on first use into the shared packages tree at `<DATA_DIR>/packages/` with `bun add --trust` via `core.js_runtime.add_package` (bin shim at `<DATA_DIR>/packages/node_modules/.bin/claude[.exe]`, executed on the bun runtime); requires bun (`OPENCOMPANY_BUN_BIN` or PATH), never Node or npm.
 - **Python packages**: standard library + the `services/cli_agent/` framework
-  (FastMCP bridge, session pool).
+  (MCP bridge, session pool).
 - **Credentials**: Claude Code handles its own authentication via
   `CLAUDE_CONFIG_DIR=<DATA_DIR>/claude/` (= `~/.opencompany/claude/` by
   default; see [Claude OAuth](../../ARCHIVE/claude_code_agent_architecture.md));

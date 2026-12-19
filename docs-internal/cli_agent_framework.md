@@ -67,7 +67,7 @@ agent instance whose template has no connected manager still receives the
 lifecycle tools allowed for its runtime role.
 
 MCP `tools/list` exposes the authenticated batch's schema. Its `call_tool`
-boundary validates lifecycle arguments before FastMCP signature binding, so
+boundary validates lifecycle arguments before the SDK binds the tool's signature, so
 missing required arguments consume the same correction budget as dispatcher
 validation. Scope, operation and template come from the trusted binding, never
 the model's arguments. Receipt IDs include the authenticated run, transport
@@ -438,9 +438,9 @@ The VSCode-style lockfile (`lockfile.py`) is written only by `AICliSession._pre_
 }
 ```
 
-Two fields are load-bearing. The `url` MUST end in `/mcp/ide/mcp`: FastMCP's `streamable_http_app()` registers the JSON-RPC route at `/mcp` of the sub-app and `main.py` mounts the sub-app at `/mcp/ide`, so the older `/mcp/ide` form silently 404'd before the request reached the bearer-token middleware. `ideName` is the provider name (`AICliSession._pre_spawn` passes `self._provider.name`), not `"opencompany"`. The same `/mcp/ide/mcp` URL is what the Claude pool puts in `--mcp-config` (`AICliService._run_pooled_turn`).
+Two fields are load-bearing. The `url` MUST end in `/mcp/ide/mcp`: the MCP SDK's `streamable_http_app()` registers the JSON-RPC route at `/mcp` of the sub-app and `main.py` mounts the sub-app at `/mcp/ide`, so the older `/mcp/ide` form silently 404'd before the request reached the bearer-token middleware. `ideName` is the provider name (`AICliSession._pre_spawn` passes `self._provider.name`), not `"opencompany"`. The same `/mcp/ide/mcp` URL is what the Claude pool puts in `--mcp-config` (`AICliService._run_pooled_turn`).
 
-Bearer-token middleware (`mcp_server.py:_BearerAuthMiddleware`) validates each request against an in-memory per-batch `BatchContext` registry. **Non-pool path**: tokens registered at `AICliService.run_batch()` entry, unregistered in `finally` so 401s flip immediately when a batch settles. **Pool path** (`use_pool=True`, see [Claude Code Interactive Mode](./claude_code_interactive_mode.md#mcp-bearer-token-lifecycle) for the full lifecycle): claude bakes the bearer into argv (`--mcp-config`) at spawn time and can't rotate without respawning, so the pool stashes the spawn-time token on `PooledClaudeSession.batch_token` and rebinds the `BatchContext` in place on warm reuse via `rebind_batch(token, connected_tools=..., ...)` — closes the "disconnected tool still works" leak by (a) diffing `connected_tools` and decrementing FastMCP refcounts for tools dropped between batches, and (b) updating the per-handler scope check's data so `workflow_tools._build_handler` returns 403 for stale tools. `_terminate_locked` calls `unregister_batch(session.batch_token)` so refcounts drain on pool eviction / `clear` / `shutdown_all`.
+Bearer-token middleware (`mcp_server.py:_BearerAuthMiddleware`) validates each request against an in-memory per-batch `BatchContext` registry. **Non-pool path**: tokens registered at `AICliService.run_batch()` entry, unregistered in `finally` so 401s flip immediately when a batch settles. **Pool path** (`use_pool=True`, see [Claude Code Interactive Mode](./claude_code_interactive_mode.md#mcp-bearer-token-lifecycle) for the full lifecycle): claude bakes the bearer into argv (`--mcp-config`) at spawn time and can't rotate without respawning, so the pool stashes the spawn-time token on `PooledClaudeSession.batch_token` and rebinds the `BatchContext` in place on warm reuse via `rebind_batch(token, connected_tools=..., ...)` — closes the "disconnected tool still works" leak by (a) diffing `connected_tools` and decrementing the MCP server's tool refcounts for tools dropped between batches, and (b) updating the per-handler scope check's data so `workflow_tools._build_handler` returns 403 for stale tools. `_terminate_locked` calls `unregister_batch(session.batch_token)` so refcounts drain on pool eviction / `clear` / `shutdown_all`.
 
 Tools exposed (mirror OpenCompany capabilities; deferred ones marked):
 
@@ -456,6 +456,14 @@ Tools exposed (mirror OpenCompany capabilities; deferred ones marked):
 
 Lifespan: `main.py` enters `mcp_app.router.lifespan_context()` so `StreamableHTTPSessionManager`'s task group is alive (Starlette doesn't auto-propagate `app.mount()` lifespans). Stale-PID lockfile sweep on startup (mirrors VSCode's behaviour).
 
+**Protocol revisions.** The server is the SDK's `MCPServer` (version 2 of the `mcp` package), subclassed as `ScopedMCPServer`. It serves the session-based revisions of the protocol only. A tool call is identified by its session id with its request id (the receipt id above), and the 2026-07-28 revision has no session, so a call there could not be told from a retry of another. `server/discover` therefore lists only the session-based versions, which a client that speaks both reads as "open a session with `initialize`" (the SDK's own client, and per its source the TypeScript and Go clients). A tool call that still arrives in 2026-07-28 is refused with `UNSUPPORTED_PROTOCOL_VERSION` and the versions served. Only the call is refused: a client that skipped `server/discover` can list its tools there. This has not been run against the real Claude Code or Codex CLIs.
+
+**A failed call says why.** The SDK tells a caller only a tool's name unless the tool raised its own `ToolError`, so `call_tool` turns any failure into a `ToolError` that carries the reason (the agent corrects itself from it), and logs a failure nobody anticipated with its traceback. A halted run (`AdmissionHalted`) and a `NodeUserError` are said without a traceback.
+
+**Sessions end after 30 idle minutes.** The SDK closes a session that had no request in flight for 1800 s (`DEFAULT_SESSION_IDLE_TIMEOUT`, the same in 1.30), and keeps at most 10,000 at once. The Claude pool keeps a process warm for the same 30 minutes, counted from the end of its turn, which is later than its last MCP request. A process reused late can therefore find its session gone (HTTP 404) and has to open a new one; whether the Claude CLI does so has not been checked.
+
+The MCP server outside products connect to (`/mcp`, [MCP Server](./mcp_server.md)) is a separate server with its own keys. Nothing here serves it.
+
 ## Files (current state)
 
 ### Generic framework — `server/services/cli_agent/`
@@ -470,7 +478,7 @@ Shared by every CLI provider plugin. Imports nothing from `nodes/`.
 | `config.py` | Loads `server/config/ai_cli_providers.json` (binary, package, defaults, supports flags per provider). |
 | `factory.py` | Three registries (`register_provider`, `register_session_pool`, `register_skill_materialiser`) + lookups + `create_cli_provider(name)`. |
 | `lockfile.py` | VSCode-style IDE lockfile read/write/sweep. |
-| `mcp_server.py` | FastMCP sub-app mounted at `/mcp/ide` (JSON-RPC endpoint `/mcp/ide/mcp`) with bearer-token middleware + the infrastructure tools (`getWorkspaceFiles`, `listSkills`, `getSkill`, `readSkillResource`, `searchSkillResource`, `getCredential`, `broadcastLog`) + `rebind_batch` for warm-reuse context updates. |
+| `mcp_server.py` | The SDK's `MCPServer` (subclassed as `ScopedMCPServer`) as a sub-app mounted at `/mcp/ide` (JSON-RPC endpoint `/mcp/ide/mcp`) with bearer-token middleware + the infrastructure tools (`getWorkspaceFiles`, `listSkills`, `getSkill`, `readSkillResource`, `searchSkillResource`, `getCredential`, `broadcastLog`) + `rebind_batch` for warm-reuse context updates. |
 | `context_bridge.py` | `SpecializedAgentContextBridge` — RFC-0002 Context continuity for specialized providers (`resolve` / `augment_prompt` / `record_turn`); shared with RLM. |
 | `workflow_tools.py` | Per-batch MCP tool exposure (`mcp__opencompany__<node_type>`) + handler scope check + `tools/list_changed` notify. |
 | `session.py` | `AICliSession(BaseProcessSupervisor)` — Codex stdout JSONL subprocess lifecycle; retains the legacy Claude PTY path. Claude uses its registered pool. |
@@ -507,7 +515,7 @@ the reference implementation). Four self-registration calls in
 | `server/nodes/visuals.json` | `claude_code_agent` + `codex_agent` icon/color entries. |
 | `server/config/credential_providers.json` | `_cli_base` abstract + `claude_code` + `codex_cli` entries. |
 | `server/services/workflow.py` | `cancel_deployment` calls `get_ai_cli_service().cancel_workflow(workflow_id)`. |
-| `server/main.py` | Mounts `/mcp/ide` sub-app, composes its lifespan, runs stale-lockfile sweep on startup. Side-effect imports `services.cli_agent` so its WS handlers self-register. Claude's plugin folder is discovered separately by the node registry. |
+| `server/main.py` | Mounts `/mcp/ide` sub-app, composes its lifespan (and, after it, that of the separate `/mcp` server for outside products), runs stale-lockfile sweep on startup. Side-effect imports `services.cli_agent` so its WS handlers self-register. Claude's plugin folder is discovered separately by the node registry. |
 | `server/routers/websocket.py` | No CLI handlers inline — discovered via `services.ws_handler_registry.get_ws_handlers()`. |
 
 ## Output contract
@@ -820,6 +828,6 @@ Live verification (needs a real Claude install + auth):
 - **Claude legacy Context gaps.** Legacy Context-bound runs lose Claude's own session after a reap or eviction and re-send the rendered transcript. Reusable instances instead persist their UUID and resume it. Other pool considerations remain in [claude_code_interactive_mode.md → Known gaps](./claude_code_interactive_mode.md#known-gaps).
 - **Native-binary stdin sensitivity.** claude-code >= 2.1.162 ships a native binary that reads stdin during `auth login`. We spawn it with `stdin=asyncio.subprocess.PIPE` (never written) so the read blocks and the OAuth callback server stays alive; an inherited/closed stdin EOFs the binary into an early exit that drops the browser callback. If a future CLI version changes its stdin contract this is the spot to revisit.
 - **Marker token written without verifying CLI is actually functional** — we trust `claude auth status`'s exit code. If Anthropic invalidates the token server-side and the CLI hasn't re-checked, the modal still shows Connected until the next session attempt's `detect_auth_error` catches it.
-- **MCP SDK is pre-1.0-stable.** Pinned at `mcp>=1.0.0`. The surface is isolated in `mcp_server.py` so an SDK breaking change touches one file.
+- **A major release of the MCP SDK removes what we call.** Pinned at `mcp>=2.4.0,<3`: 2.0 removed `FastMCP`, which this bridge was built on. The bridge's use of the SDK is isolated in `mcp_server.py` and `workflow_tools.py`; the other two users of the SDK are the custom connectors' client (`nodes/mcp/`) and the server for outside products (`services/mcp_server/app.py`).
 - **Concurrent install safety.** `_oauth.py:claude_binary_path` doesn't currently use a lock — two simultaneous login clicks within 2s could race the `bun add` into the shared tree. Low-risk in practice (modal debounces clicks); a follow-up could add an `asyncio.Lock`.
 - **Worktree leak on hard crash.** Out-of-scope cleanup pass; document.

@@ -5,15 +5,17 @@ The owner connects OpenCompany to an outside MCP server from Connectors →
 same form: its URL, a name, and how it signs in. Each saved connector is its
 own card on the Connectors page, and its tools are what that server offers.
 
-Here OpenCompany is the MCP **client**. The opposite direction, where CLI
-agents call into OpenCompany's own MCP server (`/mcp/ide`), is a separate
-thing: see [CLI Agent Framework](./cli_agent_framework.md).
+Here OpenCompany is the MCP **client**. The opposite direction is two
+separate things: CLI agents call into OpenCompany's own tool bridge
+(`/mcp/ide`, see [CLI Agent Framework](./cli_agent_framework.md)), and
+outside products talk to the owner's employees through the MCP server at
+`/mcp` (see [MCP Server](./mcp_server.md)).
 
 ## Where it lives
 
 | Part | Path |
 |---|---|
-| Talking to a server (official `mcp` SDK), where a connector may connect | `server/nodes/mcp/_client.py` |
+| Talking to a server (the official `mcp` SDK, version 2, over httpx2), where a connector may connect | `server/nodes/mcp/_client.py` |
 | What is kept (two credential rows) | `server/nodes/mcp/_store.py` |
 | One catalogue card per connector | `server/nodes/mcp/_credentials.py` |
 | The Connectors page's commands | `server/nodes/mcp/_handlers.py` |
@@ -37,10 +39,11 @@ is kept.
 - **Sign-in**: none, a bearer token, one header of the owner's choosing, or
   OAuth on the server's own sign-in page ([OAuth](#oauth)). A token or header
   is sent as a header. A header the transport sets itself (`Host`,
-  `Content-Type`, `Mcp-Session-Id`, `Mcp-Protocol-Version` and the like) is
-  refused, as is a line break in a value.
+  `Content-Type`, `Mcp-Session-Id`, `Mcp-Protocol-Version`, `Mcp-Method`,
+  `Mcp-Name`, any `Mcp-Param-…`, `Cache-Control` and the like) is refused,
+  as is a line break in a value.
 - **Where it may connect** (`check_server`), checked before every request a
-  connector sends (an httpx request hook), so an OAuth sign-in's requests to
+  connector sends (an httpx2 request hook), so an OAuth sign-in's requests to
   the authorization server the server names are checked too:
   - The URL must be http or https and carry no user or password.
   - The host and every address it resolves to are checked against
@@ -50,10 +53,25 @@ is kept.
   - Plain http is allowed only to this machine or the owner's network: over
     the internet it would carry the sign-in in clear.
   - The addresses are checked per request, not pinned for the connection.
-- **The connection**: our own httpx client with redirects off, so a server
-  cannot bounce the sign-in to another host. The transport is streamable
-  HTTP, then the older SSE transport for a server that refuses it (the MCP
-  spec's fallback); the one that answered is kept.
+- **The connection**: the SDK's `Client` over our own httpx2 client with
+  redirects off, so a server cannot bounce the sign-in to another host. The
+  SDK itself follows a 307 or 308 to the same origin (a server that wants
+  its address with a slash at the end); each such request is checked like
+  any other. The transport is streamable HTTP, then the older SSE transport
+  for a server that refuses it (the MCP spec's fallback, `mode="legacy"`);
+  the one that answered is kept. Over streamable HTTP the client first asks
+  in the 2026-07-28 revision (`server/discover`) and opens a session with
+  `initialize` when the server does not speak it.
+- **What a failure says** (`describe`): a refused sign-in (401, 403) first;
+  then the server's own JSON-RPC error words, which it may send with an
+  error status; then the status (404, a redirect to another host, any other
+  error); then a timeout or a refused connection. The status is that of the
+  answer to the latest message the connection sent (`_Answered`, a request
+  and a response hook that count POSTs only): the stream a connection also
+  opens and the request that ends its session are refused by many servers
+  that work. The SDK's streamable transport reports an error status as an
+  MCP error that names none, and its SSE transport drops one and lets the
+  call time out, which is why the status is kept here.
 - **Time**: reading a server, every transport included, takes at most
   `DISCOVER_S` (45 s). The app waits 60 s for these commands
   (`CREDENTIAL_PROBE_REQUEST_TIMEOUT`), so a slow read never finishes after
@@ -156,8 +174,10 @@ set; new usable tools get the defaults.
 A connector that signs in with OAuth uses the official SDK's
 `OAuthClientProvider` (`_oauth.py`). It finds the server's authorization
 server from the server's metadata, registers a client (dynamic client
-registration), signs in with an authorization code and PKCE, and refreshes
-the token.
+registration; as a `native` client when the sign-in comes back to this
+machine, a `web` one when the app has an address of its own, which an
+authorization server may check the callback against), signs in with an
+authorization code and PKCE, and refreshes the token.
 
 **Signing in** (`start_sign_in`, from Add or Sign in again) runs in the
 background, since the owner finishes it in their browser:
@@ -168,14 +188,18 @@ background, since the owner finishes it in their browser:
    the sign-in page's address. The command answers with it within
    `DISCOVER_S`, and the app opens it in a new tab with `noopener`, so the
    server's page cannot reach back into the app's own tab. A server that
-   does not answer 401 is refused: "didn't ask to sign in".
+   does not answer 401 is refused: "didn't ask to sign in". This first
+   request follows no redirect, so a server that sends it elsewhere (often
+   to its address with a slash at the end) is refused with where it points.
 2. The authorization server sends the owner's browser back to
    `/api/mcp/oauth/callback` (`register_oauth_callback_path("mcp", ...)`;
    the redirect URI is this app's own address,
    `services/oauth_utils.get_redirect_uri`). The route sits behind the app's
    sign-in like the rest of `/api`. It hands the code to the sign-in waiting
-   under that `state`, and the provider exchanges it for tokens. A sign-in
-   waits up to `SIGN_IN_S` (600 s) for the owner.
+   under that `state`, with the issuer the authorization server named in
+   the redirect when it named one (`iss`, RFC 9207), which the SDK checks
+   against the server it signed in with; the provider then exchanges the
+   code for tokens. A sign-in waits up to `SIGN_IN_S` (600 s) for the owner.
 3. Add then reads the server's tools and keeps the connector; Sign in again
    keeps the new sign-in. The callback page says how it went.
 
@@ -185,20 +209,26 @@ refresh that sends no refresh token keeps the one it had; a sign-in keeps
 only its own, since it registered a new client. The connector's
 encrypted sign-in (`SignIn.oauth`) keeps the client it registered, with its
 secret if it got one, and the endpoints it found: the authorization server's
-metadata, the server's resource metadata, and the scope.
+metadata, the server's resource metadata, the scope, and who issued the
+tokens as the SDK names it (`token_issuer`: the authorization server's
+issuer, or for a server that publishes no such metadata the token address on
+its own host).
 
 **Connections** (`connect`, through `connection_auth`: Test, Refresh, and
 every tool call) build a provider from those. Before first use they also set
 the token's expiry, read with `AuthService.get_stored_oauth_tokens` (never
-cached, because another process may have refreshed it), and the endpoints.
-The SDK itself loads only the tokens and the client. Without the expiry it
-would send an expired token and answer the 401 with a sign-in no one is
-there to finish. With them, an expired token is refreshed and the new one
-kept at once. A token the server gave no expiry for looks valid to the SDK
-until the server refuses it, so when the server refuses one and a refresh
-token is kept, `connect` opens the connection once more with the token
-counted as expired, and the SDK refreshes it first. A refused request never
-reached the tool, so the call is not made twice.
+cached, because another process may have refreshed it), the endpoints, and
+the issuer and client the tokens are bound to. The SDK itself loads only the
+tokens and the client. Without the expiry it would send an expired token.
+Without the issuer it would not refresh one: it sends a refresh token only
+to the server the token is bound to, and drops one bound to none, which
+leaves a sign-in no one is there to finish. A sign-in kept before
+`token_issuer` was works the issuer out the same way. With them, a token
+that has run out is refreshed before the request, one the server refuses
+before then (a token the server gave no expiry for looks valid until it is
+refused) is refreshed by the SDK on that refusal, and the new one is kept at
+once. A refused request never reached the tool, so the call is not made
+twice.
 
 **Sign in again.** When the refresh is refused, only the owner can sign in
 again. The connection fails with `SignInNeeded`: "{name} needs you to sign in
@@ -221,10 +251,11 @@ settings, which are locked so the model never sets them: `mcp_tool`, `mcp_ask`
   offers or the owner turned off since the run began is refused. The
   arguments are checked against the tool's input schema (jsonschema with an
   empty registry, so its `$ref`s resolve only inside it), then the tool is
-  called over the connector's transport within `CALL_TIMEOUT_S` (300 s), as a
-  plain `tools/call` request: the SDK's `ClientSession.call_tool` would check
-  the result against the output schema the server sends at that moment, and
-  follow any `$ref` in it. The model gets the answer's text (each part that
+  called over the connector's transport within `CALL_TIMEOUT_S` (300 s),
+  with the SDK's check of results off (`validate_tool_results=False`): the
+  SDK would ask the server for its tools again before each call, and fail a
+  call whose result the output schema the server sends at that moment does
+  not describe. The model gets the answer's text (each part that
   is not text is named) and its structured result; an answer marked as an
   error comes back as the tool's error.
 - **Ask first**: the node's `approval` spec holds a call while the employee

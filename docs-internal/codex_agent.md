@@ -187,7 +187,7 @@ and Pi agents can admit messages at complete model/tool boundaries; the
 those behaviors from CLI and RLM execution.
 
 The shared MCP manifest supplies the same required lifecycle arguments as other
-adapters. Validation runs before FastMCP binds arguments, and the third invalid
+adapters. Validation runs before the MCP SDK binds arguments, and the third invalid
 orchestration request durably halts the run. Retries reuse a run-scoped transport
 receipt; a successful unrelated call does not reset the budget. Automatic inbox
 wakeups cannot clear a halt.

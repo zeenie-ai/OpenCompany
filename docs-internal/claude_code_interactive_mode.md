@@ -69,7 +69,7 @@ server/services/cli_agent/  (generic framework — shared by all CLI plugins)
 ├── factory.py     # register_provider / register_session_pool / register_skill_materialiser registries
 ├── service.py     # AICliService.run_batch — dispatcher; every claude task goes to the pool (registry lookup)
 ├── session.py     # AICliSession — Codex stdout JSONL pipes + legacy Claude PTY; Claude runs through its pool
-├── mcp_server.py  # BatchContext + FastMCP bridge (shared by every CLI provider)
+├── mcp_server.py  # BatchContext + MCP bridge (shared by every CLI provider)
 ├── context_bridge.py  # SpecializedAgentContextBridge — Context pool_key, transcript-in-prompt, record_turn
 ├── workflow_tools.py / worktree.py / lockfile.py / jsonl_watcher.py / config.py / protocol.py / types.py / _cli_auth.py
 ├── _codex_auth.py # pinned managed Codex install + CODEX_HOME-isolated native authentication
@@ -255,7 +255,7 @@ Token lifecycle, three phases:
 
 1. **Cold spawn.** `AICliService.run_batch` issues a fresh token T,
    calls `register_batch(T, ctx)` (which adds T to `_active_tokens`
-   and bumps FastMCP refcounts for each `ctx.connected_tools` entry
+   and bumps the MCP server's tool refcounts for each `ctx.connected_tools` entry
    via `expose_workflow_tools`), then passes T to `pool.acquire`. The
    pool spawns claude with T baked into `--mcp-config` argv and
    records `session.batch_token = T`.
@@ -267,14 +267,14 @@ Token lifecycle, three phases:
    transplanting `ctx_new`'s `connected_tools` /
    `connected_skill_names` / `allowed_credentials` /
    `workspace_dir` onto T's `BatchContext` in place. The diff is
-   applied to FastMCP — `unexpose_workflow_tools` decrements
+   applied to the MCP server — `unexpose_workflow_tools` decrements
    refcounts for tools dropped between batches (so a disconnected
-   `duckduckgoSearch` falls off the FastMCP tool list when its
+   `duckduckgoSearch` falls off the server's tool list when its
    refcount hits zero), `expose_workflow_tools` increments for
    added tools. T_new is then immediately unregistered (it would
    sit orphaned otherwise — claude's argv never references it).
 3. **Termination.** `_terminate_locked` calls `unregister_batch(T)`
-   so the dying subprocess's FastMCP refcounts drain cleanly on
+   so the dying subprocess's tool refcounts drain cleanly on
    pool eviction / `pool.clear` / `shutdown_all`. Closes the
    long-standing leak where every pooled run permanently incremented
    the refcount of every wired tool.
@@ -318,7 +318,7 @@ store that renders the panel.
 pre-approved.** Spawn argv
 carries `--mcp-config <json>` (HTTP transport, bearer header) +
 `--strict-mcp-config` so the spawned claude only loads OpenCompany's
-FastMCP server. The `mcpServers.opencompany` block sets `alwaysLoad:
+MCP server. The `mcpServers.opencompany` block sets `alwaysLoad:
 true` to opt out of MCP tool-search deferral so all
 `mcp__opencompany__*` tools enter context at session start.
 `--allowedTools` is the explicit pre-approval list, and it does NOT
@@ -334,7 +334,7 @@ allowlist is:
 
 - `mcp__opencompany__<node_type>` per node connected to the agent's
   `input-tools` handle (LLM sees their typed Pydantic schemas via
-  FastMCP's `tools/list` reflection on the plugin `Params`).
+  the MCP server's `tools/list`, built from the plugin `Params`).
 - The claude built-in `Skill` — **conditional**, present iff at
   least one skill is wired through the agent's `input-skill`
   handle. Paired with the `materialise_skills` helper (below)

@@ -130,6 +130,13 @@ PUBLIC_PATHS = frozenset(
 PUBLIC_PREFIXES = ("/webhook/", "/mcp/")
 ```
 
+A third rule lets through a path that a package registered with
+`register_public_ingress_path` (`services/ws_handler_registry.py`): a route
+that someone without a session cookie calls and that checks each request
+itself. Two exist: Discord's signed interactions, and `/mcp`, the MCP server
+outside products connect to, which checks an access key on every request
+(`services/mcp_server/app.py`, [MCP Server](./mcp_server.md)).
+
 The middleware also lets the static SPA shell, built assets, and client-side
 routes load BEFORE login (the SPA renders the login page itself) when the
 container serves the client on a single port.
@@ -300,7 +307,15 @@ Recorded explicitly because each of these is easy to assume is handled.
   browser-facing socket; `admit_internal_ws` (Origin, then the worker token)
   serves `/ws/internal`. A reverse proxy that rewrites `Host` must list the
   public origin in `CORS_ORIGINS`. Locked by `tests/test_internal_socket_surface.py`,
-  which runs real handshakes.
+  which runs real handshakes. The MCP server at `/mcp` applies the same rule
+  to its HTTP requests (`is_allowed_ws_origin`; `403 origin_not_allowed`)
+  before it looks at the access key.
+- **An MCP access key is a second way in, for one purpose.** A key
+  (`ock_…`, made in Settings, only its SHA-256 kept) lets an outside app
+  send the owner's employees messages as the owner and read the answers,
+  without the session cookie. It reaches nothing else, and it opens nothing
+  once its owner could no longer sign in (login turned on after the key was
+  made, or the account switched off). See [MCP Server](./mcp_server.md).
 - **No CSRF token.** The API is cookie-authenticated and `SameSite` is the only
   defence. Mutations include POST and DELETE routes under `/api/`; HTTP
   method alone is not a CSRF guarantee. `SameSite=none` + insecure is rejected
@@ -425,9 +440,10 @@ useEffect(() => {
 | `client/src/components/auth/ConnectScreen.tsx`, `ConnectingPanel.tsx` | The screen around Connecting and sign-in, and Connecting itself |
 | `client/src/components/auth/useRetrySchedule.ts`, `useHold.ts` | The countdown to each check; "Connected" held a moment |
 | `server/models/auth.py` | User SQLModel with bcrypt |
-| `server/services/user_auth.py` | `UserAuthService`: register / login / JWT mint + verify / `get_current_user`. Holds the encryption service and credentials database but uses neither; its `is_encryption_initialized()` has no callers (see the note under Auth Service) |
+| `server/services/user_auth.py` | `UserAuthService`: register / login / JWT mint + verify / `get_current_user`, and `get_active_user`, the account a subject names when it exists and is active (what a session token and an MCP access key both come down to). Holds the encryption service and credentials database but uses neither; its `is_encryption_initialized()` has no callers (see the note under Auth Service) |
 | `server/routers/auth.py` | REST endpoints |
-| `server/middleware/auth.py` | Route protection (`PUBLIC_PATHS` / `PUBLIC_PREFIXES`) |
+| `server/middleware/auth.py` | Route protection (`PUBLIC_PATHS` / `PUBLIC_PREFIXES`, and paths registered with `register_public_ingress_path`) |
+| `server/services/mcp_server/app.py` | The access-key check of `/mcp` ([MCP Server](./mcp_server.md)) |
 | `server/core/config.py` | Settings with `vite_auth_enabled` field |
 
 ## Dependencies
