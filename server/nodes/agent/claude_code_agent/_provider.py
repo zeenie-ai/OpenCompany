@@ -16,7 +16,7 @@ stream-json --verbose --ide [--mcp-config ...] [--strict-mcp-config]
 [--disallowedTools ...] [--agent ...]``
 
 **Tools + skills are preserved**:
-  - ``--mcp-config`` registers OpenCompany's FastMCP server; the spawned
+  - ``--mcp-config`` registers OpenCompany's MCP server; the spawned
     `claude` discovers `mcp__opencompany__*` tools via `tools/list`.
   - ``--allowedTools`` carries the explicit allowlist (every wired MCP
     tool + OpenCompany's MCP infrastructure tools; Claude built-ins only
@@ -162,7 +162,7 @@ class AnthropicClaudeProvider:
 
         ``mcp_endpoint_url`` + ``mcp_bearer_token`` (if both set) are
         emitted as ``--mcp-config <json>`` so the spawned claude
-        registers OpenCompany's FastMCP server. Tools allowlist
+        registers OpenCompany's MCP server. Tools allowlist
         (``--allowedTools``) lists every wired ``mcp__opencompany__*``
         plus OpenCompany's MCP infrastructure tools, the built-in
         ``Skill`` only when a skill is wired, and any built-ins the task's

@@ -1,18 +1,18 @@
-"""Per-batch workflow-tool bridge for the FastMCP server.
+"""Per-batch workflow-tool bridge for the CLI agents' MCP server.
 
 When an agent batch wires nodes through ``input-tools``, each connected
-node is exposed on the FastMCP server as its own
+node is exposed on the MCP server (``mcp_server.py``) as its own
 ``mcp__opencompany__<node_type>`` entry. The spawned ``claude -p`` sees
 those tools on the very first ``tools/list`` and can invoke them
 directly — no two-step generic-wrapper indirection.
 
-Schema generation is delegated to FastMCP: we build a function whose
+Schema generation is delegated to the MCP SDK: we build a function whose
 ``inspect.signature`` mirrors the canonical ``AgentToolSpec.args_schema``
-field-for-field, so FastMCP advertises the same flat ``ToolInput`` contract
+field-for-field, so the SDK advertises the same flat ``ToolInput`` contract
 as native agents. Per-batch scoping is enforced inside the handler via
 ``_require_batch()`` so concurrent batches sharing the same tool name
 are isolated; refcounts (``add_tool`` on first wire, ``remove_tool`` on
-last unwire) keep the FastMCP registry tidy.
+last unwire) keep the server's tool registry tidy.
 
 Public API:
   - :func:`expose_workflow_tools(connected_tools)` — call from
@@ -35,7 +35,7 @@ logger = get_logger(__name__)
 
 
 # canonical tool name -> count of active batches that wired it. Tools are added
-# to FastMCP on first wire, removed on last unwire — per-handler scope
+# to the MCP server on first wire, removed on last unwire — per-handler scope
 # checks ``_require_batch`` against the calling batch's connected_tools.
 _active_tool_refcounts: Dict[str, int] = {}
 _active_tool_schema_fingerprints: Dict[str, str] = {}
@@ -115,7 +115,7 @@ def authenticated_tool_config(ctx: Any, entry: Dict[str, Any], tool_name: str, *
 
 
 async def prevalidate_agent_request(mcp: Any, tool_name: str, arguments: Any) -> Optional[Dict[str, Any]]:
-    """Run before FastMCP's argument binding so missing required fields count."""
+    """Run before the SDK's argument binding so missing required fields count."""
     from services.cli_agent.mcp_server import _require_batch
     from services.agent_instances.admission import get_gate
     from services.agent_instances.tools import record_invalid_tool_request
@@ -175,7 +175,7 @@ def expose_workflow_tools(connected_tools: List[Dict[str, Any]]) -> None:
         return
     from services.node_registry import get_node_class
 
-    # FastMCP owns one global handler per visible name. Preflight the entire
+    # The MCP server owns one global handler per visible name. Preflight the entire
     # batch before mutating that registry so concurrent workflows can share a
     # name only when they expose the exact same schema.
     prepared: List[tuple[Dict[str, Any], str, type, str]] = []
@@ -279,9 +279,9 @@ def _schedule_list_changed_notify() -> None:
     """Fire-and-forget ``notifications/tools/list_changed`` to the
     connected MCP client.
 
-    FastMCP does NOT emit this automatically on ``add_tool`` /
+    The SDK does NOT emit this automatically on ``add_tool`` /
     ``remove_tool`` (verified at
-    ``mcp/server/fastmcp/tools/tool_manager.py`` — both methods only
+    ``mcp/server/mcpserver/tools/tool_manager.py`` — both methods only
     mutate the ``_tools`` dict, with no notification dispatch). Without
     this manual notify, tools registered after the agent's first
     ``tools/list`` request stay invisible until reconnect.
@@ -300,7 +300,7 @@ def _schedule_list_changed_notify() -> None:
 
     async def _do_notify() -> None:
         try:
-            session = getattr(mcp, "session", None) or getattr(getattr(mcp, "_mcp_server", None), "session", None)
+            session = getattr(mcp, "session", None) or getattr(getattr(mcp, "_lowlevel_server", None), "session", None)
             if session is not None and hasattr(session, "send_tool_list_changed"):
                 await session.send_tool_list_changed()
         except Exception as exc:
@@ -318,7 +318,7 @@ def _build_handler(
     input_model: Optional[type] = None,
 ):
     """Build an async handler whose ``inspect.signature`` mirrors the
-    canonical ToolInput field-for-field. FastMCP iterates that signature to
+    canonical ToolInput field-for-field. The SDK iterates that signature to
     derive the ``inputSchema``; flat fields → flat MCP arguments.
     """
     from pydantic_core import PydanticUndefined
@@ -378,7 +378,7 @@ def _build_handler(
         if admission is not None:
             admission.check()
         # Resolve from the authenticated current batch, not the first workflow
-        # that happened to install this global FastMCP handler.
+        # that happened to install this global handler.
         current_input_model = _entry_input_model(entry)
         if current_input_model is None:
             return {

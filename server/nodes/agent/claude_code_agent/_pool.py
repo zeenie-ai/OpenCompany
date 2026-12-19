@@ -145,7 +145,7 @@ class PooledClaudeSession:
     # can (a) rebind the matching :class:`BatchContext` in place when
     # the tool / skill / credential surface changes between batches
     # without paying a cold-spawn, and (b) call ``unregister_batch``
-    # in ``_terminate_locked`` to drain the FastMCP tool refcounts
+    # in ``_terminate_locked`` to drain the MCP server's tool refcounts
     # when the subprocess dies.
     batch_token: str = ""
     # Per-workflow workspace dir (``data/workspaces/<workflow_id>/``)
@@ -1064,7 +1064,7 @@ class ClaudeSessionPool:
             return
         session_uuid = session.current_session_uuid
 
-        # Drop the spawn-time BatchContext: decrement FastMCP tool
+        # Drop the spawn-time BatchContext: decrement the MCP server's tool
         # refcounts (so disconnected tools eventually fall off the
         # registry) and remove the token from ``_active_tokens`` (so a
         # subsequent MCP request with a stale token gets a clean 401

@@ -47,7 +47,7 @@ def entry_for(context):
 
 
 async def test_real_mcp_call_counts_missing_fields_before_signature_validation(admitted_instance, monkeypatch):
-    from mcp import types
+    from mcp.server.mcpserver.exceptions import ToolError
     from services.cli_agent import mcp_server as server
     db, service, context = admitted_instance
     monkeypatch.setattr("services.plugin.deps.get_database", lambda: db)
@@ -65,17 +65,18 @@ async def test_real_mcp_call_counts_missing_fields_before_signature_validation(a
     reset = server._current_batch.set(server.lookup_batch(token))
     try:
         listed = {tool.name: tool for tool in await mcp.list_tools()}
-        assert listed["spawn_worker"].inputSchema == OPERATIONS["spawn"][0].model_json_schema()
-        handler = mcp._mcp_server.request_handlers[types.CallToolRequest]
+        assert listed["spawn_worker"].input_schema == OPERATIONS["spawn"][0].model_json_schema()
         for request_id, expected_count in (("one", 1), ("one", 1), ("two", 2), ("three", 3)):
             request_context.request_id = request_id
-            result = await handler(types.CallToolRequest(params=types.CallToolRequestParams(name="spawn_worker", arguments={})))
-            assert result.root.isError
-            assert result.root.structuredContent["error_type"] == "invalid_tool_input"
+            result = await mcp.call_tool("spawn_worker", {})
+            assert result.is_error
+            assert result.structured_content["error_type"] == "invalid_tool_input"
             assert (await service.admission_state(context["agent_instance_id"], context["agent_run_id"]))["invalid_count"] == expected_count
         request_context.request_id = "four"
-        result = await handler(types.CallToolRequest(params=types.CallToolRequestParams(name="spawn_worker", arguments={"instructions": "Too late"})))
-        assert result.root.isError
+        # The halted run refuses the call before the tool runs; the caller is told why.
+        with pytest.raises(ToolError) as refused:
+            await mcp.call_tool("spawn_worker", {"instructions": "Too late"})
+        assert isinstance(refused.value.__cause__, AdmissionHalted)
         executor.assert_not_awaited()
         with pytest.raises(AdmissionHalted):
             gate.admit("model")

@@ -274,7 +274,7 @@ class TestLockfile:
             ide_name="claude",
         )
         payload = json.loads(path.read_text(encoding="utf-8"))
-        # FastMCP serves at `/mcp` of the sub-app, mounted at `/mcp/ide`.
+        # The SDK serves at `/mcp` of the sub-app, mounted at `/mcp/ide`.
         # The lockfile must advertise the absolute JSON-RPC endpoint.
         assert payload["url"] == "http://127.0.0.1:5678/mcp/ide/mcp"
 
@@ -330,11 +330,11 @@ class TestLockfile:
 
 
 # ---------------------------------------------------------------------------
-# OpenCompany workflow-tool bridge — per-batch dynamic FastMCP exposure.
-# Each wired node lands as `mcp__opencompany__<node_type>`; FastMCP infers
+# OpenCompany workflow-tool bridge — per-batch dynamic tool exposure.
+# Each wired node lands as `mcp__opencompany__<node_type>`; the MCP SDK infers
 # the schema from the typed `params` annotation (no custom translation).
 #
-# These tests drive FastMCP's own ``list_tools`` / ``call_tool`` API so
+# These tests drive the server's own ``list_tools`` / ``call_tool`` API so
 # we exercise the same code path the spawned ``claude`` CLI hits over
 # JSON-RPC.
 # ---------------------------------------------------------------------------
@@ -389,9 +389,9 @@ class TestOpenCompanyToolBridge:
         try:
             for _ in range(2):
                 output = await mcp_server._mcp_singleton.call_tool("listSkills", {})
-                # FastMCP wraps a typed dict in the structured result field.
-                assert isinstance(output, tuple)
-                assert output[1]["result"] == {"skills": [{
+                # The tool's dict is the structured result, as it is.
+                assert output.is_error is False
+                assert output.structured_content == {"skills": [{
                     "name": "connected-skill", "description": "Description for connected-skill",
                     "allowed_tools": [], "category": None,
                 }]}
@@ -400,13 +400,13 @@ class TestOpenCompanyToolBridge:
         scan.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_register_batch_exposes_tool_on_fastmcp(self):
+    async def test_register_batch_exposes_tool_on_the_server(self):
         """The connected workflow node must surface in ``list_tools`` so
         claude sees ``mcp__opencompany__<node_type>`` on first
         ``tools/list``."""
         from services.cli_agent.mcp_server import get_mcp_app
 
-        get_mcp_app()  # ensure FastMCP singleton built
+        get_mcp_app()  # ensure the server singleton is built
         from services.cli_agent.mcp_server import _mcp_singleton as mcp
 
         assert mcp is not None
@@ -419,13 +419,13 @@ class TestOpenCompanyToolBridge:
             names = {t.name for t in tools}
             assert "calculatorTool" in names
             calc = next(t for t in tools if t.name == "calculatorTool")
-            # FastMCP infers the inputSchema from the typed `params` arg
+            # The SDK infers the inputSchema from the typed `params` arg
             # (Pydantic-v2 → JSON Schema 2020-12 wire format).
-            assert {"operation", "a", "b"}.issubset(calc.inputSchema["properties"].keys())
+            assert {"operation", "a", "b"}.issubset(calc.input_schema["properties"].keys())
         finally:
             unregister_batch(token)
 
-        # After unregister the tool refcount hits zero and FastMCP drops it.
+        # After unregister the tool refcount hits zero and the server drops it.
         tools_after = await mcp.list_tools()
         assert "calculatorTool" not in {t.name for t in tools_after}
 
@@ -455,9 +455,8 @@ class TestOpenCompanyToolBridge:
             _current_batch.reset(reset)
             unregister_batch(token)
 
-        # FastMCP's `call_tool` returns either a content sequence or a
-        # dict, depending on `structured_output`. Either way the
-        # calculator's `result` (42) must be in there.
+        # `call_tool` returns the result with its text and structured
+        # content. Either way the calculator's `result` (42) must be in there.
         text = repr(out)
         assert "42" in text, text
 
@@ -550,7 +549,7 @@ class TestOpenCompanyToolBridge:
         finally:
             _current_batch.reset(reset)
             unregister_batch(token)
-        text = repr(out)
+        text = repr(out.structured_content)
         if "error" in text and "duckduckgo" in text.lower():
             pytest.skip(f"ddgs unavailable: {text[:200]}")
         assert "duckduckgo" in text.lower(), text[:200]
@@ -578,7 +577,235 @@ class TestOpenCompanyToolBridge:
         finally:
             _current_batch.reset(reset)
             unregister_batch(token)
-        text = repr(out)
+        text = repr(out.structured_content)
         if '"status": 200' not in text and "'status': 200" not in text:
             pytest.skip(f"httpbin unavailable: {text[:200]}")
         assert "bridge" in text and "ok" in text, text[:300]
+
+
+# ---------------------------------------------------------------------------
+# What a failed call tells the CLI, and which protocol revisions are served.
+# ---------------------------------------------------------------------------
+
+
+class _Calls:
+    """One batch that wired the calculator, calling it on the server."""
+
+    def __init__(self):
+        from services.cli_agent import mcp_server
+
+        _reset_for_tests()
+        import nodes  # noqa: F401 — populate plugin registry
+
+        self.module = mcp_server
+        self.app = get_mcp_app()
+        self.server = mcp_server._mcp_singleton
+        self.ctx = TestOpenCompanyToolBridge._ctx("calculatorTool", "Calculator")
+        self.token = issue_token()
+        register_batch(self.token, self.ctx)
+
+    async def call(self, execute, context=None):
+        from unittest.mock import patch
+
+        reset = self.module._current_batch.set(self.ctx)
+        try:
+            with patch("services.handlers.tools.execute_tool", new=execute):
+                return await self.server.call_tool("calculatorTool", {"operation": "add", "a": 1, "b": 2}, context)
+        finally:
+            self.module._current_batch.reset(reset)
+
+    def close(self):
+        unregister_batch(self.token)
+        _reset_for_tests()
+
+
+@pytest.fixture
+def calls(monkeypatch):
+    from unittest.mock import Mock
+
+    harness = _Calls()
+    harness.log = Mock()
+    monkeypatch.setattr(harness.module, "logger", harness.log)
+    try:
+        yield harness
+    finally:
+        harness.close()
+
+
+class TestFailedCalls:
+    """The caller is a CLI agent, which corrects itself from the reason a
+    call failed. The SDK tells a caller only the tool's name unless the tool
+    raised its own ``ToolError``, so the server says why."""
+
+    async def test_a_tool_that_crashes_says_why_and_is_logged(self, calls):
+        from unittest.mock import AsyncMock
+
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        crash = RuntimeError("the calendar is down")
+        with pytest.raises(ToolError) as failed:
+            await calls.call(AsyncMock(side_effect=crash))
+        assert str(failed.value) == "Error executing tool calculatorTool: the calendar is down"
+        assert failed.value.__cause__ is crash
+        calls.log.error.assert_called_once()
+        assert calls.log.error.call_args.kwargs["exc_info"] is crash
+
+    async def test_a_failure_the_tool_anticipated_is_no_crash(self, calls):
+        from unittest.mock import AsyncMock
+
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        from services.plugin.base import NodeUserError
+
+        with pytest.raises(ToolError, match="^Error executing tool calculatorTool: Cannot divide by zero$"):
+            await calls.call(AsyncMock(side_effect=NodeUserError("Cannot divide by zero")))
+        calls.log.error.assert_not_called()
+
+    async def test_a_call_refused_before_it_ran_says_why(self, calls, monkeypatch):
+        from unittest.mock import AsyncMock
+
+        from mcp.server.mcpserver.exceptions import ToolError
+
+        import services.cli_agent.workflow_tools as workflow_tools
+        from services.agent_instances.admission import AdmissionHalted
+
+        async def halted(server, name, arguments):
+            raise AdmissionHalted("The turn was halted.")
+
+        monkeypatch.setattr(workflow_tools, "prevalidate_agent_request", halted)
+        execute = AsyncMock()
+        with pytest.raises(ToolError, match="^The turn was halted.$") as refused:
+            await calls.call(execute)
+        assert isinstance(refused.value.__cause__, AdmissionHalted)
+        execute.assert_not_awaited()
+        calls.log.error.assert_not_called()
+
+
+class TestProtocolRevisions:
+    """The server speaks the session-based revisions only: a call's identity
+    is its session with its request id (see the module's docstring)."""
+
+    async def test_a_client_that_speaks_both_revisions_opens_a_session(self, calls):
+        import asyncio
+        from unittest.mock import AsyncMock, patch
+
+        import httpx2
+        from mcp import Client
+        from mcp.client.streamable_http import streamable_http_client
+        from mcp.types.version import HANDSHAKE_PROTOCOL_VERSIONS, MODERN_PROTOCOL_VERSIONS
+
+        sent = []
+
+        async def note(request: httpx2.Request) -> None:
+            sent.append((request.headers.get("mcp-protocol-version"), request.headers.get("mcp-session-id")))
+
+        execute = AsyncMock(side_effect=[{"result": 42}, RuntimeError("the calendar is down")])
+        headers = {"Authorization": f"Bearer {calls.token}"}
+        async with asyncio.timeout(60):
+            async with calls.app.router.lifespan_context(calls.app):
+                async with httpx2.AsyncClient(
+                    transport=httpx2.ASGITransport(app=calls.app), headers=headers, event_hooks={"request": [note]}
+                ) as http:
+                    transport = streamable_http_client("http://127.0.0.1:8000/mcp", http_client=http)
+                    async with Client(transport, validate_tool_results=False) as client:
+                        listed = await client.list_tools()
+                        with patch("services.handlers.tools.execute_tool", new=execute):
+                            answered = await client.call_tool("calculatorTool", {"operation": "multiply", "a": 2, "b": 21})
+                            failed = await client.call_tool("calculatorTool", {"operation": "multiply", "a": 2, "b": 21})
+
+        assert "calculatorTool" in {tool.name for tool in listed.tools}
+        assert answered.is_error is False and answered.structured_content == {"result": 42}
+        # Over the wire a failed call is an error result that says why.
+        assert failed.is_error is True
+        assert failed.content[0].text == "Error executing tool calculatorTool: the calendar is down"
+
+        # It asked in the newest revision first, was told the session-based
+        # ones, and opened a session: the calls carry it.
+        assert sent[0][0] in MODERN_PROTOCOL_VERSIONS and sent[0][1] is None
+        assert sent[-1][0] in HANDSHAKE_PROTOCOL_VERSIONS and sent[-1][1]
+        # So each call has its identity: the session with the request's id.
+        first, second = (call.args[2]["tool_call_id"] for call in execute.await_args_list)
+        assert first.startswith("mcp:") and second.startswith("mcp:") and first != second
+
+    async def test_a_tool_call_in_the_sessionless_revision_is_refused(self, calls):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        from mcp.shared.exceptions import MCPError
+        from mcp.types import UNSUPPORTED_PROTOCOL_VERSION
+        from mcp.types.version import HANDSHAKE_PROTOCOL_VERSIONS, MODERN_PROTOCOL_VERSIONS
+
+        execute = AsyncMock()
+        with pytest.raises(MCPError) as refused:
+            await calls.call(execute, SimpleNamespace(protocol_version=MODERN_PROTOCOL_VERSIONS[-1]))
+        assert refused.value.code == UNSUPPORTED_PROTOCOL_VERSION
+        assert refused.value.data["supported"] == list(HANDSHAKE_PROTOCOL_VERSIONS)
+        execute.assert_not_awaited()
+
+    async def test_the_call_being_handled_is_read_only_during_it(self, calls):
+        with pytest.raises(ValueError):
+            calls.server.get_context()
+
+
+class TestBatchesOverHttp:
+    """A batch is known by its bearer token, on each request: the token's
+    batch reaches the tool through the SDK, which hands each request's
+    context to its handler. Two CLIs talking at once must each list and run
+    only their own batch's tools."""
+
+    async def test_two_batches_at_once_stay_apart(self, calls):
+        import asyncio
+        from unittest.mock import patch
+
+        import httpx2
+        from mcp import Client
+        from mcp.client.streamable_http import streamable_http_client
+
+        other = BatchContext(
+            workflow_id="wf_other",
+            node_id="claude_code_agent_2",
+            workspace_dir=Path("."),
+            connected_tools=[{"node_id": "clock_1", "node_type": "currentTimeTool", "label": "Clock", "parameters": {}}],
+        )
+        other_token = issue_token()
+        register_batch(other_token, other)
+        ran = []
+        together = asyncio.Barrier(2)
+
+        async def execute(name, arguments, config):
+            # Both calls are in hand at the same moment.
+            await together.wait()
+            ran.append((name, config["workflow_id"], config["parent_node_id"]))
+            return {"result": name}
+
+        async def talk(token, own, arguments, others):
+            headers = {"Authorization": f"Bearer {token}"}
+            async with httpx2.AsyncClient(transport=httpx2.ASGITransport(app=calls.app), headers=headers) as http:
+                transport = streamable_http_client("http://127.0.0.1:8000/mcp", http_client=http)
+                async with Client(transport, validate_tool_results=False) as client:
+                    listed = {tool.name for tool in (await client.list_tools()).tools}
+                    answered = await client.call_tool(own, arguments)
+                    refused = await client.call_tool(*others)
+            return listed, answered, refused
+
+        calculator = ("calculatorTool", {"operation": "add", "a": 1, "b": 2})
+        clock = ("currentTimeTool", {"timezone": "UTC"})
+        try:
+            async with asyncio.timeout(60):
+                async with calls.app.router.lifespan_context(calls.app):
+                    with patch("services.handlers.tools.execute_tool", new=execute):
+                        first, second = await asyncio.gather(
+                            talk(calls.token, *calculator, clock), talk(other_token, *clock, calculator)
+                        )
+        finally:
+            unregister_batch(other_token)
+
+        for (listed, answered, refused), own, others in ((first, "calculatorTool", "currentTimeTool"), (second, "currentTimeTool", "calculatorTool")):
+            assert own in listed and others not in listed
+            assert answered.is_error is False and answered.structured_content == {"result": own}
+            # The other batch's tool is on the server, and not this batch's to call.
+            assert "not connected" in repr(refused) or "403" in repr(refused)
+        assert sorted(ran) == [
+            ("calculatorTool", "wf_test", "claude_code_agent_1"),
+            ("currentTimeTool", "wf_other", "claude_code_agent_2"),
+        ]

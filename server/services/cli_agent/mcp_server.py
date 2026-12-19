@@ -1,6 +1,7 @@
 """OpenCompany MCP server (VSCode pattern, no custom IPC).
 
-Hosts a `FastMCP` ASGI sub-app at ``/mcp/ide``. Claude reaches it through
+Hosts an MCP server (the official SDK's ``MCPServer``) as an ASGI sub-app
+at ``/mcp/ide``. Claude reaches it through
 the ``--mcp-config`` entry the provider puts on its argv (URL + bearer);
 the IDE lockfile written by ``lockfile.py`` is used only by the generic
 ``AICliSession`` path. Each session
@@ -8,6 +9,17 @@ gets a per-batch bearer token; the middleware validates it and binds the
 matching ``BatchContext`` into a contextvar so tool implementations can
 scope to the calling session's workspace_dir / connected_skill_names /
 allowed_credentials without explicit plumbing.
+
+It serves the session-based revisions of the protocol only (up to
+2025-11-25), although the SDK also speaks 2026-07-28. A tool call's
+identity is the connection's ``Mcp-Session-Id`` with the request's id
+(``workflow_tools.authenticated_tool_config``): a retried request keeps its
+receipt, and a CLI that restarted starts a new session, so its request ids
+cannot be taken for the old ones. The 2026-07-28 revision has no session,
+so ``server/discover`` answers with the session-based versions (a client
+that speaks both then opens a session with ``initialize``), and a tool call
+that arrives in that revision anyway is refused with the versions served.
+This is the only module here that imports the SDK.
 
 Infrastructure tools (registered in :func:`_build_tools`, mirroring
 Claude Code's progressive-disclosure pattern):
@@ -108,13 +120,13 @@ def _validate_connected_tool_names(connected_tools: List[Dict[str, Any]]) -> Non
 
 def register_batch(token: str, ctx: BatchContext) -> None:
     """Register a batch's auth token + expose its connected workflow
-    tools on the FastMCP server. Idempotent on identical context."""
+    tools on the MCP server. Idempotent on identical context."""
     if token in _active_tokens:
         existing = _active_tokens[token]
         if existing is not ctx:
             raise ValueError("Token collision in MCP server batch registry")
         return
-    # Validate before either the bearer-token registry or FastMCP's global
+    # Validate before either the bearer-token registry or the MCP server's global
     # tool registry changes.  The MCP handler dispatches by node_type, so two
     # physical nodes of the same effective name would otherwise select the
     # first one silently.
@@ -136,7 +148,7 @@ def register_batch(token: str, ctx: BatchContext) -> None:
     from services.cli_agent.workflow_tools import expose_workflow_tools
 
     # Schema compatibility is checked before the bearer token becomes
-    # callable. A conflicting global FastMCP name must leave no half-
+    # callable. A conflicting global tool name must leave no half-
     # registered batch behind.
     expose_workflow_tools(ctx.connected_tools)
     _active_tokens[token] = ctx
@@ -182,10 +194,10 @@ def rebind_batch(
     ``workflow_tools._build_handler`` still sees the stale
     ``connected_tools`` and lets disconnected tools fire.
 
-    For ``connected_tools``: refcount diff is applied to FastMCP — any
+    For ``connected_tools``: refcount diff is applied to the MCP server — any
     node_type that's in the OLD list but not the new gets one
     :func:`unexpose_workflow_tools` decrement (may remove the tool
-    from FastMCP when its refcount hits zero); any node_type that's
+    from the server when its refcount hits zero); any node_type that's
     new gets one :func:`expose_workflow_tools` increment. Tools that
     survive in both lists are left alone but their ``parameters`` /
     ``label`` fields are refreshed via the in-place list assignment.
@@ -271,9 +283,15 @@ def _require_batch() -> BatchContext:
     return ctx
 
 
+# The SDK's context of the tool call being handled (its request, the
+# request's id and headers). The SDK hands it to ``call_tool``; the server's
+# ``get_context()`` gives it to ``workflow_tools`` for the call's identity.
+_current_call: contextvars.ContextVar[Optional[Any]] = contextvars.ContextVar("opencompany_current_mcp_call", default=None)
+
+
 # Per-batch workflow-tool exposure happens in `_expose_workflow_tools`
 # (above). Each connected node lands as its own
-# `mcp__opencompany__<node_type>` entry; FastMCP infers the inputSchema
+# `mcp__opencompany__<node_type>` entry; the SDK infers the inputSchema
 # from the typed `params` annotation. The legacy generic wrapper has
 # been removed.
 
@@ -355,12 +373,12 @@ class _BearerAuthMiddleware(BaseHTTPMiddleware):
 
 
 # ---------------------------------------------------------------------------
-# Tool registration helper — defers FastMCP import so module import is cheap
+# Tool registration helper — defers the SDK import so module import is cheap
 # ---------------------------------------------------------------------------
 
 
-def _build_tools(mcp: Any) -> None:  # FastMCP type
-    """Register the infrastructure tools on a `FastMCP` instance."""
+def _build_tools(mcp: Any) -> None:  # an MCPServer
+    """Register the infrastructure tools on the MCP server."""
 
     @mcp.tool(
         name="getWorkspaceFiles",
@@ -604,7 +622,7 @@ def _build_tools(mcp: Any) -> None:  # FastMCP type
 # ---------------------------------------------------------------------------
 
 _app_singleton: Optional[Any] = None  # Starlette app
-_mcp_singleton: Optional[Any] = None  # FastMCP instance — used by per-batch
+_mcp_singleton: Optional[Any] = None  # the MCPServer — used by per-batch
 # dynamic tool (un)registration.
 
 
@@ -618,9 +636,48 @@ def get_mcp_app() -> Any:
     if _app_singleton is not None:
         return _app_singleton
 
-    from mcp.server.fastmcp import FastMCP
+    import json
 
-    class ScopedFastMCP(FastMCP):
+    from mcp.server.mcpserver import MCPServer
+    from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
+    from mcp.shared.exceptions import MCPError
+    from mcp.types import (
+        UNSUPPORTED_PROTOCOL_VERSION,
+        CallToolResult,
+        DiscoverResult,
+        RequestParams,
+        TextContent,
+        UnsupportedProtocolVersionErrorData,
+    )
+    from mcp.types.version import HANDSHAKE_PROTOCOL_VERSIONS, LATEST_HANDSHAKE_VERSION, MODERN_PROTOCOL_VERSIONS
+
+    from core.approot import app_version
+
+    def _told(name: str, cause: BaseException, words: str) -> ToolError:
+        """A failed call as the CLI is told it: with the reason, so the agent
+        can correct itself. The SDK keeps the words of a ``ToolError`` and,
+        for any other exception, tells the caller only the tool's name. A
+        failure nobody anticipated is logged here with its traceback."""
+        from services.agent_instances.admission import AdmissionHalted
+        from services.plugin.base import NodeUserError
+
+        if not isinstance(cause, (AdmissionHalted, NodeUserError)):
+            logger.error("[CC-Agent MCP] tool %s failed unexpectedly", name, exc_info=cause)
+        error = ToolError(words)
+        error.__cause__ = cause
+        return error
+
+    class ScopedMCPServer(MCPServer):
+        """The SDK's server, scoped to the calling batch: the tools it lists
+        and each tool's schema are that batch's own."""
+
+        def get_context(self) -> Any:
+            """The SDK's context of the tool call being handled."""
+            context = _current_call.get()
+            if context is None:
+                raise ValueError("No MCP tool call is being handled")
+            return context
+
         async def list_tools(self):
             tools = await super().list_tools()
             ctx = _current_batch.get()
@@ -633,39 +690,88 @@ def get_mcp_app() -> Any:
                 entry = connected.get(tool.name)
                 if entry is not None:
                     model = _entry_input_model(entry)
-                    schema = entry.get("_agent_tool_schema") or (model.model_json_schema() if model else tool.inputSchema)
-                    visible.append(tool.model_copy(update={"inputSchema": schema}))
+                    schema = entry.get("_agent_tool_schema") or (model.model_json_schema() if model else tool.input_schema)
+                    visible.append(tool.model_copy(update={"input_schema": schema}))
                 elif tool.name in self._infrastructure_tool_names:
                     visible.append(tool)
             return visible
 
-        async def call_tool(self, name: str, arguments: dict[str, Any]):
-            # FastMCP validates its generated signature before invoking the
+        async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None):
+            version = getattr(context, "protocol_version", None)
+            if version in MODERN_PROTOCOL_VERSIONS:
+                # No session to tell a retried call from a new one (see the
+                # module docstring): say which revisions are served.
+                served = list(HANDSHAKE_PROTOCOL_VERSIONS)
+                raise MCPError(
+                    code=UNSUPPORTED_PROTOCOL_VERSION,
+                    message=f"This server speaks MCP {served[0]} to {served[-1]}. Open a session with initialize.",
+                    data=UnsupportedProtocolVersionErrorData(supported=served, requested=version).model_dump(mode="json"),
+                )
+            # The SDK validates its generated signature before invoking the
             # handler. Intercept here so absent required orchestration fields
             # still consume the durable correction budget for this auth scope.
             from services.cli_agent.workflow_tools import prevalidate_agent_request
-            error = await prevalidate_agent_request(self, name, arguments)
-            if error is not None:
-                import json
-                from mcp.types import CallToolResult, TextContent
-                return CallToolResult(isError=True, structuredContent=error,
-                    content=[TextContent(type="text", text=json.dumps(error, default=str))])
-            return await super().call_tool(name, arguments)
 
-    mcp = ScopedFastMCP(
+            token = _current_call.set(context)
+            try:
+                error = await prevalidate_agent_request(self, name, arguments)
+                if error is not None:
+                    return CallToolResult(
+                        is_error=True,
+                        structured_content=error,
+                        content=[TextContent(type="text", text=json.dumps(error, default=str))],
+                    )
+                return await super().call_tool(name, arguments, context)
+            except MCPError:
+                raise
+            except UnexpectedToolError as exc:
+                # The tool raised; the SDK's message names only the tool.
+                cause = exc.__cause__
+                raise _told(name, cause or exc, f"{exc}: {cause}" if cause is not None else str(exc))
+            except ToolError:
+                raise
+            except Exception as exc:
+                # Refused before the tool ran (a halted run, say).
+                raise _told(name, exc, str(exc))
+            finally:
+                _current_call.reset(token)
+
+    mcp = ScopedMCPServer(
         name="opencompany-cli-agent",
         instructions=(
             "OpenCompany IDE MCP server. Exposes workspace files, connected "
             "skills, scoped credentials, and a Terminal-tab log channel "
             "to the calling CLI session."
         ),
-        # FastMCP's HTTP path defaults are fine; we mount the whole app
-        # under /mcp/ide externally.
+        version=app_version(),
+        # The app configures logging; the SDK must not.
+        log_level=None,
+        # subscriptions/listen belongs to the 2026-07-28 revision.
+        subscriptions=False,
     )
     _build_tools(mcp)
     mcp._infrastructure_tool_names = frozenset(tool.name for tool in mcp._tool_manager.list_tools())
     _mcp_singleton = mcp
 
+    async def _discover(ctx: Any, params: Any) -> DiscoverResult:
+        """``server/discover``: the session-based versions only, which a
+        client that also speaks 2026-07-28 reads as "open a session". The
+        capabilities are those a session gets. Only a tool call is refused
+        in 2026-07-28 (``call_tool`` above); a client that skipped this
+        question can still list its tools there, and is told the versions
+        when it calls one."""
+        lowlevel = mcp._lowlevel_server
+        return DiscoverResult(
+            supported_versions=list(HANDSHAKE_PROTOCOL_VERSIONS),
+            capabilities=lowlevel.get_capabilities(protocol_version=LATEST_HANDSHAKE_VERSION),
+            instructions=lowlevel.instructions,
+        )
+
+    mcp._lowlevel_server.add_request_handler("server/discover", RequestParams, _discover)
+
+    # The SDK's HTTP path (``/mcp``) and its loopback-only Host and Origin
+    # checks are what this server wants; the whole app is mounted under
+    # /mcp/ide externally.
     asgi_app = mcp.streamable_http_app()
     asgi_app.add_middleware(_BearerAuthMiddleware)
 

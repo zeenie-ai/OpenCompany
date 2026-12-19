@@ -1,11 +1,15 @@
-"""Talking to a custom connector's MCP server, with the official ``mcp`` SDK.
+"""Talking to a custom connector's MCP server, with the official ``mcp`` SDK
+(version 2, whose HTTP layer is httpx2).
 
-Each connection uses our own httpx client with redirects off, so a server
-cannot bounce the owner's sign-in to another host. The sign-in goes as a
-header, or, for an OAuth sign-in, through the SDK's ``OAuthClientProvider``
-(``auth``; see ``_oauth.py``). The transport is streamable HTTP, or the
-older SSE transport for a server that refuses it (the MCP spec's own
-fallback), and the one that answered when the connector was added is kept.
+Each connection uses our own httpx2 client with redirects off, so a server
+cannot bounce the owner's sign-in to another host (the SDK itself follows a
+redirect only to the same host). The sign-in goes as a header, or, for an
+OAuth sign-in, through the SDK's ``OAuthClientProvider`` (``auth``; see
+``_oauth.py``). The transport is streamable HTTP, or the older SSE transport
+for a server that refuses it (the MCP spec's own fallback), and the one that
+answered when the connector was added is kept. Over streamable HTTP the
+SDK's ``Client`` settles the protocol revision with the server: 2026-07-28
+where the server speaks it, else a session opened with ``initialize``.
 
 Every request is checked against ``services/netpolicy.py`` first: its host
 is resolved and every address it gives is checked (``check_server``), the
@@ -22,10 +26,16 @@ renamed (``unusable_reason``).
 A ``$ref`` in a server's schemas is followed only inside the schema: given
 no registry, jsonschema fetches whatever URL a ``$ref`` names, from this
 backend and outside the checks above. So arguments are checked with an
-empty registry (``check_arguments``), a tool whose inputs refer to another
-document is kept unusable, and a call goes as a plain ``tools/call``
-(``call_tool``): the SDK's own ``call_tool`` checks each result against the
-output schema the server sends at that moment.
+empty registry (``check_arguments``), and a tool whose inputs refer to
+another document is kept unusable. A result is not checked against an
+output schema (``validate_tool_results=False``): the SDK would ask the
+server for its tools again before each call, and fail a call whose result
+the schema the server sends at that moment does not describe.
+
+The SDK's streamable transport reports an error status as an MCP error that
+names no status, and its SSE transport drops one and lets the call time out.
+So each connection keeps the error status the server gave its latest message
+(``_Answered``), and a failure is put into words with it (``describe``).
 """
 
 from __future__ import annotations
@@ -36,11 +46,10 @@ import re
 import socket
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import timedelta
 from typing import TYPE_CHECKING, Any, AsyncIterator, Dict, List, Literal, Mapping, Optional, Tuple
 from urllib.parse import urlsplit
 
-import httpx
+import httpx2
 
 from services.netpolicy import (
     NetPolicy,
@@ -53,8 +62,8 @@ from services.netpolicy import (
 )
 
 if TYPE_CHECKING:
-    from mcp import ClientSession
-    from mcp.types import CallToolResult, InitializeResult, Tool
+    from mcp import Client
+    from mcp.types import CallToolResult, Tool
 
 Transport = Literal["streamable_http", "sse"]
 TRANSPORTS: Tuple[Transport, ...] = ("streamable_http", "sse")
@@ -78,8 +87,24 @@ SEPARATOR = "__"
 
 #: Headers a custom sign-in may not set: the transport's own.
 _RESERVED_HEADERS = frozenset(
-    {"host", "content-length", "content-type", "transfer-encoding", "connection", "accept", "mcp-session-id", "mcp-protocol-version", "last-event-id"}
+    {
+        "host",
+        "content-length",
+        "content-type",
+        "transfer-encoding",
+        "connection",
+        "accept",
+        "mcp-session-id",
+        "mcp-protocol-version",
+        "mcp-method",
+        "mcp-name",
+        "last-event-id",
+        "cache-control",
+    }
 )
+#: The transport also sends one header per tool argument a server asks for
+#: that way, under this prefix (2026-07-28).
+_RESERVED_HEADER_PREFIX = "mcp-param-"
 _HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$")
 
 
@@ -118,7 +143,7 @@ class SignIn:
             value = str(raw.get("value") or "").strip()
             if not _HEADER_NAME.match(header):
                 raise ConnectorError("Give the header a name of letters, digits and dashes, such as X-API-Key.")
-            if header.lower() in _RESERVED_HEADERS:
+            if header.lower() in _RESERVED_HEADERS or header.lower().startswith(_RESERVED_HEADER_PREFIX):
                 raise ConnectorError(f"{header} is set by the connection itself; use another header.")
             if not value or any(c in value for c in "\r\n"):
                 raise ConnectorError("Give the header its value.")
@@ -217,23 +242,52 @@ async def _resolve(host: str, port: int) -> List[Any]:
     return found
 
 
-async def _check_request(request: httpx.Request) -> None:
+async def _check_request(request: httpx2.Request) -> None:
     await check_server(str(request.url))
 
 
+class _Answered:
+    """The error status the server gave the latest message a connection sent
+    it, or None while that message has no answer or a good one.
+
+    Only a POST counts. Messages go as POSTs; the stream a connection also
+    opens (GET) and the request that ends its session (DELETE) are refused
+    by many servers that work, and a sign-in's own requests to find its
+    authorization server are GETs that often find nothing."""
+
+    status: Optional[int] = None
+
+    async def sent(self, request: httpx2.Request) -> None:
+        if request.method == "POST":
+            self.status = None
+
+    async def note(self, response: httpx2.Response) -> None:
+        if response.request.method == "POST" and response.status_code >= 300:
+            self.status = response.status_code
+
+
 def http_client(
-    headers: Dict[str, str], *, transport: Optional[httpx.AsyncBaseTransport], auth: Optional[httpx.Auth] = None, timeout: Any = None
-) -> httpx.AsyncClient:
-    """A connector's httpx client: redirects off, and every request it sends
-    (the OAuth sign-in's included) checked first. ``transport`` replaces the
-    network (tests)."""
-    return httpx.AsyncClient(
+    headers: Dict[str, str],
+    *,
+    transport: Optional[httpx2.AsyncBaseTransport],
+    auth: Optional[httpx2.Auth] = None,
+    timeout: Any = None,
+    answered: Optional[_Answered] = None,
+) -> httpx2.AsyncClient:
+    """A connector's httpx2 client: redirects off, and every request it
+    sends (the OAuth sign-in's included) checked first. ``transport``
+    replaces the network (tests); ``answered`` keeps the error status its
+    latest message was given."""
+    return httpx2.AsyncClient(
         headers=headers,
-        timeout=timeout or httpx.Timeout(TIMEOUT_S, read=CALL_TIMEOUT_S),
+        timeout=timeout or httpx2.Timeout(TIMEOUT_S, read=CALL_TIMEOUT_S),
         auth=auth,
         follow_redirects=False,
         transport=transport,
-        event_hooks={"request": [_check_request]},
+        event_hooks={
+            "request": [_check_request, *([answered.sent] if answered is not None else [])],
+            "response": [answered.note] if answered is not None else [],
+        },
     )
 
 
@@ -243,48 +297,58 @@ async def open_session(
     sign_in: SignIn,
     transport: Transport,
     *,
-    http_transport: Optional[httpx.AsyncBaseTransport] = None,
-    auth: Optional[httpx.Auth] = None,
-) -> AsyncIterator[Tuple["ClientSession", "InitializeResult"]]:
-    """An initialized session with the server. ``auth`` signs in with OAuth;
-    ``http_transport`` replaces the network (tests)."""
-    from mcp import ClientSession
+    http_transport: Optional[httpx2.AsyncBaseTransport] = None,
+    auth: Optional[httpx2.Auth] = None,
+) -> AsyncIterator["Client"]:
+    """The SDK's client, connected to the server. ``auth`` signs in with
+    OAuth; ``http_transport`` replaces the network (tests). A failure, while
+    connecting or in what the caller does with the client, is raised as a
+    ``ConnectorError`` in words for the owner (``failure``)."""
+    from mcp import Client
     from mcp.client.sse import sse_client
     from mcp.client.streamable_http import streamable_http_client
     from mcp.types import Implementation
 
     from core.approot import app_version
 
-    info = Implementation(name="OpenCompany", version=app_version())
-    limit = timedelta(seconds=TIMEOUT_S)
-    if transport == "streamable_http":
-        async with http_client(sign_in.headers(), transport=http_transport, auth=auth) as http:
-            async with streamable_http_client(url, http_client=http) as (read, write, _session_id):
-                async with ClientSession(read, write, read_timeout_seconds=limit, client_info=info) as session:
-                    yield session, await session.initialize()
-        return
+    answered = _Answered()
+    options: Dict[str, Any] = {
+        "read_timeout_seconds": TIMEOUT_S,
+        "client_info": Implementation(name="OpenCompany", version=app_version()),
+        # See the module docstring; each call opens its own connection, so
+        # there is nothing for the SDK's response cache to serve either.
+        "validate_tool_results": False,
+        "cache": None,
+    }
+    try:
+        if transport == "streamable_http":
+            async with http_client(sign_in.headers(), transport=http_transport, auth=auth, answered=answered) as http:
+                async with Client(streamable_http_client(url, http_client=http), **options) as client:
+                    yield client
+            return
 
-    def factory(headers=None, timeout=None, auth=None) -> httpx.AsyncClient:
-        # The SDK's own factory follows redirects.
-        return http_client(headers or {}, transport=http_transport, auth=auth, timeout=timeout)
+        def factory(headers=None, timeout=None, auth=None) -> httpx2.AsyncClient:
+            # The SDK's own factory follows redirects.
+            return http_client(headers or {}, transport=http_transport, auth=auth, timeout=timeout, answered=answered)
 
-    async with sse_client(
-        url, headers=sign_in.headers(), timeout=TIMEOUT_S, sse_read_timeout=CALL_TIMEOUT_S, httpx_client_factory=factory, auth=auth
-    ) as (read, write):
-        async with ClientSession(read, write, read_timeout_seconds=limit, client_info=info) as session:
-            yield session, await session.initialize()
+        stream = sse_client(
+            url, headers=sign_in.headers(), timeout=TIMEOUT_S, sse_read_timeout=CALL_TIMEOUT_S, httpx_client_factory=factory, auth=auth
+        )
+        # The SSE transport belongs to the session-based revisions.
+        async with Client(stream, mode="legacy", **options) as client:
+            yield client
+    except Exception as exc:  # noqa: BLE001 - put into words for the owner
+        raise failure(exc, urlsplit(url).hostname or url, answered.status) from None
 
 
-async def list_tools(session: "ClientSession") -> List["Tool"]:
+async def list_tools(client: "Client") -> List["Tool"]:
     """Every page of the server's tools, up to ``MAX_TOOLS``."""
-    from mcp.types import PaginatedRequestParams
-
     tools: List["Tool"] = []
     cursor: Optional[str] = None
     while len(tools) < MAX_TOOLS:
-        page = await session.list_tools(params=PaginatedRequestParams(cursor=cursor) if cursor else None)
+        page = await client.list_tools(cursor=cursor)
         tools.extend(page.tools)
-        cursor = page.nextCursor
+        cursor = page.next_cursor
         if not cursor:
             break
     return tools[:MAX_TOOLS]
@@ -295,23 +359,24 @@ async def read_server(
     sign_in: SignIn,
     transport: Transport,
     *,
-    http_transport: Optional[httpx.AsyncBaseTransport] = None,
-    auth: Optional[httpx.Auth] = None,
+    http_transport: Optional[httpx2.AsyncBaseTransport] = None,
+    auth: Optional[httpx2.Auth] = None,
 ) -> Discovery:
     """Connect over ``transport`` and read what the server offers."""
-    async with open_session(url, sign_in, transport, http_transport=http_transport, auth=auth) as (session, init):
-        tools = await list_tools(session)
-    server = init.serverInfo
+    async with open_session(url, sign_in, transport, http_transport=http_transport, auth=auth) as client:
+        tools = await list_tools(client)
+        # A server need not say who it is in the 2026-07-28 revision.
+        server, instructions = client.server_info, client.instructions
     return Discovery(
         transport=transport,
-        server={"name": server.name, "title": server.title, "version": server.version},
-        instructions=(init.instructions or None),
+        server={"name": server.name, "title": server.title, "version": server.version} if server is not None else {},
+        instructions=(instructions or None),
         tools=tools,
     )
 
 
 async def discover(
-    url: str, sign_in: SignIn, *, http_transport: Optional[httpx.AsyncBaseTransport] = None, auth: Optional[httpx.Auth] = None
+    url: str, sign_in: SignIn, *, http_transport: Optional[httpx2.AsyncBaseTransport] = None, auth: Optional[httpx2.Auth] = None
 ) -> Discovery:
     """A new connector's first read: streamable HTTP, else the older SSE
     transport, within ``DISCOVER_S`` in all. Raises ``ConnectorError`` with
@@ -335,8 +400,8 @@ async def read_again(
     sign_in: SignIn,
     transport: Transport,
     *,
-    http_transport: Optional[httpx.AsyncBaseTransport] = None,
-    auth: Optional[httpx.Auth] = None,
+    http_transport: Optional[httpx2.AsyncBaseTransport] = None,
+    auth: Optional[httpx2.Auth] = None,
 ) -> Discovery:
     """Read a saved connector's server again (Test, Refresh), within
     ``DISCOVER_S``."""
@@ -351,10 +416,11 @@ async def read_again(
 @dataclass
 class CallResult:
     """What a tool answered: its text for the model, its structured result
-    when it gave one, and whether it says the call failed."""
+    when it gave one (an object; any JSON value from a server that speaks
+    2026-07-28), and whether it says the call failed."""
 
     text: str
-    structured: Optional[Dict[str, Any]]
+    structured: Any
     is_error: bool
 
 
@@ -397,60 +463,84 @@ async def call_tool(
     name: str,
     arguments: Dict[str, Any],
     *,
-    http_transport: Optional[httpx.AsyncBaseTransport] = None,
-    auth: Optional[httpx.Auth] = None,
+    http_transport: Optional[httpx2.AsyncBaseTransport] = None,
+    auth: Optional[httpx2.Auth] = None,
 ) -> CallResult:
-    """Call one of the server's tools, within ``CALL_TIMEOUT_S``, as a plain
-    ``tools/call``: ``ClientSession.call_tool`` would check the result
-    against an output schema the server sends at call time (see the module
-    docstring)."""
-    from mcp import types
-
+    """Call one of the server's tools, within ``CALL_TIMEOUT_S``. The result
+    is not checked against an output schema (see the module docstring)."""
     host = await check_server(url)
-    request = types.ClientRequest(types.CallToolRequest(params=types.CallToolRequestParams(name=name, arguments=arguments)))
     try:
         async with asyncio.timeout(CALL_TIMEOUT_S):
-            async with open_session(url, sign_in, transport, http_transport=http_transport, auth=auth) as (session, _init):
-                result = await session.send_request(
-                    request, types.CallToolResult, request_read_timeout_seconds=timedelta(seconds=CALL_TIMEOUT_S)
-                )
+            async with open_session(url, sign_in, transport, http_transport=http_transport, auth=auth) as client:
+                result = await client.call_tool(name, arguments, read_timeout_seconds=CALL_TIMEOUT_S)
     except Exception as exc:  # noqa: BLE001 - described below, in words for the owner
         raise failure(exc, host) from None
-    return CallResult(text=result_text(result), structured=result.structuredContent, is_error=bool(result.isError))
+    return CallResult(text=result_text(result), structured=result.structured_content, is_error=bool(result.is_error))
 
 
-def failure(exc: BaseException, host: str) -> ConnectorError:
+def failure(exc: BaseException, host: str, status: Optional[int] = None) -> ConnectorError:
     """The error to raise for a failed connection: one of ours as it was
     raised (a sign-in only the owner can redo stays ``SignInNeeded``), any
-    other in words for the owner."""
+    other in words for the owner. ``status``: see ``describe``."""
     while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
         exc = exc.exceptions[0]
-    return exc if isinstance(exc, ConnectorError) else ConnectorError(describe(exc, host))
+    return exc if isinstance(exc, ConnectorError) else ConnectorError(describe(exc, host, status))
 
 
-def describe(exc: Optional[BaseException], host: str) -> str:
-    """A failure to reach or read a server, in words for the owner."""
-    from mcp.shared.exceptions import McpError
+#: What the SDK's streamable transport says in place of an answer that was
+#: no JSON-RPC message (the POST handler in mcp/client/streamable_http.py):
+#: an error status with no JSON-RPC body, a redirect it did not follow, a
+#: body of another kind. The status, or the last line of ``describe``, says
+#: more to the owner than these do.
+_STAND_INS = frozenset({"Not Found", "Session terminated", "Server returned an error response"})
+_STAND_IN_STARTS = ("Redirect to ", "Unexpected content type", "Failed to parse JSON response")
+
+
+def _server_said(exc: Optional[BaseException]) -> Optional[str]:
+    """The server's own JSON-RPC error message, or None when ``exc`` is not
+    one: a timeout, or the SDK's stand-in for an answer it could not read."""
+    from mcp.shared.exceptions import MCPError, RequestTimeoutError
+
+    if not isinstance(exc, MCPError) or isinstance(exc, RequestTimeoutError):
+        return None
+    message = exc.error.message
+    if message in _STAND_INS or message.startswith(_STAND_IN_STARTS):
+        return None
+    return message
+
+
+def describe(exc: Optional[BaseException], host: str, status: Optional[int] = None) -> str:
+    """A failure to reach or read a server, in words for the owner.
+    ``status`` is the error status the server gave the latest message of the
+    connection that failed (``_Answered``), when it gave one. A refused
+    sign-in is named first; then the server's own words, which it may send
+    with an error status; then the status; then what the failure was."""
+    from mcp.client.auth import OAuthFlowError
+    from mcp.shared.exceptions import RequestTimeoutError
 
     while isinstance(exc, BaseExceptionGroup) and exc.exceptions:
         exc = exc.exceptions[0]
     if isinstance(exc, ConnectorError):
         return str(exc)
-    if isinstance(exc, httpx.HTTPStatusError):
+    if isinstance(exc, OAuthFlowError):
+        return f"Signing in to {host} failed: {exc}"
+    if isinstance(exc, httpx2.HTTPStatusError):
         status = exc.response.status_code
-        if status in (401, 403):
-            return f"{host} refused the sign-in (HTTP {status}). Check the token or header."
+    if status in (401, 403):
+        return f"{host} refused the sign-in (HTTP {status}). Check the token or header."
+    said = _server_said(exc)
+    if said is not None:
+        return f"{host} refused the request: {said}"
+    if status is not None and status >= 300:
         if status == 404:
             return f"{host} has no MCP server at that address (HTTP 404). Check the URL's path."
-        if 300 <= status < 400:
-            return f"{host} sent the connection elsewhere (HTTP {status}). Connectors don't follow redirects: use the address it points to."
+        if status < 400:
+            return f"{host} sent the connection elsewhere (HTTP {status}). Use the address it points to."
         return f"{host} answered with an error (HTTP {status})."
-    if isinstance(exc, (httpx.TimeoutException, TimeoutError)):
+    if isinstance(exc, (httpx2.TimeoutException, TimeoutError, RequestTimeoutError)):
         return f"{host} didn't answer in time."
-    if isinstance(exc, httpx.ConnectError):
+    if isinstance(exc, httpx2.ConnectError):
         return f"Couldn't connect to {host}. Check that the server is running."
-    if isinstance(exc, McpError):
-        return f"{host} refused the request: {exc.error.message}"
     return f"{host} didn't answer as an MCP server."
 
 
@@ -461,8 +551,8 @@ def snapshot(tool: "Tool") -> Dict[str, Any]:
         "name": tool.name,
         "title": tool.title or (annotations.title if annotations else None),
         "description": (tool.description or "")[:MAX_DESCRIPTION],
-        "input_schema": tool.inputSchema,
-        "read_only": bool(annotations and annotations.readOnlyHint is True),
+        "input_schema": tool.input_schema,
+        "read_only": bool(annotations and annotations.read_only_hint is True),
     }
 
 

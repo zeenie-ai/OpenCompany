@@ -28,8 +28,9 @@ async def sign_in_callback(
     state: Optional[str] = Query(None),
     error: Optional[str] = Query(None),
     error_description: Optional[str] = Query(None),
+    iss: Optional[str] = Query(None),
 ) -> HTMLResponse:
-    ok, message = await finish(state or "", code=code, error=error_description or error)
+    ok, message = await finish(state or "", code=code, error=error_description or error, iss=iss)
     page = render_oauth_callback_html("mcp", status="success" if ok else "error", message=message, color_hex=_COLOR, title="Signed in")
     return HTMLResponse(content=page, status_code=200)
 

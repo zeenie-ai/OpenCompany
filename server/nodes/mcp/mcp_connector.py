@@ -54,7 +54,8 @@ class McpToolInput(BaseModel):
 
 class McpToolOutput(BaseModel):
     text: str = ""
-    structured: Optional[Dict[str, Any]] = None
+    #: An object; any JSON value from a server that speaks MCP 2026-07-28.
+    structured: Optional[Any] = None
 
 
 async def load_connectors(params: Optional[Dict[str, Any]] = None) -> List[Dict[str, str]]:

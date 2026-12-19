@@ -20,6 +20,14 @@ dependencies = [
 
     # HTTP/WebSocket
     "httpx>=0.28.0",
+    # The HTTP client under the MCP SDK (version 2 of the SDK moved to it from
+    # httpx). The custom connectors' client (nodes/mcp/) builds its own
+    # httpx2 client for the SDK and catches httpx2's errors, so it is
+    # declared here, not left to arrive through the SDK. Starlette's
+    # TestClient (FastAPI's) uses it too, and warns with
+    # StarletteDeprecationWarning when it falls back to httpx. httpx stays
+    # the client of everything else.
+    "httpx2>=2.10.0",
     # Security floor: <2026.10.19 bundles emSign root CAs whose intermediate
     # CA keys were compromised (GHSA-6q48-6c7w-9gw2). httpx, and the LLM SDKs
     # built on it, verify TLS against this bundle; declared explicitly because
@@ -211,22 +219,26 @@ dependencies = [
     # RLM (Recursive Language Models) agent
     "rlms>=0.1.1",
 
-    # MCP (Model Context Protocol) — host server for spawned CLI sessions
-    # to discover and call OpenCompany tools (mcp__opencompany__*) the same way
-    # VSCode's Claude Code extension does.
+    # MCP (Model Context Protocol), the official SDK, version 2. Three places
+    # use it: the server spawned CLI agents call back into
+    # (services/cli_agent/mcp_server.py, mcp__opencompany__* tools), the
+    # server outside products connect to (services/mcp_server/), and the
+    # client side of custom connectors (nodes/mcp/). Version 2 speaks the
+    # 2026-07-28 revision of the protocol as well as the earlier ones, and
+    # its HTTP layer is httpx2 (httpx stays a dependency of our own).
     #
-    # Capped below 2.0 deliberately. `services/cli_agent/mcp_server.py` imports
-    # `mcp.server.fastmcp.FastMCP`, which 2.0.0 (released 2026-07-28) removed;
-    # taking it unpinned fails that module at import with ModuleNotFoundError.
-    # uv.lock is committed now (the desktop build syncs ``--frozen`` against
-    # it), but ``predeploy.yml`` still runs a plain ``uv sync`` for the npm
-    # path, so keep the floor bounded: an unbounded constraint let an upstream
-    # major release break the build with no change on our side -- which is
-    # exactly what happened. Lift the cap together with the FastMCP migration.
-    # Security floor: <1.30.0 carries GHSA-84m7-p3x7-pcfv (CVE-2026-59951),
-    # unbounded StreamableHTTP session accumulation (resource exhaustion).
-    # Do not lower without checking that advisory.
-    "mcp>=1.30.0,<2",
+    # Capped below 3.0 deliberately. A major release of this SDK removes and
+    # renames what we call: 2.0.0 (2026-07-28) removed
+    # `mcp.server.fastmcp.FastMCP`, and taking it unpinned failed
+    # `services/cli_agent/mcp_server.py` at import. uv.lock is committed (the
+    # desktop build syncs ``--frozen`` against it), but ``predeploy.yml``
+    # still runs a plain ``uv sync`` for the npm path, so an unbounded
+    # constraint lets an upstream major release break the build with no
+    # change on our side. Lift the cap together with that migration.
+    # Security floor: 2.x before 2.2.0 carries GHSA-84m7-p3x7-pcfv
+    # (CVE-2026-59951), unbounded StreamableHTTP session accumulation
+    # (resource exhaustion). Do not lower without checking that advisory.
+    "mcp>=2.4.0,<3",
 
     # PTY transports — drive `claude` interactive TUI cross-platform.
     # POSIX uses ptyprocess (wraps forkpty) for `loop.add_reader`-friendly
@@ -291,10 +303,6 @@ dev = [
     "pytest-cov>=6.0.0",
     "respx>=0.21.0",
     "ruff>=0.8.0",
-    # starlette.testclient (FastAPI's TestClient) uses httpx2 and warns with
-    # StarletteDeprecationWarning when it falls back to httpx; Starlette's own
-    # "full" extra asks for httpx2>=2.0.0. Tests only: httpx stays a runtime dep.
-    "httpx2>=2.0.0",
 ]
 
 [tool.pytest.ini_options]

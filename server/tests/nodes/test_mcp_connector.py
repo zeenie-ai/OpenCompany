@@ -1,6 +1,6 @@
 """Custom MCP connectors (nodes/mcp): where one may connect, what is kept,
 and the Connectors page's commands against a real MCP server (the SDK's own
-FastMCP, in process, through httpx's ASGI transport: no network)."""
+server, in process, through httpx2's ASGI transport: no network)."""
 
 from __future__ import annotations
 
@@ -17,8 +17,9 @@ from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, parse_qsl, urlsplit
 
 import httpx
+import httpx2
 import pytest
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from mcp.types import Tool, ToolAnnotations
 
 from nodes.mcp import _client, _handlers, _oauth, mcp_connector
@@ -92,10 +93,10 @@ def auth(monkeypatch):
     return fake
 
 
-def orders_server(*, refund: bool = False, instructions: str = "Look an order up before replying.") -> FastMCP:
-    server = FastMCP("Orders", instructions=instructions, stateless_http=True, json_response=True)
+def orders_server(*, refund: bool = False, instructions: str = "Look an order up before replying.") -> MCPServer:
+    server = MCPServer("Orders", instructions=instructions, version="1", log_level=None)
 
-    @server.tool(title="Look up an order", annotations=ToolAnnotations(readOnlyHint=True))
+    @server.tool(title="Look up an order", annotations=ToolAnnotations(read_only_hint=True))
     def lookup_order(order: str) -> str:
         """What an order holds."""
         return f"Order {order}: 2 books"
@@ -115,34 +116,40 @@ def orders_server(*, refund: bool = False, instructions: str = "Look an order up
     return server
 
 
-class Recording(httpx.AsyncBaseTransport):
+class Recording(httpx2.AsyncBaseTransport):
     """The server's transport, keeping each request it carried."""
 
-    def __init__(self, inner: httpx.AsyncBaseTransport) -> None:
+    def __init__(self, inner: httpx2.AsyncBaseTransport) -> None:
         self.inner = inner
-        self.requests: List[httpx.Request] = []
+        self.requests: List[httpx2.Request] = []
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         return await self.inner.handle_async_request(request)
 
 
-class Answering(httpx.AsyncBaseTransport):
+class Answering(httpx2.AsyncBaseTransport):
     """A server that answers every request with one status."""
 
     def __init__(self, status: int, headers: Dict[str, str] | None = None) -> None:
         self.status, self.headers = status, headers or {}
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        return httpx.Response(self.status, headers=self.headers, request=request)
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(self.status, headers=self.headers, request=request)
 
 
-class Refusing(httpx.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("connection refused", request=request)
+class Refusing(httpx2.AsyncBaseTransport):
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("connection refused", request=request)
 
 
-def connect_through(monkeypatch, transport: httpx.AsyncBaseTransport) -> None:
+def served(server: MCPServer) -> httpx2.ASGITransport:
+    """The server's HTTP app, one request at a time: no session to keep and
+    plain JSON answers, which an in-process transport can carry."""
+    return httpx2.ASGITransport(app=server.streamable_http_app(stateless_http=True, json_response=True))
+
+
+def connect_through(monkeypatch, transport: httpx2.AsyncBaseTransport) -> None:
     monkeypatch.setattr(_handlers, "discover", functools.partial(_client.discover, http_transport=transport))
     monkeypatch.setattr(_handlers, "read_again", functools.partial(_client.read_again, http_transport=transport))
     monkeypatch.setattr(_handlers, "start_sign_in", functools.partial(_oauth.start_sign_in, http_transport=transport))
@@ -150,8 +157,8 @@ def connect_through(monkeypatch, transport: httpx.AsyncBaseTransport) -> None:
 
 
 @contextlib.asynccontextmanager
-async def serving(monkeypatch, server: FastMCP):
-    transport = Recording(httpx.ASGITransport(app=server.streamable_http_app()))
+async def serving(monkeypatch, server: MCPServer):
+    transport = Recording(served(server))
     connect_through(monkeypatch, transport)
     async with server.session_manager.run():
         yield transport
@@ -293,27 +300,32 @@ def elsewhere():
     server.server_close()
 
 
-class OutputSchemaServer(httpx.AsyncBaseTransport):
-    """A bare MCP server (JSON-RPC over HTTP) with one tool, ``lookup``,
-    whose output schema is ``output_schema``."""
+class OutputSchemaServer(httpx2.AsyncBaseTransport):
+    """A bare MCP server (JSON-RPC over HTTP, sessions only) with one tool,
+    ``lookup``, whose output schema is ``output_schema``."""
 
     def __init__(self, output_schema: Dict[str, Any]) -> None:
         self.output_schema = output_schema
+        self.methods: List[str] = []
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         if request.method != "POST":
-            return httpx.Response(405, request=request)
+            return httpx2.Response(405, request=request)
         message = json.loads(await request.aread())
         if "id" not in message:  # a notification
-            return httpx.Response(202, request=request)
+            return httpx2.Response(202, request=request)
+        self.methods.append(message["method"])
         if message["method"] == "initialize":
             version = message["params"]["protocolVersion"]
             result = {"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "Orders", "version": "1"}}
         elif message["method"] == "tools/list":
             result = {"tools": [{"name": "lookup", "inputSchema": {"type": "object"}, "outputSchema": self.output_schema}]}
-        else:
+        elif message["method"] == "tools/call":
             result = {"content": [{"type": "text", "text": "found"}], "structuredContent": {"order": "A1"}, "isError": False}
-        return httpx.Response(200, json={"jsonrpc": "2.0", "id": message["id"], "result": result}, request=request)
+        else:
+            error = {"code": -32601, "message": "Method not found"}
+            return httpx2.Response(200, json={"jsonrpc": "2.0", "id": message["id"], "error": error}, request=request)
+        return httpx2.Response(200, json={"jsonrpc": "2.0", "id": message["id"], "result": result}, request=request)
 
 
 class TestARefIsFollowedOnlyInsideItsSchema:
@@ -334,6 +346,73 @@ class TestARefIsFollowedOnlyInsideItsSchema:
         result = await _client.call_tool(URL, SignIn(), "streamable_http", "lookup", {"order": "A1"}, http_transport=server)
         assert (result.text, result.structured, result.is_error) == ("found", {"order": "A1"}, False)
         assert elsewhere.hits == []
+        # It asked in the newest revision first, then opened a session; the
+        # call went out without asking the server for its tools again.
+        assert server.methods == ["server/discover", "initialize", "tools/call"]
+
+
+class KeepsASession(httpx2.AsyncBaseTransport):
+    """A bare MCP server that keeps a session, as many do: it knows nothing
+    of the newest revision, refuses the stream a connection also opens (GET)
+    and the request that ends its session (DELETE) with 405, and answers a
+    tool call with ``answer``."""
+
+    def __init__(self, answer: Dict[str, Any]) -> None:
+        self.answer = answer
+        self.ended = 0
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        if request.method != "POST":
+            self.ended += request.method == "DELETE"
+            return httpx2.Response(405, request=request)
+        message = json.loads(await request.aread())
+        if "id" not in message:  # a notification
+            return httpx2.Response(202, request=request)
+        if message["method"] == "initialize":
+            version = message["params"]["protocolVersion"]
+            result = {"protocolVersion": version, "capabilities": {"tools": {}}, "serverInfo": {"name": "Orders", "version": "1"}}
+            return httpx2.Response(200, json={"jsonrpc": "2.0", "id": message["id"], "result": result}, headers={"mcp-session-id": "s1"}, request=request)
+        if message["method"] == "tools/call":
+            answer = dict(self.answer)
+            if "error" in answer:
+                answer["json"] = {"jsonrpc": "2.0", "id": message["id"], "error": answer.pop("error")}
+            return httpx2.Response(request=request, **answer)
+        error = {"code": -32600, "message": "Bad Request: Missing session ID"}
+        return httpx2.Response(400, json={"jsonrpc": "2.0", "id": message["id"], "error": error}, request=request)
+
+
+class TestWhatAFailedCallSays:
+    """A failure is put into words from the answer to the message that
+    failed: not from the stream, the request that ends the session, or the
+    first question a connection asks."""
+
+    async def call(self, **answer: Any) -> Tuple[str, KeepsASession]:
+        server = KeepsASession(answer)
+        with pytest.raises(ConnectorError) as raised:
+            await _client.call_tool(URL, SignIn(), "streamable_http", "lookup", {"order": "A1"}, http_transport=server)
+        return str(raised.value), server
+
+    async def test_the_servers_own_words_for_a_call_it_refuses(self):
+        said, server = await self.call(status_code=200, error={"code": -32602, "message": "Unknown order A1"})
+        assert said == "127.0.0.1 refused the request: Unknown order A1"
+        # The session was ended, and that request's 405 is not what the owner reads.
+        assert server.ended == 1
+
+    async def test_its_words_stay_when_it_sends_them_with_an_error_status(self):
+        said, _ = await self.call(status_code=400, error={"code": -32602, "message": "Unknown order A1"})
+        assert said == "127.0.0.1 refused the request: Unknown order A1"
+
+    async def test_an_error_status_without_them_is_named(self):
+        said, _ = await self.call(status_code=500, text="upstream is down")
+        assert said == "127.0.0.1 answered with an error (HTTP 500)."
+        said, _ = await self.call(status_code=403, json={"error": "forbidden"})
+        assert said == "127.0.0.1 refused the sign-in (HTTP 403). Check the token or header."
+
+    async def test_an_answer_that_is_no_mcp_message(self):
+        said, _ = await self.call(status_code=200, html="<html>Welcome</html>")
+        assert said == "127.0.0.1 didn't answer as an MCP server."
+        said, _ = await self.call(status_code=200, json={"orders": []})
+        assert said == "127.0.0.1 didn't answer as an MCP server."
 
 
 class TestTheConnectorsPage:
@@ -377,10 +456,9 @@ class TestTheConnectorsPage:
         assert await add() == {"success": False, "error": "Couldn't connect to 127.0.0.1. Check that the server is running."}
         connect_through(monkeypatch, Answering(401))
         assert await add() == {"success": False, "error": "127.0.0.1 refused the sign-in (HTTP 401). Check the token or header."}
-        # A redirect is not followed: the sign-in stays with the host the owner named.
+        # A redirect to another host is not followed: the sign-in stays with the host the owner named.
         connect_through(monkeypatch, Answering(307, {"location": "https://elsewhere.example/mcp"}))
-        result = await add()
-        assert result["success"] is False and "Connectors don't follow redirects" in result["error"]
+        assert await add() == {"success": False, "error": "127.0.0.1 sent the connection elsewhere (HTTP 307). Use the address it points to."}
         assert auth.rows == {}
 
     async def test_a_second_connector_needs_its_own_name(self, auth, monkeypatch):
@@ -574,22 +652,27 @@ class TestInHires:
         assert await _apps(graph, built.parameters, Connections(auth)) == []
 
 
-class SignsIn(httpx.AsyncBaseTransport):
+class SignsIn(httpx2.AsyncBaseTransport):
     """The MCP server behind OAuth, with an authorization server at
     ``issuer``: its metadata, client registration, and tokens for the code
     "the-code" or a refresh token it gave; 401 for a request without an
     access token it gave."""
 
-    def __init__(self, inner: httpx.AsyncBaseTransport, *, issuer: str = SERVER) -> None:
+    def __init__(self, inner: httpx2.AsyncBaseTransport, *, issuer: str = SERVER, metadata: bool = True) -> None:
         self.inner, self.issuer = inner, issuer
+        #: Whether it publishes its authorization server's metadata. An older
+        #: server does not: its endpoints are the usual ones on its own host.
+        self.metadata = metadata
         self.access: set = set()
         self.refresh: set = set()
         self.issued = self.refreshed = 0
         #: What its tokens come with: an expiry, and a refresh token.
         self.expires_in: int | None = 3600
         self.gives_refresh = True
+        #: What the client last registered as.
+        self.registered: Dict[str, Any] = {}
 
-    def _tokens(self, request: httpx.Request) -> httpx.Response:
+    def _tokens(self, request: httpx2.Request) -> httpx2.Response:
         self.issued += 1
         access, refresh = f"access-{self.issued}", f"refresh-{self.issued}"
         self.access.add(access)
@@ -599,18 +682,21 @@ class SignsIn(httpx.AsyncBaseTransport):
         if self.gives_refresh:
             self.refresh.add(refresh)
             body["refresh_token"] = refresh
-        return httpx.Response(200, json=body, request=request)
+        return httpx2.Response(200, json=body, request=request)
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         await request.aread()
         path = request.url.path
         if path.startswith("/.well-known/oauth-protected-resource"):
-            return httpx.Response(200, json={"resource": URL, "authorization_servers": [f"{self.issuer}/"]}, request=request)
+            return httpx2.Response(200, json={"resource": URL, "authorization_servers": [f"{self.issuer}/"]}, request=request)
+        if path.startswith("/.well-known/") and not self.metadata:
+            return httpx2.Response(404, request=request)
         if path == "/.well-known/oauth-authorization-server":
             endpoints = {"issuer": f"{SERVER}/", "authorization_endpoint": f"{SERVER}/authorize", "token_endpoint": f"{SERVER}/token"}
-            return httpx.Response(200, json={**endpoints, "registration_endpoint": f"{SERVER}/register"}, request=request)
+            return httpx2.Response(200, json={**endpoints, "registration_endpoint": f"{SERVER}/register"}, request=request)
         if path == "/register":
-            return httpx.Response(201, json={**json.loads(request.content), "client_id": "client-1"}, request=request)
+            self.registered = json.loads(request.content)
+            return httpx2.Response(201, json={**self.registered, "client_id": "client-1"}, request=request)
         if path == "/token":
             form = dict(parse_qsl(request.content.decode()))
             if form.get("grant_type") == "authorization_code" and form.get("code") == "the-code":
@@ -618,16 +704,16 @@ class SignsIn(httpx.AsyncBaseTransport):
             if form.get("grant_type") == "refresh_token" and form.get("refresh_token") in self.refresh:
                 self.refreshed += 1
                 return self._tokens(request)
-            return httpx.Response(400, json={"error": "invalid_grant"}, request=request)
+            return httpx2.Response(400, json={"error": "invalid_grant"}, request=request)
         if request.headers.get("authorization", "").removeprefix("Bearer ") not in self.access:
             challenge = f'Bearer resource_metadata="{SERVER}/.well-known/oauth-protected-resource/mcp"'
-            return httpx.Response(401, headers={"WWW-Authenticate": challenge}, request=request)
+            return httpx2.Response(401, headers={"WWW-Authenticate": challenge}, request=request)
         return await self.inner.handle_async_request(request)
 
 
 @contextlib.asynccontextmanager
-async def behind_sign_in(monkeypatch, server: FastMCP, **options):
-    gate = SignsIn(httpx.ASGITransport(app=server.streamable_http_app()), **options)
+async def behind_sign_in(monkeypatch, server: MCPServer, **options):
+    gate = SignsIn(served(server), **options)
     connect_through(monkeypatch, gate)
     async with server.session_manager.run():
         yield gate
@@ -650,7 +736,7 @@ class TestOAuth:
     """Signing in on the server's own page (nodes/mcp/_oauth.py)."""
 
     async def test_add_signs_in_on_the_servers_page_then_keeps_it(self, auth, monkeypatch):
-        async with behind_sign_in(monkeypatch, orders_server()):
+        async with behind_sign_in(monkeypatch, orders_server()) as gate:
             started = await add(sign_in={"kind": "oauth"})
             assert started["success"] and started["ref"] == "mcp:orders"
             address = started["sign_in_url"]
@@ -659,6 +745,8 @@ class TestOAuth:
             assert sent_back["code_challenge_method"] == ["S256"]
             # Nothing is kept until the owner has signed in.
             assert auth.rows == {}
+            # The sign-in comes back to this machine, so the client registered as a native one.
+            assert gate.registered["application_type"] == "native"
             page = await comes_back(address)
         assert "Orders is connected, with 2 tools." in page.text
         assert auth.meta("mcp:orders")["sign_in"] == {"kind": "oauth"}
@@ -714,6 +802,45 @@ class TestOAuth:
             gate.refresh.clear()
             assert await call() == {"success": False, "error_type": "NodeUserError", "error": "Orders needs you to sign in again: open it on the Connectors page and press Sign in again."}
 
+    async def test_a_server_that_publishes_no_sign_in_metadata_still_refreshes(self, auth, monkeypatch):
+        context = NodeContext(node_id="n1", node_type="mcpConnector", raw={})
+        async with behind_sign_in(monkeypatch, orders_server(), metadata=False) as gate:
+            await comes_back((await add(sign_in={"kind": "oauth"}))["sign_in_url"])
+            kept = json.loads(auth.rows["mcp:orders"][0])["oauth"]
+            # With no metadata, its tokens come from the usual address on its own host.
+            assert kept["authorization_server"] is None and kept["token_issuer"] == f"{SERVER}/token"
+
+            async def call() -> Dict[str, Any]:
+                return await McpConnectorNode().execute_as_tool({"order": "A1"}, LOOKUP, context)
+
+            assert (await call())["text"] == "Order A1: 2 books" and gate.refreshed == 0
+            auth.oauth["mcp:orders"]["token_expiry"] = datetime.now(timezone.utc) - timedelta(minutes=1)
+            assert (await call())["text"] == "Order A1: 2 books" and gate.refreshed == 1
+            # And a token the server stops taking before it runs out.
+            gate.access.clear()
+            assert (await call())["text"] == "Order A1: 2 books" and gate.refreshed == 2
+
+    @pytest.mark.parametrize("metadata", [True, False])
+    async def test_a_sign_in_kept_before_tokens_named_their_issuer_still_refreshes(self, auth, monkeypatch, metadata):
+        # A connector signed in before this was kept has no ``token_issuer``.
+        context = NodeContext(node_id="n1", node_type="mcpConnector", raw={})
+        async with behind_sign_in(monkeypatch, orders_server(), metadata=metadata) as gate:
+            await comes_back((await add(sign_in={"kind": "oauth"}))["sign_in_url"])
+            secret, plain = auth.rows["mcp:orders"]
+            kept = json.loads(secret)
+            del kept["oauth"]["token_issuer"]
+            auth.rows["mcp:orders"] = (json.dumps(kept), plain)
+            auth.oauth["mcp:orders"]["token_expiry"] = datetime.now(timezone.utc) - timedelta(minutes=1)
+            result = await McpConnectorNode().execute_as_tool({"order": "A1"}, LOOKUP, context)
+            assert result["text"] == "Order A1: 2 books" and gate.refreshed == 1
+
+    async def test_a_server_that_sends_the_sign_in_elsewhere_says_where(self, auth, monkeypatch):
+        connect_through(monkeypatch, Answering(307, {"location": f"{URL}/"}))
+        assert await add(sign_in={"kind": "oauth"}) == {
+            "success": False,
+            "error": f"127.0.0.1 sent the connection elsewhere (HTTP 307). Use the address it points to: {URL}/",
+        }
+
     async def test_signing_in_again_keeps_no_refresh_token_from_before(self, auth, monkeypatch):
         async with behind_sign_in(monkeypatch, orders_server()) as gate:
             await comes_back((await add(sign_in={"kind": "oauth"}))["sign_in_url"])
@@ -723,6 +850,22 @@ class TestOAuth:
             again = await _handlers.handle_mcp_connector_sign_in({"ref": "mcp:orders"}, SOCKET)
             assert "Orders is signed in again." in (await comes_back(again["sign_in_url"])).text
             assert (auth.oauth["mcp:orders"]["access_token"], auth.oauth["mcp:orders"]["refresh_token"]) == ("access-2", "")
+
+    def test_a_callback_on_an_address_of_its_own_registers_a_web_client(self):
+        assert _oauth._application_type("http://localhost:5678/api/mcp/oauth/callback") == "native"
+        assert _oauth._application_type("http://127.0.0.1:5678/api/mcp/oauth/callback") == "native"
+        assert _oauth._application_type("https://company.example/api/mcp/oauth/callback") == "web"
+
+    async def test_the_issuer_named_on_the_way_back_must_be_the_one_signed_in_with(self, auth, monkeypatch):
+        # An authorization server may name itself in the redirect (RFC 9207).
+        async with behind_sign_in(monkeypatch, orders_server()):
+            address = (await add(sign_in={"kind": "oauth"}))["sign_in_url"]
+            page = await comes_back(address, iss="https://elsewhere.example/")
+            assert "Signing in to 127.0.0.1 failed" in page.text
+            assert auth.rows == {} and auth.oauth == {}
+            # Its own name passes.
+            again = (await add(sign_in={"kind": "oauth"}))["sign_in_url"]
+            assert "Orders is connected, with 2 tools." in (await comes_back(again, iss=f"{SERVER}/")).text
 
     async def test_a_refused_sign_in_keeps_nothing(self, auth, monkeypatch):
         async with behind_sign_in(monkeypatch, orders_server()):

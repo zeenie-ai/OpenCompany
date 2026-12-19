@@ -25,28 +25,26 @@ with their expiry), and in the connector's encrypted sign-in
 (``SignIn.oauth``) the client it registered and the endpoints it found.
 
 A later connection (``connection_auth``) builds a provider from those, with
-the token's expiry and the endpoints set before first use. The SDK itself
-loads only the tokens and the client: without the expiry it would send an
-expired token and answer the 401 with a sign-in no one is there to finish.
-With them it refreshes an expired token, and the new one is kept. When the
-refresh is refused, only the owner can sign in again: the connection fails
-with ``SignInNeeded``.
-
-A token the server gave no expiry for looks valid to the SDK until the
-server refuses it, and a refusal makes it start a sign-in. So ``connect``
-renews such a token once the server refused it, and tries again.
+the token's expiry, who issued it and the endpoints set before first use.
+The SDK itself loads only the tokens and the client. Without the expiry it
+would send an expired token. Without the issuer it would not refresh one:
+it sends a refresh token only to the server the token is bound to, and
+drops one bound to none, which leaves a sign-in no one is there to finish.
+With them it refreshes a token that has run out, and one the server refuses
+before then (a token the server gave no expiry for looks valid until it is
+refused), and the new one is kept. When the refresh is refused, only the
+owner can sign in again: the connection fails with ``SignInNeeded``.
 """
 
 from __future__ import annotations
 
 import asyncio
-import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple, TypeVar
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
-import httpx
+import httpx2
 
 from core.logging import get_logger
 
@@ -54,7 +52,7 @@ from ._client import DISCOVER_S, TIMEOUT_S, ConnectorError, SignIn, check_server
 
 if TYPE_CHECKING:
     from mcp.client.auth import OAuthClientProvider
-    from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
+    from mcp.shared.auth import AuthorizationCodeResult, OAuthClientInformationFull, OAuthToken
 
 logger = get_logger(__name__)
 
@@ -76,8 +74,10 @@ def _auth() -> Any:
 
 
 def _initialize() -> Dict[str, Any]:
-    """The opening of an MCP session, as a sign-in's first request."""
-    from mcp.types import LATEST_PROTOCOL_VERSION
+    """The opening of an MCP session, as a sign-in's first request: a server
+    that wants a sign-in refuses it before reading it. It names the newest
+    revision that still opens a session (2026-07-28 has no ``initialize``)."""
+    from mcp.types.version import LATEST_HANDSHAKE_VERSION
 
     from core.approot import app_version
 
@@ -85,8 +85,17 @@ def _initialize() -> Dict[str, Any]:
         "jsonrpc": "2.0",
         "id": 0,
         "method": "initialize",
-        "params": {"protocolVersion": LATEST_PROTOCOL_VERSION, "capabilities": {}, "clientInfo": {"name": "OpenCompany", "version": app_version()}},
+        "params": {"protocolVersion": LATEST_HANDSHAKE_VERSION, "capabilities": {}, "clientInfo": {"name": "OpenCompany", "version": app_version()}},
     }
+
+
+def _application_type(redirect_uri: str) -> str:
+    """What kind of client registers (OpenID Connect registration): one whose
+    sign-in comes back to this machine is ``native``, one on an address of
+    its own is ``web``. An authorization server may refuse a callback that
+    does not fit the kind it was told."""
+    host = (urlsplit(redirect_uri).hostname or "").lower()
+    return "native" if host in ("localhost", "127.0.0.1", "::1") else "web"
 
 
 # ----- what the SDK stores through -----
@@ -175,12 +184,15 @@ def _kept(provider: "OAuthClientProvider") -> Dict[str, Any]:
     def dump(model: Any) -> Optional[Dict[str, Any]]:
         return model.model_dump(mode="json", exclude_none=True) if model is not None else None
 
+    tokens = context.current_tokens
     return {
         "client": dump(context.client_info),
         "authorization_server": dump(context.oauth_metadata),
         "resource": dump(context.protected_resource_metadata),
         "auth_server_url": context.auth_server_url,
         "scope": context.client_metadata.scope,
+        # Who issued the tokens, as the SDK named it when it kept them.
+        "token_issuer": tokens.bound_issuer if tokens is not None else None,
     }
 
 
@@ -189,10 +201,11 @@ async def sign_in(
     *,
     redirect_uri: str,
     redirect_handler: Callable[[str], Awaitable[None]],
-    callback_handler: Callable[[], Awaitable[Tuple[str, Optional[str]]]],
-    http_transport: Optional[httpx.AsyncBaseTransport] = None,
+    callback_handler: Callable[[], Awaitable["AuthorizationCodeResult"]],
+    http_transport: Optional[httpx2.AsyncBaseTransport] = None,
 ) -> SignedIn:
-    """Sign in to the server at ``url``: steps 1 and 2 above."""
+    """Sign in to the server at ``url``: steps 1 and 2 above. How long the
+    owner may take is bounded here and by ``callback_handler``."""
     from mcp.client.auth import OAuthClientProvider, OAuthFlowError
     from mcp.shared.auth import OAuthClientMetadata
 
@@ -200,16 +213,18 @@ async def sign_in(
     storage = _Memory()
     provider = OAuthClientProvider(
         server_url=url,
-        client_metadata=OAuthClientMetadata(client_name="OpenCompany", redirect_uris=[redirect_uri]),
+        client_metadata=OAuthClientMetadata(
+            client_name="OpenCompany", redirect_uris=[redirect_uri], application_type=_application_type(redirect_uri)
+        ),
         storage=storage,
         redirect_handler=redirect_handler,
         callback_handler=callback_handler,
-        timeout=SIGN_IN_S,
     )
+    answer: Optional[httpx2.Response] = None
     try:
         async with asyncio.timeout(SIGN_IN_S + 2 * TIMEOUT_S):
             async with http_client({}, transport=http_transport, auth=provider) as http:
-                async with http.stream("POST", url, json=_initialize(), headers={"Accept": "application/json, text/event-stream"}):
+                async with http.stream("POST", url, json=_initialize(), headers={"Accept": "application/json, text/event-stream"}) as answer:
                     pass
     except ConnectorError:
         raise
@@ -218,6 +233,12 @@ async def sign_in(
     except Exception as exc:  # noqa: BLE001 - described in words for the owner
         raise ConnectorError(describe(exc, host)) from None
     if storage.tokens is None:
+        if answer is not None and 300 <= answer.status_code < 400:
+            # This request follows no redirect, so say where it was sent: a
+            # server often wants its address with a slash at the end.
+            location = answer.headers.get("location")
+            where = f": {urljoin(url, location)}" if location else "."
+            raise ConnectorError(f"{host} sent the connection elsewhere (HTTP {answer.status_code}). Use the address it points to{where}")
         raise ConnectorError(f"{host} didn't ask to sign in. Choose None, or the sign-in it uses.")
     return SignedIn(auth=provider, sign_in=SignIn(kind="oauth", oauth=_kept(provider)), tokens=storage.tokens)
 
@@ -226,7 +247,7 @@ async def sign_in(
 class _Waiting:
     """A sign-in waiting for the owner's browser to come back."""
 
-    code: "asyncio.Future[Tuple[str, Optional[str]]]"
+    code: "asyncio.Future[AuthorizationCodeResult]"
     task: "Optional[asyncio.Task[str]]" = None
 
 
@@ -252,7 +273,7 @@ async def start_sign_in(
     *,
     redirect_uri: str,
     on_signed_in: Callable[[SignedIn], Awaitable[str]],
-    http_transport: Optional[httpx.AsyncBaseTransport] = None,
+    http_transport: Optional[httpx2.AsyncBaseTransport] = None,
 ) -> str:
     """Start signing in to ``url`` in the background, and return the address
     of the server's sign-in page for the owner to open, once the server
@@ -273,7 +294,7 @@ async def start_sign_in(
         if not opened.done():
             opened.set_result(address)
 
-    async def callback() -> Tuple[str, Optional[str]]:
+    async def callback() -> "AuthorizationCodeResult":
         try:
             return await asyncio.wait_for(waiting.code, SIGN_IN_S)
         except TimeoutError:
@@ -300,10 +321,14 @@ async def start_sign_in(
     raise ConnectorError(f"{urlsplit(url).hostname or url} didn't answer in time.")
 
 
-async def finish(state: str, *, code: Optional[str], error: Optional[str]) -> Tuple[bool, str]:
+async def finish(state: str, *, code: Optional[str], error: Optional[str], iss: Optional[str] = None) -> Tuple[bool, str]:
     """The owner's browser came back to ``CALLBACK_PATH``: hand the code to
     the sign-in waiting for it, then wait for it to be saved. Returns whether
-    it worked, and what the page says."""
+    it worked, and what the page says. ``iss`` is the issuer the
+    authorization server named in the redirect (RFC 9207), which the SDK
+    checks against the one it signed in with."""
+    from mcp.shared.auth import AuthorizationCodeResult
+
     waiting = _waiting.get(state)
     if waiting is None or waiting.task is None:
         return False, "This sign-in has ended. Start it again from the Connectors page."
@@ -313,7 +338,7 @@ async def finish(state: str, *, code: Optional[str], error: Optional[str]) -> Tu
         elif not code:
             waiting.code.set_exception(ConnectorError("The server sent no sign-in code. Start it again."))
         else:
-            waiting.code.set_result((code, state))
+            waiting.code.set_result(AuthorizationCodeResult(code=code, state=state, iss=iss or None))
     try:
         return True, await asyncio.wait_for(asyncio.shield(waiting.task), DISCOVER_S + 2 * TIMEOUT_S)
     except ConnectorError as exc:
@@ -341,10 +366,9 @@ def _timestamp(value: Any) -> Optional[float]:
     return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).timestamp()
 
 
-async def connection_auth(ref: str, name: str, url: str, sign_in: SignIn, *, renew: bool = False) -> Optional["OAuthClientProvider"]:
+async def connection_auth(ref: str, name: str, url: str, sign_in: SignIn) -> Optional["OAuthClientProvider"]:
     """How a saved connector's connection signs in with OAuth (None for any
-    other sign-in): the provider, with what its sign-in kept restored.
-    ``renew``: the token counts as expired, so it is refreshed first."""
+    other sign-in): the provider, with what its sign-in kept restored."""
     if sign_in.kind != "oauth":
         return None
     from mcp.client.auth import OAuthClientProvider
@@ -359,22 +383,34 @@ async def connection_auth(ref: str, name: str, url: str, sign_in: SignIn, *, ren
     except ValidationError:
         raise SignInNeeded(f"{name} needs you to sign in again: open it on the Connectors page and press Sign in again.") from None
     stored = await _auth().get_stored_oauth_tokens(ref)
-    tokens = (
-        OAuthToken(access_token=stored["access_token"], refresh_token=stored.get("refresh_token") or None, scope=stored.get("scopes") or None)
-        if stored and stored.get("access_token")
-        else None
-    )
     refuse = _needs_sign_in(name)
+    saved = _Saved(ref, client, None)
     provider = OAuthClientProvider(
         server_url=url,
-        client_metadata=OAuthClientMetadata(redirect_uris=client.redirect_uris, scope=kept.get("scope")),
-        storage=_Saved(ref, client, tokens),
+        client_metadata=OAuthClientMetadata(redirect_uris=client.redirect_uris or None, scope=kept.get("scope")),
+        storage=saved,
         redirect_handler=refuse,
         callback_handler=refuse,
     )
     context = provider.context
-    # A second ago: the SDK refreshes a token whose expiry has passed (no expiry means valid).
-    context.token_expiry_time = time.time() - 1 if renew else (_timestamp(stored.get("token_expiry")) if stored else None)
+    if stored and stored.get("access_token"):
+        # Who issued the tokens, and to which client: the SDK sends a refresh
+        # token only to the server it is bound to, and drops one bound to
+        # none. A sign-in kept before the issuer was (``token_issuer``) names
+        # it as the SDK does: the authorization server's issuer, or with no
+        # metadata the token address on the server's own host.
+        issuer = kept.get("token_issuer") or (
+            str(server.issuer) if server is not None else urljoin(context.get_authorization_base_url(url), "/token")
+        )
+        saved.tokens = OAuthToken(
+            access_token=stored["access_token"],
+            refresh_token=stored.get("refresh_token") or None,
+            scope=stored.get("scopes") or None,
+            bound_issuer=issuer,
+            bound_client_id=client.client_id,
+        )
+    # The SDK refreshes a token whose expiry has passed (no expiry means valid).
+    context.token_expiry_time = _timestamp(stored.get("token_expiry")) if stored else None
     context.oauth_metadata = server
     context.protected_resource_metadata = resource
     context.auth_server_url = kept.get("auth_server_url")
@@ -382,16 +418,8 @@ async def connection_auth(ref: str, name: str, url: str, sign_in: SignIn, *, ren
 
 
 async def connect(ref: str, name: str, url: str, sign_in: SignIn, use: Callable[[Optional["OAuthClientProvider"]], Awaitable[T]]) -> T:
-    """``use`` a connection signed in the way the connector signs in. When the
-    server refuses a token it gave no expiry for, the token is renewed and
-    ``use`` runs once more; a refused request never reached the tool."""
-    auth = await connection_auth(ref, name, url, sign_in)
-    try:
-        return await use(auth)
-    except SignInNeeded:
-        if auth is None or auth.context.token_expiry_time is not None or not auth.context.can_refresh_token():
-            raise
-    return await use(await connection_auth(ref, name, url, sign_in, renew=True))
+    """``use`` a connection signed in the way the connector signs in."""
+    return await use(await connection_auth(ref, name, url, sign_in))
 
 
 __all__ = [

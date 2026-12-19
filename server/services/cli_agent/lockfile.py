@@ -61,7 +61,7 @@ def write_ide_lockfile(
         ide_name=ide_name,
     )
 
-    # FastMCP's ``streamable_http_app()`` registers the JSON-RPC route at
+    # The MCP SDK's ``streamable_http_app()`` registers the JSON-RPC route at
     # ``/mcp`` of the sub-app; ``main.py`` mounts the sub-app at
     # ``/mcp/ide``. The absolute endpoint the claude CLI POSTs to via
     # ``--ide`` lockfile discovery is therefore ``/mcp/ide/mcp``. Older

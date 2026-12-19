@@ -514,7 +514,7 @@ class AICliService:
             #     ``PooledClaudeSession.batch_token`` so it survives
             #     across subsequent batches; ``_terminate_locked``
             #     unregisters it when the subprocess dies (drains
-            #     FastMCP tool refcounts cleanly on eviction / pool
+            #     the MCP server's tool refcounts cleanly on eviction / pool
             #     shutdown).
             #   - Warm reuse: pool rebinds the surviving warm
             #     subprocess's persistent BatchContext to this batch's

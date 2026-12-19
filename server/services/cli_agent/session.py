@@ -211,9 +211,9 @@ class AICliSession(BaseProcessSupervisor):
         )
 
     def _mcp_endpoint_url(self) -> str:
-        """Absolute URL of OpenCompany's FastMCP JSON-RPC endpoint.
+        """Absolute URL of OpenCompany's MCP JSON-RPC endpoint.
 
-        Mirrors the ``url`` written into the IDE lockfile. FastMCP serves
+        Mirrors the ``url`` written into the IDE lockfile. The MCP SDK serves
         at ``/mcp`` of the sub-app; ``main.py`` mounts it at ``/mcp/ide``;
         the JSON-RPC URL is therefore ``/mcp/ide/mcp``."""
         return f"http://127.0.0.1:{self._mcp_port}/mcp/ide/mcp"
