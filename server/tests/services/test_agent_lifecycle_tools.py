@@ -144,6 +144,20 @@ async def test_a_wait_answers_with_the_time_the_caller_may_wait(arguments, secon
 
 
 @pytest.mark.asyncio
+async def test_a_wait_with_input_already_in_the_inbox_does_not_wait():
+    """The store saw a message or a report waiting for the caller: the answer
+    carries no time to wait, so the agent workflow reads once and goes on."""
+    config = {"agent_operation": "wait_for_agents", "agent_instance_id": "lead", "agent_run_id": "run",
+              "tool_call_id": "call", "database": object()}
+    with patch("services.agent_instances.service.AgentInstanceService.execute", new_callable=AsyncMock,
+               return_value={"success": True, "status": "pending", "input_waiting": True}), \
+            patch("services.agent_instances.runtime.wake_instances", new_callable=AsyncMock):
+        result = await execute_lifecycle_tool("wait_for_agents", {"timeout_seconds": 300}, config)
+    assert result == {"success": True, "status": "pending", "timeout_seconds": 0,
+                      "note": "A message or a task result has arrived for you. It follows this answer."}
+
+
+@pytest.mark.asyncio
 async def test_a_wait_of_more_than_five_minutes_is_refused():
     result = await execute_lifecycle_tool("wait_for_agents", {"timeout_seconds": 301}, {"agent_operation": "wait_for_agents"})
     assert result["error_type"] == "invalid_tool_input"

@@ -1344,6 +1344,11 @@ class AgentInstanceService:
                         TeamTask.assigned_instance_id.in_(selected_ids), TeamTask.status.in_(["queued", "blocked", "running"]))
                         .limit(1))).first() if selected_ids else None
                     result["status"] = "pending" if pending or working or any(item.active_run_id for item in agents if item.id in selected_ids) else "idle"
+                    if result["status"] == "pending" and await self._input_waiting(session, scope):
+                        # Something for the caller arrived after its turn's
+                        # last inbox read. Its wake came before this wait
+                        # began, so the wait would sleep through it.
+                        result["input_waiting"] = True
             elif operation == "get_agent":
                 instance = await self._instance(session, str(arguments.get("agent") or ""), scope)
                 result["agent"] = _public_instance(instance)
@@ -2152,6 +2157,27 @@ class AgentInstanceService:
         if run is None or run.instance_id != instance_id or instance.active_run_id != run_id or run.fence != instance.fence or run.status != "running":
             raise InstanceError("stale_run", "This execution no longer owns the agent.")
         return instance, run
+
+    async def _input_waiting(self, session, scope: dict) -> bool:
+        """Whether the caller's next inbox read would bring it something.
+
+        Asked with that read's own rule and preconditions (``drain_messages``)
+        so the two never disagree. What the rule marks on the way is not
+        kept: the transaction is rolled back before this returns, and the
+        read that calls it writes nothing.
+        """
+        try:
+            instance, run = await self._owned_run(
+                session, str(scope.get("agent_instance_id") or ""), str(scope.get("agent_run_id") or ""))
+        except InstanceError:
+            return False
+        if instance.state != "running":
+            return False
+        try:
+            rows, _ = await self._admit_deliveries(session, instance, run, allow_tasks=False)
+            return bool(rows)
+        finally:
+            await session.rollback()
 
     async def drain_messages(self, instance_id: str, run_id: str, *, request_id: str) -> dict:
         key, fingerprint = _id("mutation_", run_id, "drain", request_id), _hash([instance_id, run_id])

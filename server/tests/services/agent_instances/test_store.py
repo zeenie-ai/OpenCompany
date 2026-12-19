@@ -73,6 +73,36 @@ async def test_wait_reads_live_state_even_when_the_call_identity_is_reused(setup
     assert (await service.execute("wait_for_agents", scope=scope, arguments=args, request_id="wait"))["status"] == "idle"
 
 
+async def test_a_wait_does_not_sleep_through_what_already_waits_for_the_caller(setup):
+    """A teammate's report reached the lead after its turn's last inbox read
+    and before the wait began. Its wake is already counted, so the wait would
+    sleep its whole time with the report in the inbox: the read says so, with
+    the inbox read's own rule and without admitting anything."""
+    db, service, scope = setup
+    lead = scope["agent_instance_id"]
+    first, second = await spawn(service, scope, "first"), await spawn(service, scope, "second")
+    await fire(service, {key: value for key, value in scope.items() if key != "agent_instance_id"}, "Find the facts", "firing-1")
+    turn = await service.claim_run(lead, request_id="turn")
+    caller = {**scope, "agent_run_id": turn["run_id"]}
+    args = {"agents": [second["agent"]["id"]]}
+    assert "input_waiting" not in await service.execute("wait_for_agents", scope=caller, arguments=args, request_id="wait")
+
+    await run_task(service, first["agent"]["id"])  # its review notice is now queued for the lead
+    waited = await service.execute("wait_for_agents", scope=caller, arguments=args, request_id="wait")
+
+    assert (waited["status"], waited["input_waiting"]) == ("pending", True)
+    async with db.get_session() as session:
+        notice, = (await session.execute(select(AgentDelivery).where(AgentDelivery.recipient_id == lead,
+            AgentDelivery.kind == "task_review"))).scalars().all()
+        assert (notice.state, notice.run_id) == ("queued", None)
+    # The turn's next inbox read brings it, and the wait after that waits again.
+    drained = await service.drain_messages(lead, turn["run_id"], request_id="boundary:1")
+    assert drained["deliveries"] == [notice.id]
+    assert "input_waiting" not in await service.execute("wait_for_agents", scope=caller, arguments=args, request_id="wait")
+    # A caller with no running turn of its own is told nothing.
+    assert "input_waiting" not in await service.execute("wait_for_agents", scope=scope, arguments=args, request_id="wait")
+
+
 async def test_review_feedback_preserves_the_inducing_peer_chain(setup):
     db, service, scope = setup
     child = await spawn(service, scope)

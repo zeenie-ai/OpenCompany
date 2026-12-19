@@ -3,7 +3,9 @@
 The wait is one durable timer that a ``wake`` Signal ends early, between two
 reads of the teammates' state. It used to be up to 30 one-second timers, each
 followed by a read that recorded the whole tool input again: 15 MB of history
-for one wait. Each scenario runs in its own subprocess, and only when
+for one wait. A read that finds a message or a report already in the turn's
+inbox allows no time (the wake for it came before the wait began), so the turn
+goes on at once. Each scenario runs in its own subprocess, and only when
 TEMPORAL_TEST_CLI names a native Temporal CLI binary.
 """
 
@@ -293,7 +295,25 @@ async def _polled(client) -> None:
     assert forced.replay_failure is not None
 
 
-_SCENARIOS = {"signal": _signal, "timer": _timer, "stop": _stop, "polled": _polled}
+async def _inbox(client) -> None:
+    """Input already waits for the turn, so the read allows no time: no timer
+    and no second read."""
+    ANSWERS[:] = ["pending"]
+    SECONDS[0] = 0
+    async with _worker(client):
+        handle = await _start(client, "inbox")
+        result = await asyncio.wait_for(handle.result(), _WAIT)
+        history = await handle.fetch_history()
+    assert result["success"], result
+    assert _has_marker(history)
+    assert not _events(history, EventType.EVENT_TYPE_TIMER_STARTED), _tail(history)
+    reads = _scheduled(history, "agent.instance.tool")
+    assert len(reads) == 1 and READS == [reads[0].activity_id], [read.activity_id for read in reads]
+    assert len(_scheduled(history, "agent.instance.admit")) == 1
+    await _replays(history)
+
+
+_SCENARIOS = {"signal": _signal, "timer": _timer, "stop": _stop, "polled": _polled, "inbox": _inbox}
 
 
 async def _main(cli: str, scenario: str) -> None:

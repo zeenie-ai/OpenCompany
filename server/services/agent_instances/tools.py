@@ -360,6 +360,12 @@ async def execute_lifecycle_tool(tool_name: str, arguments: dict, config: dict) 
         # above. The agent workflow waits that long and does not check the
         # range again.
         result["timeout_seconds"] = args.get("timeout_seconds", 0)
+        if result.pop("input_waiting", False):
+            # The caller's inbox already holds something for it. Its wake came
+            # before this wait began, so waiting would sleep through it: no
+            # wait, and the turn's next inbox read brings it.
+            result["timeout_seconds"] = 0
+            result["note"] = "A message or a task result has arrived for you. It follows this answer."
     from services.agent_instances.runtime import wake_instances
     await wake_instances(result, config)
     if OPERATIONS[operation][2] and "waits_for_child" not in OPERATIONS[operation][2]:
