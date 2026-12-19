@@ -89,7 +89,7 @@ Approval waiting is implemented; activation for ordinary new generations remains
 | `genui/` | The setup draft under the composer, and the hire itself, from a setup or a starter (below) |
 | `employee/` | One employee's page, which is the conversation with them (`EmployeeChat` over the shared chat, Talk below); the header names them. What to act on shows only while there is something to do: the drafts waiting for the owner after the conversation, and above the message box their main action while they can't read messages (Resume, Start, Retry reset while a Reset waits, or connect what is missing; `useEmployeeControl`, `PrimaryActionButton`) or Help in browser while they wait there. The conversation's Stop controls its run's owning generation; the Workspace's row offers generation Stop and Resume too |
 | `workspace/` | The Workspace dock (below), the header's Workspace button (`WorkspaceButton.tsx`), the dock's Canvas tab (which loads in its own chunk), the steps that feed its status pill (`steps.ts`) and Take over (`takeover.ts`) |
-| `settings/` | Settings pages (App access, Profile, Billing, Help, Skills, Connectors, Plugins). Catalog primitives live in `components/catalog`; Connectors embeds the shared `components/credentials/CredentialsBrowser`. Provider dialogs belong to AppShell. |
+| `settings/` | Settings pages (App access, Profile, Billing, MCP server, Help, Skills, Connectors, Plugins). Catalog primitives live in `components/catalog`; Connectors embeds the shared `components/credentials/CredentialsBrowser`. Provider dialogs belong to AppShell. |
 | `approvals/` | The drafts query, the decide mutation (optimistic), the approval broadcast listener |
 | `data/` | zod-parsed queries for employees, connectors and the profile; `employeeCache.ts`, the team's query keys and `removeEmployee` (shared with the app store's delete); `talk.ts`, Turn on Talk, Apply and the retry note (the thread itself is the shared chat's); `presentation.ts` maps server state to pills, actions and the message box's mode without deriving new rules |
 | `orb/` | The 3D orb (below) |
@@ -1433,7 +1433,7 @@ since then, which their Usage shows.
 
 A 1040x760 dialog ([settings/HomeSettings.tsx](../client/src/features/home/settings/HomeSettings.tsx))
 with a 224px nav. One `PAGES` list drives the nav and the panels. The pages
-are grouped under *Settings* (App access, Profile, Billing, Help) and
+are grouped under *Settings* (App access, Profile, Billing, MCP server, Help) and
 *Customize* (Skills, Connectors, Plugins), and the nav's search matches each page's label and
 keywords, dropping a group with no match. Opening Settings on a category
 (`openSettings('connectors', 'ai')`) only sets where the page starts:
@@ -1473,6 +1473,13 @@ changing page clears it.
   [Pricing Service](./pricing_service.md#the-cost-panel). A page picked in
   the nav slides in from 14px to the right (`slideSettingsPage`) before its
   blocks stagger in.
+- **MCP server**: how other apps that speak MCP (Claude Code, Codex, Cursor,
+  Claude's own apps) connect to talk to the owner's employees. `McpTab`
+  mounts `components/ui/McpAccessPanel.tsx`, the component Dev's Settings
+  panel mounts too: the server's address, the access keys with when each
+  was made and last used, and a new key shown once. A message such an app
+  sends shows in the employee's chat with "Sent through {name}" above it
+  ([mcp_server.md](./mcp_server.md)).
 - **Help**: Welcome guide · Replay, which closes Settings and opens the guide
   at its first step, and Get started checklist · Show, which brings the
   hidden checklist back ([onboarding.md](./onboarding.md)).
@@ -1641,7 +1648,8 @@ chat's rollback), `lib/__tests__/workflowOps.test.ts` and
 (deleting), `lib/__tests__/debouncedInvalidate.test.ts`,
 `components/ui/__tests__/CostPanel.test.tsx` (the cost panel),
 `components/ui/__tests__/EmployeeUsage.test.tsx` (one employee's usage),
-`components/ui/__tests__/TopToolbar.test.tsx` (the toolbar's Usage) and
+`components/ui/__tests__/TopToolbar.test.tsx` (the toolbar's Usage),
+`components/ui/__tests__/McpAccessPanel.test.tsx` (the MCP server panel) and
 `features/home/__tests__/homeSettings.test.tsx` (Billing mounts it).
 
 ## Known gaps

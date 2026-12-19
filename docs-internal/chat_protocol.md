@@ -150,6 +150,11 @@ All are WebSocket request/response handlers with snake_case payloads. Failures a
 `send_chat_message` with the same `client_message_id` (1 to 100 letters, digits or `_.:-`) returns the message
 and run the first call created, and dispatches nothing again.
 
+`send_chat_message` is `send_owner_message(data, principal, *, via=None, answers_held_calls=True)` sent as the
+socket's principal. The MCP server ([MCP Server](./mcp_server.md)) calls the same function as the owner of an
+access key, with `via` naming the product that sent the message and `answers_held_calls=False`: such a message
+never answers a call the lane run waits on (it gets `run_in_progress`), and it carries no options.
+
 **Options** are the choices sent with a message, an edit or a retry, kept on the run it starts
 (`ChatRun.options`): `{web?: bool, model?: "auto" | "<provider>::<model>", effort?: "low" | "high"}`. An option
 left out changes nothing.
@@ -247,7 +252,7 @@ Memory updates) still reach only that process.
 
 ```
 {id, legacy_id, role, kind, text, message, timestamp, run_key, run_id, parent_id, status, attachments,
- parts, feedback, siblings: {index, count, ids}, editable, client_message_id?,
+ parts, feedback, siblings: {index, count, ids}, editable, client_message_id?, via?: {kind, name},
  run?: {run_id, state, outcome, error?: {message, code, hint?}, steps?: [{step_id, name, state, detail?,
         duration_ms?}], duration_ms?}}
 ```
@@ -257,6 +262,9 @@ Memory updates) still reach only that process.
 - `message` equals `text`; it is kept for older readers.
 - `client_message_id` is echoed on the owner's messages that carried one, so an optimistic row and its saved row
   keep one key.
+- `via` is on a message an outside product sent for the owner through the MCP server: `kind` is `mcp` and `name`
+  is the name of the access key it used (`meta.via` on the row). The thread shows it above the message; the
+  employee is sent the message's words only.
 - `run` says how the run a message started (or answers) stood when the thread was read: its `state`, `outcome`, for
   a failed run the error with the hint the run recorded, the steps it saved, and once it has ended how long it
   worked (`duration_ms`). It is how a reload still shows that a message went unanswered and what the employee did;
@@ -610,7 +618,8 @@ are the two hosts.
   `hire_effort` ([Normal Mode](./normal_mode.md#1-the-setup-screen)). In an empty chat on Home, commands marked `suggest` show
   as cards that fill the box; the editor's chat, a console for trying chat triggers, shows none. Cmd/Ctrl+K focuses the box on Home; the editor's palette has Focus Chat.
 - **Changing the conversation** (`data/branches.ts`, `thread/turnActions.ts`): under the owner's message a hover bar
-  (`turns/UserTurn.tsx`: time, ‹ 1 / 2 › between versions, Edit, Copy; Edit opens `turns/UserEditBox.tsx` in place,
+  (`turns/UserTurn.tsx`: time, ‹ 1 / 2 › between versions, Edit, Copy, and "Sent through …" above a message an
+  outside product sent for the owner; Edit opens `turns/UserEditBox.tsx` in place,
   Enter sends, Esc cancels, ArrowUp in an empty box edits the last message); under a finished answer
   (`turns/ReplyActions.tsx`) Copy, Good and Bad (pressing again takes the rating back), Try again on the latest
   answer, ‹ 1 / 2 › between answers, what the reply cost, and the time. The cost ("$0.42", or "<$0.01") is an
@@ -759,6 +768,8 @@ What an employee sends to someone waits for the owner's OK while its workflow as
       `client_message_id` again answers the same.
     - The model reads that the owner sent a message instead of answering.
     - A message with files, or a button press, answers `run_in_progress`.
+    - So does a message an outside product sends through the MCP server: it decides no approval, and the call
+      keeps waiting for the owner.
   - **The run's clock.** The chat watchdog does not time out a run whose turn waits, and the owner's answer starts
     its window again. When the run's workflow closes, or a Reset ends its generation, the calls its turns waited on
     are cancelled (`waiting.cancel_waits`).
@@ -971,6 +982,6 @@ and server tests alike:
 | `cannot_rewind` | edit, regenerate, switch | An agent's stored conversation no longer starts the way it did when the run being undone began. |
 | `branch_unavailable` | switch | The branch's kept conversations are gone (too many branches, or too large to keep). |
 | `ui_event_rejected` | send | The element or action does not match the saved spec. |
-| `access_denied` | all | The session names no saved workflow, the socket's principal does not own it, or it is the internal worker socket. |
+| `access_denied` | all | The session names no saved workflow, the socket's principal (for a message through the MCP server, the access key's owner) does not own it, or it is the internal worker socket. |
 | `too_late` | decide | The Undo or Restore window has passed. |
 | `speech_unavailable` | transcribe_audio | No dictation provider has a stored key. |
