@@ -18,6 +18,7 @@ from services.graph_build import (
     CONTEXT_TYPE, Edge, GraphAdditions, Labels, NewNode, NodeIds, add_to_graph, context_data, context_edge,
     graph_node, label_key, main_edge, ref, skill_edge, tool_edge,
 )
+from services.task_trigger_routing import TRIGGER_NOT_FIRED
 
 
 @dataclass(frozen=True)
@@ -206,13 +207,6 @@ def _connect_lead_and_talk_tools(built: Any, workflow_id: str, lead: str, talk: 
     built.nodes, built.edges = placed.graph["nodes"], placed.graph["edges"]
     built.parameters.update(placed.parameters)
     built.node_roles.update(placed.node_ids)
-
-
-# A run holds only the trigger that started it and the nodes after it
-# (services/run_graph.py), so an edge from another trigger is in a run only
-# when that trigger started it. With this condition, false for a trigger that
-# fired, such an edge stops its node in exactly those runs.
-TRIGGER_NOT_FIRED = {"field": "result.not_triggered", "operator": "eq", "value": True}
 
 
 def _answer_talk_on_worker(built: Any, worker: str, introduction: str) -> None:

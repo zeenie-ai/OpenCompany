@@ -1112,3 +1112,144 @@ async def test_a_firing_is_answered_from_its_own_turn_not_the_sessions_last(monk
 
     assert answered == {"success": True, "result": {"response": "First answer"}, "instance_managed": True}
     assert looked == ["first", "first"] and wake.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_a_task_completed_run_reports_for_a_lead_that_answered_first(monkeypatch, real_database):
+    """The AI Employee answers its Talk message after assigning the work. When
+    the work is submitted its task event is published, and the run its Task
+    Completed trigger starts is handed the review notice of that submission,
+    which dispatch_wait follows to the turn that reads it. Each run holds only
+    its own trigger's part of the graph, as a deployed run does."""
+    import dataclasses
+    from temporalio.testing import ActivityEnvironment
+    from models.database import AgentTeam, TeamMember, WorkflowControlExecution
+    from services.agent_instances.service import AgentInstanceService
+    from services.temporal.agent_instance_workflow import (
+        bootstrap_instance, checkpoint_instance, claim_instance, complete_instance, dispatch_wait)
+    from services.temporal.trigger_listener_workflow import _build_run_graph
+    db = real_database
+    store = AgentInstanceService(db)
+    nodes = [{"id": "lead", "type": "ai_employee", "data": {}}, {"id": "orch", "type": "orchestrator_agent", "data": {}},
+             {"id": "talk", "type": "chatTrigger", "data": {}}, {"id": "done", "type": "taskTrigger", "data": {}},
+             {"id": "reply", "type": "chatReply", "data": {}}]
+    edges = [{"source": "talk", "target": "lead", "targetHandle": "input-main"},
+             {"source": "done", "target": "lead", "targetHandle": "input-task"},
+             {"source": "orch", "target": "lead", "targetHandle": "input-teammates"},
+             {"source": "lead", "target": "reply", "targetHandle": "input-main"}]
+    async with db.reserved_session() as session:
+        session.add(AgentTeam(id="team", workflow_id="wf", team_lead_node_id="lead", execution_id="wf:execution:1"))
+        session.add(TeamMember(team_id="team", agent_node_id="lead", agent_type="ai_employee", role="team_lead"))
+        session.add(TeamMember(team_id="team", agent_node_id="orch", agent_type="orchestrator_agent", role="teammate"))
+        # The whole graph the generation admitted, which no run carries.
+        session.add(WorkflowControlExecution(id="control", workflow_id="wf", generation=1, execution_id="wf:execution:1",
+            root_execution_id="wf:execution:1", status="running", idempotency_key="start", graph_hash="admitted",
+            graph_snapshot={"nodes": nodes, "edges": edges, "parameters": {"done": {"parent_node_id": "lead", "status_filter": "all"}}}))
+        await session.commit()
+    monkeypatch.setattr("core.container.container", SimpleNamespace(database=lambda: db))
+    woke = AsyncMock()
+    monkeypatch.setattr("services.agent_instances.runtime.wake_instances", woke)
+    events = []
+
+    async def emit(envelope, **_):
+        events.append(envelope.data)
+    monkeypatch.setattr("services.events.dispatch.emit", emit)
+    monkeypatch.setattr("services.status_broadcaster.get_status_broadcaster",
+                        lambda: MagicMock(broadcast=AsyncMock(), broadcast_team_event=AsyncMock()))
+
+    async def prepared(context):
+        return {"team_id": "team", "user_prompt": context["outputs"]["talk"]["message"], "parameter_snapshot": {"lead": {}}}
+    monkeypatch.setattr("services.temporal.agent_activities.prepare_agent_payload", prepared)
+    base = {"node_id": "lead", "node_type": "ai_employee", "workflow_id": "wf", "generation": 1,
+            "execution_id": "wf:execution:1", "root_execution_id": "wf:execution:1", "user_id": "owner",
+            "lead_reply_version": 1}
+
+    def run_of(trigger, output):
+        """The context of a run ``trigger`` starts: its own part of the graph."""
+        run_nodes, run_edges = _build_run_graph(trigger_node_id=trigger, trigger_output=output, nodes=nodes, edges=edges)
+        return {**base, "nodes": run_nodes, "edges": run_edges}
+
+    async def firing(run, context):
+        env = ActivityEnvironment()
+        env.info = dataclasses.replace(env.info, workflow_id=f"{run}-agent-lead")
+        return await env.run(bootstrap_instance, context)
+
+    async def talk(run, text):
+        return await firing(f"chat-{run}", {**run_of("talk", {"message": text}), "outputs": {"talk": {"message": text}},
+                                            "run_scope": {"run_id": run, "session_id": "wf"}})
+
+    async def end_turn(instance_id, turn, text):
+        context = turn["context"]
+        await checkpoint_instance({"instance_id": instance_id, "run_id": turn["run_id"], "request_id": "answer",
+            "messages": [*context["agent_initial_transcript"], *context["agent_input_messages"], {"role": "assistant", "content": text}],
+            "expected_revision": context["agent_transcript_revision"], "delivery_ids": context["agent_delivery_ids"]})
+        return await complete_instance({"instance_id": instance_id, "run_id": turn["run_id"], "result": {"response": text},
+                                        "request_id": f"complete:{turn['run_id']}"})
+
+    # The Talk message: the lead assigns the work, answers and ends its turn.
+    chat = await talk("r_1", "Find the facts")
+    lead = chat["instance_id"]
+    recorded = (await store.get_instance(lead))["config"]["runtime_context"]
+    assert recorded["lead_reply_first"] is True and {node["id"] for node in recorded["nodes"]} == {"talk", "lead", "reply", "orch"}
+    opening = await claim_instance({"instance_id": lead, "request_id": "session-1:0"})
+    assert opening["handoff"] is True and opening["context"]["run_scope"] == {"run_id": "r_1", "session_id": "wf"}
+    manager = {"workflow_id": "wf", "generation": 1, "team_id": "team", "job_id": "wf:execution:1",
+               "execution_id": "wf:execution:1", "root_execution_id": "wf:execution:1", "lead_node_id": "lead",
+               "agent_instance_id": lead, "runtime_context": opening["context"]}
+    handed = await store.execute("spawn", scope={**manager, "agent_run_id": opening["run_id"]},
+        arguments={"instructions": "Find the facts"}, request_id="hand",
+        template={"node_id": "orch", "node_type": "orchestrator_agent", "parameters": {}})
+    await end_turn(lead, opening, "I have started on it.")
+    assert await ActivityEnvironment().run(dispatch_wait, chat) == {
+        "success": True, "result": {"response": "I have started on it."}, "instance_managed": True}
+    assert events == [] and (await store.get_instance(lead))["state"] == "idle"
+
+    # The Orchestrator submits: the event of the lead's own task is published.
+    work = await claim_instance({"instance_id": handed["agent"]["id"], "request_id": "orch:0"})
+    await end_turn(handed["agent"]["id"], work, "The facts")
+    (event,) = events
+    assert (event["task_id"], event["status"], event["parent_node_id"]) == (handed["task"]["id"], "completed", "lead")
+    notice = AgentInstanceService.review_delivery_id(event["task_id"], event["attempt"], event["revision"], "submitted")
+
+    # The Task Completed run is handed that notice, on a retried attempt too.
+    review_context = {**run_of("done", event), "inputs": {"done": {"result": event}}}
+    assert {node["id"] for node in review_context["nodes"]} == {"done", "lead", "reply", "orch"}
+    woke.reset_mock()
+    for _ in range(2):
+        assert await firing("task-e_1", review_context) == {"applicable": True, "instance_id": lead, "delivery_id": notice}
+    woke.assert_not_awaited()
+    # A generation started before the flag keeps the hint it always was, with no text.
+    unflagged = {key: value for key, value in review_context.items() if key != "lead_reply_version"}
+    hinted = await firing("task-e_1", unflagged)
+    assert hinted["review_event"] and hinted["result"]["status"] == "review_queued" and "review_delivery_id" not in hinted["result"]
+    assert (await firing("task-e_1", {**review_context, "generation": 2}))["result"]["status"] == "ignored_task_event"
+    assert await store.input_outcome(notice) is None
+
+    # The review turn reads the notice alone, accepts the work and answers.
+    review = await claim_instance({"instance_id": lead, "request_id": "session-2:0"})
+    assert "handoff" not in review and "run_scope" not in review["context"]
+    assert review["context"]["agent_delivery_ids"] == [notice] and review["context"]["lead_reply_first"] is True
+    task = (await store.execute("get_task", scope=manager, arguments={"task": event["task_id"]}, request_id="read"))["task"]
+    await store.execute("accept_task", scope={**manager, "agent_run_id": review["run_id"]},
+                        arguments={"task_ref": task["task_ref"]}, request_id="accept")
+    await end_turn(lead, review, "Here are the facts.")
+
+    # An event that arrives after the review still finds the turn that read it.
+    late = await firing("task-e_1", review_context)
+    assert late == {"applicable": True, "instance_id": lead, "delivery_id": notice}
+    assert await ActivityEnvironment().run(dispatch_wait, late) == {
+        "success": True, "result": {"response": "Here are the facts."}, "instance_managed": True}
+    assert len(events) == 1
+
+    # The decision is each firing's: a graph whose Task Completed runs would
+    # reach an approval gate Talk's runs stay out of makes the lead wait again.
+    gated = {"nodes": [*nodes, {"id": "gate", "type": "approvalGate", "data": {}}],
+             "edges": [*edges, {"source": "lead", "target": "gate", "targetHandle": "input-main"},
+                       {"source": "talk", "target": "gate", "targetHandle": "input-main",
+                        "data": {"condition": {"field": "result.not_triggered", "operator": "eq", "value": True}}}]}
+    async with db.reserved_session() as session:
+        (await session.get(WorkflowControlExecution, "control")).graph_snapshot = gated
+        await session.commit()
+    await talk("r_2", "And the sources?")
+    assert (await store.get_instance(lead))["config"]["runtime_context"]["lead_reply_first"] is False
+    assert (await firing("task-e_1", review_context))["review_event"]

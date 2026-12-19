@@ -137,3 +137,100 @@ async def test_latest_graph_activity_returns_canonical_saved_tool_edge(monkeypat
 
     assert result["found"] is True
     assert result["edges"] == [{"source": "todos", "target": "lead", "targetHandle": "input-tools"}]
+
+
+def review_graph(*, review_handle="input-task", app=False, review_stops=(), reviews=1, team_lead="orchestrator_agent"):
+    """The whole graph of an AI Employee with Talk, a Task Completed trigger,
+    a team lead on its team handle and Reply in Chat. An app hire also has an
+    approval gate, which stays out of Talk's runs, while Reply in Chat stays
+    out of the app's."""
+    from services.task_trigger_routing import TRIGGER_NOT_FIRED
+
+    def stop(trigger, target):
+        return {"source": trigger, "target": target, "targetHandle": "input-main", "data": {"condition": dict(TRIGGER_NOT_FIRED)}}
+
+    nodes = [{"id": "lead", "type": "ai_employee"}, {"id": "talk", "type": "chatTrigger"},
+             {"id": "reply", "type": "chatReply"}, {"id": "mate", "type": team_lead}]
+    edges = [{"source": "talk", "target": "lead", "targetHandle": "input-main"},
+             {"source": "lead", "target": "reply", "targetHandle": "input-main"},
+             {"source": "mate", "target": "lead", "targetHandle": "input-teammates"}]
+    for index in range(reviews):
+        trigger = "done" if not index else f"done-{index}"
+        nodes.append({"id": trigger, "type": "taskTrigger"})
+        edges.append({"source": trigger, "target": "lead", "targetHandle": review_handle})
+    if app:
+        nodes += [{"id": "app", "type": "telegramReceive"}, {"id": "gate", "type": "approvalGate"}]
+        edges += [{"source": "app", "target": "lead", "targetHandle": "input-main"},
+                  {"source": "lead", "target": "gate", "targetHandle": "input-main"},
+                  stop("talk", "gate"), stop("app", "reply")]
+    edges += [stop("done", target) for target in review_stops]
+    return nodes, edges
+
+
+@pytest.mark.parametrize("graph,parameters,reports,missing", [
+    (dict(), None, True, {}),
+    (dict(review_handle="input-main"), None, True, {}),
+    (dict(review_handle=None), None, True, {}),
+    (dict(), {"done": {"status_filter": "all", "parent_node_id": "lead"}}, True, {}),
+    # No Task Completed trigger, or one that is only a tool of the lead.
+    (dict(reviews=0), None, False, {}),
+    (dict(review_handle="input-tools"), None, False, {}),
+    # Two would report one result twice.
+    (dict(reviews=2), None, False, {}),
+    # A filter would leave some outcome unreported.
+    (dict(), {"done": {"status_filter": "completed"}}, False, {}),
+    (dict(), {"done": {"agent_name": "Orchestrator"}}, False, {}),
+    (dict(), {"done": {"parent_node_id": "another"}}, False, {}),
+    # An app reply's gate would run on the answer of a review turn.
+    (dict(app=True), None, False, {"done": ["gate"]}),
+    (dict(app=True, review_stops=("gate",)), None, True, {}),
+    # A trigger kept from Reply in Chat has nowhere to report.
+    (dict(review_stops=("reply",)), None, False, {}),
+])
+def test_a_task_completed_run_reports_only_where_talks_runs_may_go(graph, parameters, reports, missing) -> None:
+    from services.task_trigger_routing import lead_reports_later, missing_review_stops
+    nodes, edges = review_graph(**graph)
+
+    assert missing_review_stops("lead", nodes, edges) == missing
+    assert lead_reports_later("lead", nodes, edges, parameters) is reports
+
+
+@pytest.mark.parametrize("node_type,flag,graph,expected", [
+    ("ai_employee", 1, dict(), True),
+    ("ai_employee", 1, dict(team_lead="ai_employee"), True),
+    # Started before the flag, or as another version of it.
+    ("ai_employee", None, dict(), False),
+    ("ai_employee", 2, dict(), False),
+    # Only the AI Employee, and only one that hands its work to a team lead.
+    ("orchestrator_agent", 1, dict(), False),
+    ("ai_employee", 1, dict(team_lead="web_agent"), False),
+    # No Task Completed trigger to report through.
+    ("ai_employee", 1, dict(reviews=0), False),
+])
+def test_an_ai_employee_answers_first_when_its_whole_graph_lets_it_report_later(node_type, flag, graph, expected) -> None:
+    from services.agent_instances.protocol import decide_reply_first
+    from services.temporal.trigger_listener_workflow import _build_run_graph
+    nodes, edges = review_graph(**graph)
+    context = {"lead_reply_version": flag} if flag else {}
+
+    assert decide_reply_first("lead", node_type, context, {"nodes": nodes, "edges": edges}) is expected
+    # A run holds only the trigger that started it, so no run's own graph can
+    # answer this: Talk's run has no Task Completed trigger in it.
+    run_nodes, run_edges = _build_run_graph(
+        trigger_node_id="talk", trigger_output={"message": "Hello"}, nodes=nodes, edges=edges)
+    assert {node["id"] for node in run_nodes} == {"talk", "lead", "reply", "mate"}
+    assert decide_reply_first("lead", node_type, context, {"nodes": run_nodes, "edges": run_edges}) is False
+    assert decide_reply_first("lead", node_type, context, None) is False
+
+
+@pytest.mark.parametrize("role,node_type,recorded,expected", [
+    ("lead", "ai_employee", True, True), ("lead", "ai_employee", False, False), ("lead", "ai_employee", None, False),
+    # A teammate carries its lead's context, and so does an AI Employee below the lead.
+    ("teammate", "orchestrator_agent", True, False), ("teammate", "ai_employee", True, False),
+    ("lead", "orchestrator_agent", True, False),
+])
+def test_only_the_leading_ai_employee_reads_the_recorded_decision(role, node_type, recorded, expected) -> None:
+    from services.agent_instances.protocol import replies_first
+
+    assert replies_first(role, node_type, {"lead_reply_first": recorded}) is expected
+    assert replies_first(role, node_type, None) is False

@@ -242,3 +242,98 @@ async def test_an_unread_input_of_a_halted_lead_still_says_why(wake_setup):
     result = await ActivityEnvironment().run(dispatch_wait, FIRING)
 
     assert result["error"] == "Agent execution is halted (interrupted)." and not result["success"]
+
+
+async def test_a_wait_answers_when_its_turn_ends_while_the_session_runs_on(wake_setup, monkeypatch):
+    """The session went on to a later firing's turn. This firing is answered
+    when its own turn has ended, not when the session has."""
+    import asyncio
+    setup = wake_setup
+    monkeypatch.setattr("services.temporal.agent_instance_workflow.FIRING_POLL_SECONDS", 0.01)
+
+    async def session_runs_on():
+        await answered(setup.database, {"response": "The work is started."}, state="running")
+        await asyncio.Event().wait()
+
+    setup.handle.result = AsyncMock(side_effect=session_runs_on)
+
+    result = await asyncio.wait_for(ActivityEnvironment().run(dispatch_wait, FIRING), timeout=10)
+
+    assert result == {"success": True, "result": {"response": "The work is started."}, "instance_managed": True}
+    setup.client.start_workflow.assert_awaited_once()
+
+
+async def test_a_lead_retired_as_the_wait_began_still_answers(wake_setup, monkeypatch):
+    """The lead answered and was retired between the first look and the wake;
+    that read as a halted lead."""
+    setup = wake_setup
+
+    async def retired_meanwhile(instance_id, **_):
+        await answered(setup.database, {"response": "The work is done."}, state="closed", halt_reason="job_delivered")
+        return None
+
+    monkeypatch.setattr("services.agent_instances.runtime.wake_instance", retired_meanwhile)
+
+    result = await ActivityEnvironment().run(dispatch_wait, FIRING)
+
+    assert result == {"success": True, "result": {"response": "The work is done."}, "instance_managed": True}
+
+
+REVIEW = {"instance_id": "instance", "delivery_id": "notice"}
+
+
+async def review_notice(database, *, state="consumed", run_id="run"):
+    """The notice of submitted work, read by the turn ``answered`` records."""
+    async with database.reserved_session() as session:
+        session.add(AgentDelivery(
+            id="notice", recipient_id="instance", team_id="team", generation=3, sequence=2, kind="task_review",
+            content="Task task is submitted.", fingerprint="notice-fingerprint", state=state, run_id=run_id,
+            payload={"task_id": "task", "attempt": 1, "revision": 2, "status": "submitted"},
+        ))
+        await session.commit()
+
+
+async def test_a_task_completed_run_answers_with_the_review_turn(wake_setup):
+    setup = wake_setup
+    async with setup.database.reserved_session() as session:
+        await session.delete(await session.get(AgentDelivery, "delivery"))
+        session.add(AgentRun(id="run", instance_id="instance", request_id="turn", fence=1, status="completed",
+                             result={"response": "Here are the facts."}))
+        await session.commit()
+    await review_notice(setup.database)
+
+    result = await ActivityEnvironment().run(dispatch_wait, REVIEW)
+
+    assert result == {"success": True, "result": {"response": "Here are the facts."}, "instance_managed": True}
+    setup.client.start_workflow.assert_not_awaited()
+
+
+async def test_a_task_completed_run_says_nothing_more_when_its_firing_answered(wake_setup):
+    """The turn that read the notice also read a firing's input, so that
+    firing's answer carried the result: NO_REPLY, which Reply in Chat drops."""
+    setup = wake_setup
+    async with setup.database.reserved_session() as session:
+        (await session.get(AgentDelivery, "delivery")).kind = "handoff"
+        await session.commit()
+    await answered(setup.database, {"response": "Here are the facts."})
+    await review_notice(setup.database)
+
+    result = await ActivityEnvironment().run(dispatch_wait, REVIEW)
+
+    assert result == {"success": True, "result": {"response": "NO_REPLY"}, "status": "review_not_reported",
+                      "reason": "answered_by_firing", "instance_managed": True}
+    setup.client.start_workflow.assert_not_awaited()
+
+
+async def test_a_task_completed_run_ends_for_a_notice_a_closed_lead_never_read(wake_setup):
+    setup = wake_setup
+    async with setup.database.reserved_session() as session:
+        instance = await session.get(AgentInstance, "instance")
+        instance.state, instance.halt_reason = "closed", "generation_reset"
+        await session.commit()
+    await review_notice(setup.database, state="recipient_closed", run_id=None)
+
+    result = await ActivityEnvironment().run(dispatch_wait, REVIEW)
+
+    assert result["result"] == {"response": "NO_REPLY"} and result["reason"] == "notice_closed"
+    setup.client.start_workflow.assert_not_awaited()

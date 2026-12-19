@@ -769,3 +769,269 @@ async def test_a_job_lead_reads_one_handoff_however_often_it_is_asked_for(setup)
     await fire(service, scope, "Another event", "firing-2")
 
     assert await handoffs(db, lead) == []
+
+
+# A lead that answers first (protocol.replies_first): its latest firing found
+# Talk and one Task Completed trigger feeding it, a team lead on its team
+# handle and Reply in Chat after it, and recorded that on the lead.
+async def talk_message(service, scope, text, key, *, first=True, node_type="ai_employee", run_scope=True):
+    """One firing of the lead, as the bootstrap activity queues it: a Talk
+    message, or an app event when it carries no chat run."""
+    return await service.ensure_lead(scope=scope, request_id=key,
+        run_scope={"run_id": key, "session_id": "wf"} if run_scope else None,
+        template={"node_id": "lead", "node_type": node_type, "initial_instructions": text,
+                  "runtime_context": {"lead_reply_version": 1, "lead_reply_first": first}})
+
+
+async def take_turn(service, instance_id, key, answer, *, during=None):
+    """One turn of an agent: read the inbox, act, answer and end."""
+    run = await service.claim_run(instance_id, request_id=key)
+    acted = await during(run) if during else None
+    drained = acted.get("deliveries", []) if isinstance(acted, dict) else []
+    await service.checkpoint(instance_id, run["run_id"],
+        messages=[*run["transcript"], *run["messages"], {"role": "assistant", "content": answer}],
+        expected_revision=run["transcript_revision"], delivery_ids=[*run["deliveries"], *drained], request_id="answer")
+    done = await service.complete_run(instance_id, run["run_id"], result={"response": answer}, request_id="done")
+    return run, done, acted
+
+
+def notice_of(outcome):
+    """The review notice of the submission a task event names."""
+    return AgentInstanceService.review_delivery_id(outcome["task_id"], outcome["attempt"], outcome["revision"], outcome["status"])
+
+
+async def answered_first(setup, tasks=("spawn",), **firing):
+    """The lead answered a Talk message after assigning work that is now submitted."""
+    db, service, scope = setup
+    lead = scope.pop("agent_instance_id")
+    actor = {**scope, "agent_instance_id": lead}
+    await talk_message(service, scope, "Find the facts", "chat-1", **firing)
+
+    async def assign(run):
+        return [await spawn(service, {**actor, "agent_run_id": run["run_id"]}, key) for key in tasks]
+    chat, _, spawned = await take_turn(service, lead, "chat-turn", "I have started on it.", during=assign)
+    outcomes = []
+    for item in spawned:
+        _, submitted, _ = await take_turn(service, item["agent"]["id"], "work", "The facts")
+        outcomes.append(submitted.get("task_outcome"))
+    return db, service, scope, actor, lead, chat, spawned, outcomes
+
+
+@pytest.mark.parametrize("case,published", [("answers first", True), ("waits in its turn", False), ("an Orchestrator", False)])
+async def test_a_lead_that_answers_first_publishes_the_outcome_of_work_it_assigned(setup, case, published):
+    """No run assigned the task of a lead with no employee job, so its outcome
+    was never published and its Task Completed trigger never fired for it."""
+    db, service, scope, actor, lead, chat, spawned, (outcome,) = await answered_first(
+        setup, first=case != "waits in its turn", node_type="orchestrator_agent" if case == "an Orchestrator" else "ai_employee")
+
+    # The lead's turn read this firing's input and ended with the work open.
+    assert chat["handoff"] is True and (await service.get_instance(lead))["state"] == "idle"
+    assert (outcome is not None) is published
+    if published:
+        assert (outcome["task_id"], outcome["status"], outcome["assigning_run_id"], outcome["reviewer_instance_id"],
+                outcome["parent_node_id"]) == (spawned[0]["task"]["id"], "submitted", None, lead, "lead")
+        async with db.get_session() as session:
+            notice = await session.get(AgentDelivery, notice_of(outcome))
+            assert (notice.kind, notice.recipient_id, notice.state) == ("task_review", lead, "queued")
+            assert (await session.get(TeamTask, outcome["task_id"])).context == {"assigning_turn": chat["run_id"]}
+
+
+async def test_a_lead_with_an_employee_job_publishes_nothing_for_its_own_task(setup):
+    db, service, scope = setup
+    async with db.reserved_session() as session:
+        session.add(EmployeeJob(id="job", workflow_id="wf", origin_execution_id="exec", lead_node_id="lead",
+                               team_id="team", state="working"))
+        (await session.get(AgentInstance, scope["agent_instance_id"])).config = {
+            "template": {"node_id": "lead", "node_type": "ai_employee"},
+            "runtime_context": {"lead_reply_version": 1, "lead_reply_first": True}}
+        await session.commit()
+    spawned = await spawn(service, scope)
+
+    _, submitted, _ = await take_turn(service, spawned["agent"]["id"], "work", "The facts")
+
+    assert submitted["instance_wake"] == [scope["agent_instance_id"]] and "task_outcome" not in submitted
+
+
+async def test_a_review_notice_is_answered_by_the_turn_that_read_it(setup):
+    db, service, scope, actor, lead, _, spawned, (outcome,) = await answered_first(setup)
+    notice = notice_of(outcome)
+    assert await service.input_outcome(notice) is None  # unread
+
+    async def accept(run):
+        assert "handoff" not in run and "run_scope" not in run and run["deliveries"] == [notice]
+        assert await service.input_outcome(notice) is None  # its turn is live
+        task = await read_task(service, actor, spawned[0]["task"])
+        await service.execute("accept_task", scope=actor, arguments={"task_ref": task["task_ref"]}, request_id="accept")
+    await take_turn(service, lead, "review-turn", "Here are the facts.", during=accept)
+
+    assert await service.input_outcome(notice) == {"success": True, "result": {"response": "Here are the facts."}}
+
+
+async def test_work_sent_back_is_reported_by_its_next_submission(setup):
+    """One request gets one final answer: nothing is said for the round that
+    went back, whatever the task has become when the question is asked."""
+    db, service, scope, actor, lead, _, spawned, (outcome,) = await answered_first(setup)
+    worker, first = spawned[0]["agent"]["id"], notice_of(outcome)
+
+    async def send_back(run):
+        task = await read_task(service, actor, spawned[0]["task"])
+        await service.execute("request_changes", scope=actor, request_id="changes",
+                              arguments={"task_ref": task["task_ref"], "feedback": "Add the sources"})
+    await take_turn(service, lead, "review-1", "I asked for the sources.", during=send_back)
+    assert await service.input_outcome(first) == {"success": True, "silent": "work_sent_back"}
+
+    _, again, _ = await take_turn(service, worker, "work-2", "The facts, with sources")
+    second = notice_of(again["task_outcome"])
+    assert again["task_outcome"]["attempt"] == outcome["attempt"] + 1 and second != first
+    await take_turn(service, lead, "review-2", "Here are the facts, with sources.")
+
+    # The first round stays silent although the task is submitted again.
+    assert await service.input_outcome(first) == {"success": True, "silent": "work_sent_back"}
+    assert await service.input_outcome(second) == {"success": True, "result": {"response": "Here are the facts, with sources."}}
+
+
+@pytest.mark.parametrize("earlier", ["the work", "the message"])
+async def test_a_review_notice_and_another_request_are_read_in_turns_of_their_own(setup, earlier):
+    """Read beside the next message, the result would be answered to whoever
+    sent that message: an app sender, for an app event. Each waits its turn."""
+    db, service, scope = setup
+    lead = scope.pop("agent_instance_id")
+    actor = {**scope, "agent_instance_id": lead}
+    await talk_message(service, scope, "Find the facts", "chat-1")
+    assigned = []
+
+    async def assign(run):
+        assigned.append(await spawn(service, {**actor, "agent_run_id": run["run_id"]}))
+    await take_turn(service, lead, "chat-turn", "I have started on it.", during=assign)
+    worker = assigned[0]["agent"]["id"]
+    if earlier == "the message":
+        following = await talk_message(service, scope, "A customer writes", "event-1", run_scope=False)
+    _, submitted, _ = await take_turn(service, worker, "work", "The facts")
+    if earlier == "the work":
+        following = await talk_message(service, scope, "A customer writes", "event-1", run_scope=False)
+    notice = notice_of(submitted["task_outcome"])
+
+    first, _, _ = await take_turn(service, lead, "turn-2", "Second turn")
+    second, _, _ = await take_turn(service, lead, "turn-3", "Third turn")
+
+    order = [notice, following["input_delivery_id"]] if earlier == "the work" else [following["input_delivery_id"], notice]
+    assert [first["deliveries"], second["deliveries"]] == [[order[0]], [order[1]]]
+    review, event = ("Second turn", "Third turn") if earlier == "the work" else ("Third turn", "Second turn")
+    assert await service.input_outcome(notice) == {"success": True, "result": {"response": review}}
+    assert await service.input_outcome(following["input_delivery_id"]) == {"success": True, "result": {"response": event}}
+
+
+async def test_a_turn_that_waits_reads_the_notice_of_its_own_work_only(setup):
+    """An app event's turn assigns its work and waits for it. It takes that
+    work's notice at an inbox drain, so its answer carries the result, and
+    leaves the notice of work an earlier turn assigned for a turn of its own."""
+    db, service, scope = setup
+    lead = scope.pop("agent_instance_id")
+    actor = {**scope, "agent_instance_id": lead}
+    await talk_message(service, scope, "Find the facts", "chat-1")
+    talk_work, notices = [], {}
+
+    async def assign(run):
+        talk_work.append(await spawn(service, {**actor, "agent_run_id": run["run_id"]}, "talk-work"))
+    await take_turn(service, lead, "chat-turn", "I have started on it.", during=assign)
+    event = await talk_message(service, scope, "A customer writes", "event-1", run_scope=False)
+
+    async def assign_and_wait(run):
+        assert run["deliveries"] == [event["input_delivery_id"]]
+        own = await spawn(service, {**actor, "agent_run_id": run["run_id"]}, "event-work")
+        for name, item in (("talk", talk_work[0]), ("event", own)):
+            _, submitted, _ = await take_turn(service, item["agent"]["id"], "work", "Done")
+            notices[name] = notice_of(submitted["task_outcome"])
+        return await service.drain_messages(lead, run["run_id"], request_id="boundary:1")
+    _, _, drained = await take_turn(service, lead, "event-turn", "Here is the reply.", during=assign_and_wait)
+
+    assert drained["deliveries"] == [notices["event"]]
+    assert await service.input_outcome(notices["event"]) == {"success": True, "silent": "answered_by_firing"}
+    assert await service.input_outcome(event["input_delivery_id"]) == {"success": True, "result": {"response": "Here is the reply."}}
+    # The Talk request's work is reviewed and reported next, alone.
+    assert await service.input_outcome(notices["talk"]) is None
+    review, _, _ = await take_turn(service, lead, "review-turn", "Here are the facts.")
+    assert review["deliveries"] == [notices["talk"]] and "handoff" not in review
+    assert await service.input_outcome(notices["talk"]) == {"success": True, "result": {"response": "Here are the facts."}}
+
+
+async def test_each_submitted_task_gets_a_review_turn_of_its_own(setup):
+    db, service, scope, actor, lead, _, _, outcomes = await answered_first(setup, tasks=("first", "second"))
+
+    one, _, _ = await take_turn(service, lead, "review-1", "The first part is done.")
+    two, _, _ = await take_turn(service, lead, "review-2", "The second part is done.")
+
+    assert [one["deliveries"], two["deliveries"]] == [[notice_of(outcomes[0])], [notice_of(outcomes[1])]]
+    assert await service.input_outcome(notice_of(outcomes[0])) == {"success": True, "result": {"response": "The first part is done."}}
+    assert await service.input_outcome(notice_of(outcomes[1])) == {"success": True, "result": {"response": "The second part is done."}}
+
+
+async def test_a_lead_that_waits_reads_its_inbox_as_before(setup):
+    """Without the recorded decision nothing about admission changes: the next
+    turn reads the message and both notices together."""
+    db, service, scope = setup
+    lead = scope["agent_instance_id"]
+    first, second = await spawn(service, scope, "first"), await spawn(service, scope, "second")
+    for item in (first, second):
+        await take_turn(service, item["agent"]["id"], "work", "The facts")
+    await fire(service, {key: value for key, value in scope.items() if key != "agent_instance_id"}, "Any news?", "firing-1")
+
+    turn, _, _ = await take_turn(service, lead, "turn", "Both parts are done.")
+
+    assert len(turn["deliveries"]) == 3 and turn["handoff"] is True
+    async with db.get_session() as session:
+        notices = (await session.execute(select(AgentDelivery).where(AgentDelivery.recipient_id == lead,
+            AgentDelivery.kind == "task_review").order_by(AgentDelivery.sequence))).scalars().all()
+    assert [await service.input_outcome(row.id) for row in notices] == [{"success": True, "silent": "answered_by_firing"}] * 2
+
+
+async def test_a_notice_nothing_will_read_says_so(setup):
+    """A run that follows the notice must end, not wait for a turn that never
+    comes: the lead was halted, or a Reset closed it with the notice unread."""
+    db, service, scope, actor, lead, _, _, (outcome,) = await answered_first(setup)
+
+    await service.halt_instance(lead, reason="Three invalid requests", request_id="limit")
+    assert await service.input_outcome(notice_of(outcome)) == {"success": True, "silent": "lead_stopped"}
+
+    await service.reset_generation("wf", 1)
+    assert await service.input_outcome(notice_of(outcome)) == {"success": True, "silent": "notice_closed"}
+
+
+async def test_a_failed_review_turn_is_reported_as_a_failure(setup):
+    db, service, scope, actor, lead, _, _, (outcome,) = await answered_first(setup)
+    run = await service.claim_run(lead, request_id="review-turn")
+
+    await service.complete_run(lead, run["run_id"], error="The model refused the request.", request_id="failed")
+
+    assert await service.input_outcome(notice_of(outcome)) == {"success": False, "error": "The model refused the request."}
+
+
+@pytest.mark.parametrize("first", [True, False])
+async def test_work_stopped_in_its_turn_is_still_reported_to_a_lead_that_answered_first(setup, first):
+    """The owner was told a report would follow. A teammate's turn that is
+    stopped, or lost with its worker, fails its task outside any finished run,
+    so its event is left for the reconciler to publish."""
+    db, service, scope = setup
+    lead = scope.pop("agent_instance_id")
+    actor = {**scope, "agent_instance_id": lead}
+    await talk_message(service, scope, "Find the facts", "chat-1", first=first)
+    assigned = []
+
+    async def assign(run):
+        assigned.append(await spawn(service, {**actor, "agent_run_id": run["run_id"]}))
+    await take_turn(service, lead, "chat-turn", "I have started on it.", during=assign)
+    worker = assigned[0]["agent"]["id"]
+    await service.claim_run(worker, request_id="work")
+
+    await service.execute("stop_agent", scope=actor, arguments={"agent": worker}, request_id="stop")
+    await service.execute("stop_agent", scope=actor, arguments={"agent": worker}, request_id="stop")  # a retried call
+
+    pending = await service.pending_task_events(10)
+    assert len(pending) == (1 if first else 0)
+    if first:
+        outcome = pending[0]["task_outcome"]
+        assert (outcome["task_id"], outcome["status"], outcome["error"]) == (assigned[0]["task"]["id"], "failed", "interrupted")
+        async with db.get_session() as session:
+            assert (await session.get(AgentDelivery, notice_of(outcome))).recipient_id == lead
+        await service.acknowledge_task_event(pending[0]["task_event_receipt_id"])
+        assert await service.pending_task_events(10) == []

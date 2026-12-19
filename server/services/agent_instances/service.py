@@ -342,15 +342,51 @@ class AgentInstanceService:
 
     async def input_outcome(self, delivery_id: str) -> dict | None:
         """What one queued input led to: the outcome of the run that read it,
-        once that run has ended. None while it is unread or its run is live."""
+        once that run has ended. None while it is unread or its run is live.
+
+        A review notice (``task_review``) answers ``silent`` with the reason
+        when its run's answer belongs to another request, so that one request
+        gets one answer (``_review_silence``), or when nothing will read it:
+        the notice was closed, or its lead is halted or closed.
+        """
         async with self.database.get_session() as session:
             delivery = await session.get(AgentDelivery, delivery_id)
+            review = delivery is not None and delivery.kind == "task_review"
+            if review and delivery.state in {"cancelled", "recipient_closed"}:
+                return {"success": True, "silent": "notice_closed"}
             run = await session.get(AgentRun, delivery.run_id) if delivery and delivery.run_id else None
+            if review and run is None:
+                lead = await session.get(AgentInstance, delivery.recipient_id)
+                if lead is None or lead.state in {"halted", "closed"}:
+                    return {"success": True, "silent": "lead_stopped"}
             if run is None or run.status not in {"completed", "failed", "interrupted"}:
                 return None
+            silent = await self._review_silence(session, delivery) if review else None
+            if silent:
+                return {"success": True, "silent": silent}
             if run.status == "completed":
                 return {"success": True, "result": deepcopy(run.result)}
             return {"success": False, "error": run.error or run.status}
+
+    async def _review_silence(self, session, notice: AgentDelivery) -> str | None:
+        """Why the turn that read a review notice does not answer for it.
+
+        That turn also read a firing's input, so its answer is that firing's
+        and already carries the result. Or it read an earlier notice first,
+        and one turn gives one answer. Or the work went back for another
+        attempt, whose own notice reports the outcome.
+        """
+        rows = (await session.execute(select(AgentDelivery.id, AgentDelivery.kind).where(
+            AgentDelivery.run_id == notice.run_id).order_by(AgentDelivery.sequence))).all()
+        if any(kind == "handoff" for _identity, kind in rows):
+            return "answered_by_firing"
+        if next((identity for identity, kind in rows if kind == "task_review"), notice.id) != notice.id:
+            return "answered_with_earlier_review"
+        payload = notice.payload or {}
+        task = await session.get(TeamTask, str(payload.get("task_id") or ""))
+        if task is not None and payload.get("attempt") is not None and task.current_attempt != payload["attempt"]:
+            return "work_sent_back"
+        return None
 
     async def _next_input(self, session, scope: dict, team: AgentTeam, lead: AgentInstance,
                           template: dict, request_id: str, payload: dict | None = None) -> None:
@@ -585,10 +621,15 @@ class AgentInstanceService:
             raise InstanceError("invalid_target", "Assign work only to a direct report.")
         assigner = scope.get("_actor_node") or scope["lead_node_id"]
         dependencies, accepted = await self._dependencies(session, scope, list(args.get("after") or []))
+        # No run is the reviewer of a task its lead assigned (assigning_run_id
+        # stays empty), but the turn that assigned it is the one waiting for
+        # it: _reads_now gives that turn the task's review notice.
+        turn = scope.get("agent_run_id") if "_report_ids" not in scope else None
         task = TeamTask(id=_id("task_", key), team_id=scope["team_id"], workflow_id=scope["workflow_id"],
             execution_id=scope.get("execution_id"), root_execution_id=scope.get("root_execution_id"),
             parent_agent_id=assigner, title=instructions.strip().splitlines()[0][:160],
-            description=instructions[:5000], mission=instructions[:10000], context={},
+            description=instructions[:5000], mission=instructions[:10000],
+            context={"assigning_turn": str(turn)} if turn else {},
             acceptance_criteria={"instructions": instructions}, created_by=assigner,
             assigning_run_id=scope.get("agent_run_id") if "_report_ids" in scope else None,
             assigned_to=instance.template_node_id, assigned_instance_id=instance.id,
@@ -656,6 +697,13 @@ class AgentInstanceService:
                      "status": child.status, "task_ref": task_ref(child), "review_reminder": True})
         return True
 
+    @staticmethod
+    def review_delivery_id(task_id: str, attempt: int, revision: int, status: str) -> str:
+        """The notice a reviewer reads for one submission of a task
+        (``_task_notice``). The task event of that submission carries the same
+        four values, so a Task Completed run finds the notice it reports for."""
+        return _id("delivery_", task_id, attempt, revision, status)
+
     async def _task_notice(self, session, task: TeamTask, *, chain_id: str | None = None) -> list[str]:
         owner = await self._instance(session, task.assigned_instance_id)
         parent_task = None
@@ -676,7 +724,8 @@ class AgentInstanceService:
                 AgentInstance.role == "lead", AgentInstance.state != "closed"))).scalars().all()
         wake = []
         for lead in leads:
-            await self._enqueue(session, lead, identity=_id("delivery_", task.id, task.current_attempt, task.revision, task.status),
+            await self._enqueue(session, lead,
+                identity=self.review_delivery_id(task.id, task.current_attempt, task.revision, task.status),
                 sender_id=task.assigned_instance_id, kind="task_review", task=parent_task,
                 content=(self._review_instructions(task) if task.assigning_run_id else
                          f"Task {task.id} is {task.status}. Inspect its result and choose a review action."),
@@ -806,6 +855,50 @@ class AgentInstanceService:
             await session.execute(update(AgentDelivery).where(AgentDelivery.task_id == task.id,
                 AgentDelivery.attempt == task.current_attempt, AgentDelivery.state.in_(["queued", "held"]))
                 .values(state="cancelled", hold_reason="parent_attempt_closed"))
+
+    @staticmethod
+    def answers_first(instance: AgentInstance) -> bool:
+        """A lead that answers its owner before its team has finished, as its
+        latest firing recorded it (``protocol.replies_first``)."""
+        from services.agent_instances.protocol import replies_first
+        config = instance.config or {}
+        return replies_first(instance.role, (config.get("template") or {}).get("node_type"), config.get("runtime_context"))
+
+    async def _lead_reports_later(self, session, lead_id: str) -> bool:
+        """Whether the lead that reads this review notice answers first. The
+        run its Task Completed trigger starts then reports the reviewed result,
+        so the task event is published for a task no run assigned as well. A
+        lead with an employee job never does: the job delivers its own result."""
+        lead = await session.get(AgentInstance, lead_id)
+        return bool(lead is not None and self.answers_first(lead)
+                    and await session.get(EmployeeJob, lead.job_id) is None)
+
+    async def _queue_task_event(self, session, task: TeamTask, instance: AgentInstance, wake: list[str]) -> None:
+        """Leave the event of a task that failed outside a finished run (its
+        turn was stopped, or lost with its worker) for the reconciler to
+        publish (``pending_task_events``), when its lead answers first: the
+        owner was told a report would follow, and this is the only one."""
+        if not wake or not await self._lead_reports_later(session, wake[0]):
+            return
+        key = _id("mutation_", "task_event", task.id, task.current_attempt, task.revision, task.status)
+        if await session.get(AgentInstanceMutation, key) is None:
+            outcome = self._task_outcome(task, instance, wake[0])
+            session.add(AgentInstanceMutation(id=key, fingerprint=_hash(outcome), task_event_pending=True,
+                                              result={"task_outcome": outcome, "task_event_receipt_id": key}))
+
+    async def _reads_now(self, session, run: AgentRun, row: AgentDelivery, admitted: list, claiming: bool) -> bool:
+        """One request, one turn, one answer, for a lead that answers first.
+
+        At a claim the first firing input or review notice in the inbox is
+        the turn's request, and no other joins it: a notice read beside
+        another request's input would be answered to that request's sender. A
+        running turn takes a notice only for work it assigned itself, which is
+        the work it waits for. Any other notice starts a turn of its own.
+        """
+        if claiming:
+            return not any(item.kind in {"handoff", "task_review"} for item in admitted)
+        task = await session.get(TeamTask, str((row.payload or {}).get("task_id") or ""))
+        return task is not None and (task.context or {}).get("assigning_turn") == run.id
 
     @staticmethod
     def _task_outcome(task, instance, reviewer_id):
@@ -1521,7 +1614,8 @@ class AgentInstanceService:
                         if task and not task.assigning_run_id and task.current_attempt == run.attempt and task.status == "running":
                             task.status, task.error = "failed", "interrupted"
                             task.revision += 1
-                            await self._task_notice(session, task, chain_id=run.chain_id)
+                            wake = await self._task_notice(session, task, chain_id=run.chain_id)
+                            await self._queue_task_event(session, task, instance, wake)
         elif operation == "resume_agent":
             if instance.state == "closed":
                 raise InstanceError("recipient_closed")
@@ -1791,6 +1885,7 @@ class AgentInstanceService:
             AgentDelivery.state == "queued").order_by(AgentDelivery.sequence))).scalars().all()
         admitted, used, selected_task = [], 0, None
         parked = await self._parked_wait(session, instance)
+        apart = self.answers_first(instance)
         for row in rows:
             if parked and not await self._matches_parked_delivery(session, instance, parked, row):
                 continue
@@ -1799,6 +1894,9 @@ class AgentInstanceService:
             # a run reads one, when claimed (allow_tasks), and never another
             # firing's on the way, so no two firings share an answer.
             if row.kind == "handoff" and (not allow_tasks or any(item.kind == "handoff" for item in admitted)):
+                continue
+            if apart and row.kind in {"handoff", "task_review"} and not await self._reads_now(
+                    session, run, row, admitted, allow_tasks):
                 continue
             if row.kind == "task_review" and row.payload.get("review_reminder"):
                 reviewed = await session.get(TeamTask, row.payload["task_id"])
@@ -1948,7 +2046,11 @@ class AgentInstanceService:
             # answers it (streams, stops, takes the owner's model pick).
             run_scope = next((row.payload["run_scope"] for row in deliveries
                               if row.kind == "handoff" and (row.payload or {}).get("run_scope")), None)
+            # A turn that reads a firing's input answers that firing. One that
+            # reads none was woken by work that came back.
+            handoff = any(row.kind == "handoff" for row in deliveries)
             result = {"run_id": run.id, "instance": instance.model_dump(mode="json"),
+                **({"handoff": True} if handoff else {}),
                 **({"run_scope": deepcopy(run_scope)} if run_scope else {}),
                 "messages": [_wire(row) for row in deliveries], "deliveries": [row.id for row in deliveries],
                 "task": _task_dict(task) if task else None, "transcript": deepcopy(transcript.messages),
@@ -2363,7 +2465,7 @@ class AgentInstanceService:
                         wake.extend(await self._task_notice(session, task, chain_id=run.chain_id))
                         if error_text and gated:
                             await self._cancel_branch(session, task, stops)
-                        if task.assigning_run_id and wake:
+                        if wake and (task.assigning_run_id or await self._lead_reports_later(session, wake[0])):
                             receipt["task_outcome"] = self._task_outcome(task, instance, wake[0])
                     if attempt:
                         attempt.status, attempt.result, attempt.error, attempt.completed_at = task.status, deepcopy(task.result), task.error, task.completed_at

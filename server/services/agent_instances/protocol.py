@@ -29,7 +29,7 @@ RUNTIME_CONTEXT_KEYS = (
     "browser_routing_version", "browser_runtime_version", "browser_bindings",
     "runtime_behavior_version", "credential_scope_version", "outputs",
     "max_concurrent_subagents", "max_delegation_depth", "tool_result_max_chars", "employee_team_plan",
-    "lead_reply_version",
+    "lead_reply_version", "lead_reply_first",
 )
 
 # What ``agent.instance.tool`` reads from its input. It folds the first tuple
@@ -67,6 +67,40 @@ def session_workflow_id(instance_id: str) -> str:
 def should_bootstrap(context: Mapping[str, Any]) -> bool:
     return (enabled(context) and not context.get("agent_instance_id")
             and context.get("node_type") in {"ai_employee", "orchestrator_agent"})
+
+
+def decide_reply_first(node_id: str | None, node_type: str | None, context: Mapping[str, Any] | None,
+                       graph: Mapping[str, Any] | None) -> bool:
+    """Whether a lead answers its owner before its team has finished.
+
+    True for an AI Employee of a generation started with
+    ``lead_reply_version`` 1 that hands its work to a team lead and whose
+    Task Completed trigger can carry the reviewed result to the owner
+    afterwards (``task_trigger_routing.lead_reports_later``). ``graph`` is the
+    whole graph the generation admitted (its control snapshot), since a run's
+    own graph holds only the trigger that started it. The bootstrap decides it
+    for each firing and keeps the answer on the lead as ``lead_reply_first``.
+    """
+    context = context or {}
+    if node_type != "ai_employee" or context.get("lead_reply_version") != 1 or not graph:
+        return False
+    from services.agent_role import TEAM_LEAD_TYPES
+    from services.task_trigger_routing import lead_reports_later
+    nodes, edges = graph.get("nodes") or [], graph.get("edges") or []
+    types = {node.get("id"): node.get("type") for node in nodes}
+    hands_work_on = any(
+        edge.get("target") == node_id and types.get(edge.get("source")) in TEAM_LEAD_TYPES
+        and (edge.get("targetHandle") or edge.get("target_handle")) == "input-teammates" for edge in edges)
+    return hands_work_on and lead_reports_later(str(node_id), nodes, edges, graph.get("parameters"))
+
+
+def replies_first(role: str | None, node_type: str | None, context: Mapping[str, Any] | None) -> bool:
+    """The decision above, as the lead's latest firing recorded it. Its
+    teammates carry the lead's context, so the role and the type are asked
+    too: only the AI Employee that leads the team answers first. Any other
+    lead waits for its team in the turn, and no task event is published for a
+    task it assigned itself."""
+    return role == "lead" and node_type == "ai_employee" and (context or {}).get("lead_reply_first") is True
 
 
 def is_inbox_review_context(context: Mapping[str, Any]) -> bool:

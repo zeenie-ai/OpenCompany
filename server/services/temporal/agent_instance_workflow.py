@@ -19,6 +19,8 @@ from services.temporal.execution_control import ExecutionControl
 from services.temporal._exits import is_workflow_bug
 
 BOOKKEEPING = RetryPolicy(initial_interval=timedelta(seconds=1), maximum_interval=timedelta(seconds=30))
+#: How often dispatch_wait looks for its own turn's answer while the session runs on.
+FIRING_POLL_SECONDS = 2
 
 
 def _store():
@@ -106,6 +108,13 @@ async def bootstrap_instance(context: dict) -> dict:
     from services.temporal.agent_activities import prepare_agent_payload
     review = await route_instance_task_event(context)
     if review is not None:
+        if review.get("review_delivery_id"):
+            # dispatch_wait follows the review notice to the turn that reads
+            # it, as it follows a firing's own input, and answers with that
+            # turn's result. AgentWorkflow already runs it for an applicable
+            # admission, so this ending needs no patch.
+            return {"applicable": True, "instance_id": review["agent_instance_id"],
+                    "delivery_id": review["review_delivery_id"]}
         return {"applicable": False, "review_event": True, "result": review}
     node = next((item for item in context.get("nodes") or [] if item.get("id") == context.get("node_id")), {})
     if is_chat_intake((node.get("data") or {}).get("employee_team_plan"), context):
@@ -131,7 +140,8 @@ async def bootstrap_instance(context: dict) -> dict:
                 "employee_team_plan": prepared.get("employee_team_plan"),
                 "employee_job_id": prepared.get("employee_job_id"),
                 "max_concurrent_subagents": prepared.get("max_concurrent_subagents", 3),
-                "max_delegation_depth": prepared.get("max_delegation_depth", 2)})
+                "max_delegation_depth": prepared.get("max_delegation_depth", 2),
+                "lead_reply_first": await _answers_first(context, prepared)})
     template = {"node_id": context["node_id"], "node_type": context["node_type"],
                 "parameters": sanitize_runtime_payload(prepared.get("instance_template_parameters") or
                     (prepared.get("parameter_snapshot") or {}).get(context["node_id"], context.get("node_data") or {})),
@@ -146,6 +156,24 @@ async def bootstrap_instance(context: dict) -> dict:
         # dispatch_wait follows this firing's own input to its answer.
         admitted["delivery_id"] = instance["input_delivery_id"]
     return admitted
+
+
+async def _answers_first(context: dict, prepared: dict) -> bool:
+    """Whether this firing's lead answers its owner before its team has
+    finished (``protocol.decide_reply_first``).
+
+    Decided here for each firing, where the whole graph the generation
+    admitted can be read, and kept on the lead with the rest of the firing's
+    context. The store, the Task Completed run and the lead's own turns then
+    read one answer, whatever part of the graph each of them runs in.
+    """
+    from services.agent_instances.protocol import decide_reply_first
+    if (context.get("node_type") != "ai_employee" or context.get("lead_reply_version") != 1
+            or prepared.get("employee_job_id") or prepared.get("employee_team_plan")):
+        return False
+    from services.employees.team_runtime import admitted_graph
+    return decide_reply_first(context.get("node_id"), context.get("node_type"), context,
+                              await admitted_graph(_store().database, context))
 
 
 def _firing_key(context: dict) -> str:
@@ -167,6 +195,9 @@ async def route_instance_task_event(context: dict) -> dict | None:
 
     Submission already committed the canonical review delivery. External
     events neither create a second delivery nor bootstrap a replacement job.
+    For a lead that answers its owner before its team has finished, the result
+    names that delivery (``review_delivery_id``), and the bootstrap hands it to
+    dispatch_wait, which returns the answer of the turn that reads it.
     """
     from sqlmodel import select
     from models.database import TeamTask
@@ -192,13 +223,18 @@ async def route_instance_task_event(context: dict) -> dict | None:
         task = await session.get(TeamTask, str(event["task_id"]))
         if (task is None or task.protocol_version != 1 or not task.assigned_instance_id
                 or task.workflow_id != context.get("workflow_id")
-                or task.parent_agent_id != context.get("node_id")
-                or task.status not in {"submitted", "failed"}):
+                or task.parent_agent_id != context.get("node_id")):
             return ignored
         owner = await session.get(AgentInstance, task.assigned_instance_id)
         if (owner is None or owner.generation != int(context.get("generation") or 0)
                 or owner.workflow_id != context.get("workflow_id")
                 or owner.team_id != task.team_id):
+            return ignored
+        notice = await _review_notice(session, context, task, owner, event)
+        if notice is not None:
+            return {"success": True, "status": "review_queued", "agent_instance_id": notice.recipient_id,
+                    "instance_managed": True, "review_delivery_id": notice.id}
+        if task.status not in {"submitted", "failed"}:
             return ignored
         for key, expected in (("team_id", task.team_id), ("workflow_id", task.workflow_id),
                               ("attempt", task.current_attempt), ("task_attempt", task.current_attempt),
@@ -225,6 +261,44 @@ async def route_instance_task_event(context: dict) -> dict | None:
     return {"success": True, "status": "review_queued", "agent_instance_id": lead_id, "instance_managed": True}
 
 
+async def _review_notice(session, context: dict, task, owner, event: dict):
+    """The review notice this task event reports for, when the lead answers
+    its owner before its team has finished (``protocol.replies_first``).
+
+    The event names one submission of the task (attempt, revision, status), and
+    that submission's notice has the same identity whatever the task has become
+    since, so an event that arrives after the lead reviewed the work still
+    finds the turn that read it. None for any other lead or event: the caller
+    then treats the event as the hint it has always been.
+    """
+    from models.agent_instances import AgentDelivery, AgentInstance
+    from models.employees import EmployeeJob
+    from services.agent_instances.service import AgentInstanceService
+    if task.assigning_run_id or context.get("node_type") != "ai_employee" or context.get("lead_reply_version") != 1:
+        return None
+    if await session.get(EmployeeJob, owner.job_id) is not None:
+        return None
+    status = {"completed": "submitted", "error": "failed"}.get(str(event.get("status")))
+    try:
+        attempt, revision = int(event.get("attempt", event.get("task_attempt"))), int(event["revision"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if status is None:
+        return None
+    for key, expected in (("team_id", task.team_id), ("workflow_id", task.workflow_id), ("generation", owner.generation)):
+        if key in event and str(event[key]) != str(expected):
+            return None
+    notice = await session.get(AgentDelivery, AgentInstanceService.review_delivery_id(task.id, attempt, revision, status))
+    if notice is None or notice.kind != "task_review":
+        return None
+    lead = await session.get(AgentInstance, notice.recipient_id)
+    if (lead is None or not AgentInstanceService.answers_first(lead) or lead.template_node_id != context.get("node_id")
+            or lead.workflow_id != task.workflow_id or lead.team_id != task.team_id
+            or lead.job_id != owner.job_id or lead.generation != owner.generation):
+        return None
+    return notice
+
+
 @activity.defn(name="agent.instance.dispatch_wait")
 async def dispatch_wait(payload: dict) -> dict:
     """Wake the lead and wait for the turn that answers this firing.
@@ -233,8 +307,10 @@ async def dispatch_wait(payload: dict) -> dict:
     (``AgentInstanceService._admit_deliveries``), and its session runs every
     turn it can before it ends, so the answer comes from the run that read
     this firing's input, never from the session's last turn, which may be a
-    later firing's. An attempt that runs again, because the worker died while
-    it waited, finds that run the same way.
+    later firing's. It answers as soon as that run has ended, while the session
+    goes on to its later turns. An attempt that runs again, because the worker
+    died while it waited, finds that run the same way. A run started by the
+    lead's Task Completed trigger follows its review notice in the same way.
     """
     from services.agent_instances.runtime import wake_instance
     answered = await _firing_outcome(payload)
@@ -246,6 +322,10 @@ async def dispatch_wait(payload: dict) -> dict:
     for _wake in range(3):
         handle = await wake_instance(payload["instance_id"], context=payload.get("context"))
         if handle is None:
+            # The lead may have answered and been retired since the look above.
+            answered = await _firing_outcome(payload)
+            if answered is not None:
+                return answered
             # Say why: a halted lead and one closed by a Reset need different fixes.
             instance = await _store().get_instance(payload["instance_id"])
             reason = instance.get("halt_reason") or instance.get("state")
@@ -254,8 +334,15 @@ async def dispatch_wait(payload: dict) -> dict:
         waiter = asyncio.create_task(handle.result())
         try:
             while not waiter.done():
-                await asyncio.wait({waiter}, timeout=10)
+                await asyncio.wait({waiter}, timeout=FIRING_POLL_SECONDS)
                 activity.heartbeat("Waiting for serialized agent instance")
+                if not waiter.done():
+                    # The session runs every turn it can before it ends, and
+                    # this firing's turn may be an early one: answer when that
+                    # turn has ended, not when the last one has.
+                    answered = await _firing_outcome(payload)
+                    if answered is not None:
+                        return answered
             result = await waiter
         finally:
             if not waiter.done():
@@ -273,11 +360,22 @@ async def dispatch_wait(payload: dict) -> dict:
 
 
 async def _firing_outcome(payload: dict) -> dict | None:
-    """The ended run that read this firing's input, as dispatch_wait answers."""
+    """The ended run that read this firing's input, as dispatch_wait answers.
+
+    A review notice whose turn answered another request gives the owner
+    nothing more to read: the run ends with NO_REPLY, which Reply in Chat and
+    an approval gate drop.
+    """
     if not payload.get("delivery_id"):
         return None
     outcome = await _store().input_outcome(payload["delivery_id"])
-    return {**outcome, "instance_managed": True} if outcome else None
+    if not outcome:
+        return None
+    if outcome.get("silent"):
+        from services.approvals.contract import NO_REPLY
+        return {"success": True, "result": {"response": NO_REPLY}, "status": "review_not_reported",
+                "reason": outcome["silent"], "instance_managed": True}
+    return {**outcome, "instance_managed": True}
 
 
 @activity.defn(name="agent.instance.claim")
