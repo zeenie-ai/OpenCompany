@@ -16,9 +16,11 @@ export function monthDay(date: string): string {
 }
 
 /** "Oct 1": the day of an instant from the server (an ISO time), in the
- *  viewer's own time zone. An instant that can't be read is "". */
-export function dayOfInstant(instant: string): string {
+ *  viewer's own time zone, with its year when that is not `now`'s
+ *  ("Oct 1, 2025"). An instant that can't be read is "". */
+export function dayOfInstant(instant: string, now: Date = new Date()): string {
   const date = new Date(instant);
   if (Number.isNaN(date.getTime())) return '';
-  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(date);
+  const year = date.getFullYear() === now.getFullYear() ? {} : ({ year: 'numeric' } as const);
+  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', ...year }).format(date);
 }

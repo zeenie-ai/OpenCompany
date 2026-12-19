@@ -25,3 +25,5 @@ export { useChatThread, type ThreadScope } from './data/thread';
 export { CHAT_MARKDOWN_COMPONENTS } from './markdown/components';
 export { SafeImage } from './markdown/SafeImage';
 export { isWorkspaceImage } from './markdown/workspaceImage';
+// Copy with a moment's "Copied", which the MCP server panel's rows use too.
+export { useCopied } from './turns/useCopied';

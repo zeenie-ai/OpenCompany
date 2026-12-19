@@ -38,7 +38,11 @@ export function UserTurn({ message, now, latest, compact }: { message: ChatMessa
 
   return (
     <div data-turn="user" data-message={message.id} className="chat-turn-user group/turn flex flex-col items-end gap-1.5">
-      {message.via && <span className="chat-turn-via px-1.5 text-xs text-fg-faint">Sent through {message.via.name}</span>}
+      {message.via && (
+        <span className="chat-turn-via max-w-[85%] px-1.5 text-right text-xs text-fg-faint wrap-anywhere">
+          Sent through {message.via.name}
+        </span>
+      )}
       {message.attachments.length > 0 && <MessageAttachments attachments={message.attachments} />}
       {editing && actions ? (
         <UserEditBox

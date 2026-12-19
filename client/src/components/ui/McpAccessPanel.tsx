@@ -11,7 +11,7 @@
  * Dev in its Settings panel, unchanged.
  */
 
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import {
   AlertDialog,
@@ -27,49 +27,38 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useCopied } from '@/features/chat';
 import { useCreateMcpAccessKey, useDeleteMcpAccessKey, useMcpAccessKeysQuery, type McpAccessKey } from '@/hooks/useMcpAccessKeys';
 import { dayOfInstant } from '@/lib/format';
 
 const QUIET = 'h-9 border-border-default px-3 text-fg-default';
-/** How long a Copy button says it copied. */
-const COPIED_MS = 1600;
 /** Names of this computer: an address on one is reachable only from it. */
 const THIS_COMPUTER = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-function CopyButton({ text, label }: { text: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Button
-      variant="quiet"
-      className={QUIET}
-      onClick={() => {
-        void navigator.clipboard?.writeText(text).then(
-          () => {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), COPIED_MS);
-          },
-          () => undefined,
-        );
-      }}
-      aria-label={copied ? `${label} copied` : `Copy ${label}`}
-    >
-      {copied ? <Check aria-hidden className="size-3.5" strokeWidth={1.9} /> : <Copy aria-hidden className="size-3.5" strokeWidth={1.9} />}
-      {copied ? 'Copied' : 'Copy'}
-    </Button>
-  );
-}
-
-/** One value to copy out: the address, a key, or the header that carries it. */
+/** One value to copy out: the address, a key, or the header that carries it.
+ *  It is shown whole and a click selects all of it, so it can be copied by
+ *  hand where the page may not copy for the owner (one not served over
+ *  https), which the row then says. */
 function CopyRow({ label, value }: { label: string; value: string }) {
+  const [copied, copy, failed] = useCopied();
+  const name = label.toLowerCase();
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-xs font-medium text-fg-muted">{label}</span>
-      <div className="flex items-center gap-2">
-        <code className="min-w-0 flex-1 truncate rounded-md border border-border-default bg-bg-panel px-2.5 py-2 font-mono text-xs text-fg-default">
+      <div className="flex items-start gap-2">
+        <code className="min-w-0 flex-1 rounded-md border border-border-default bg-bg-panel px-2.5 py-2 font-mono text-xs text-fg-default select-all wrap-anywhere">
           {value}
         </code>
-        <CopyButton text={value} label={label.toLowerCase()} />
+        <Button variant="quiet" className={QUIET} onClick={() => copy(value)} aria-label={copied ? `${name} copied` : `Copy ${name}`}>
+          {copied ? <Check aria-hidden className="size-3.5" strokeWidth={1.9} /> : <Copy aria-hidden className="size-3.5" strokeWidth={1.9} />}
+          {copied ? 'Copied' : 'Copy'}
+        </Button>
       </div>
+      {failed && (
+        <p role="alert" className="text-xs text-destructive">
+          This page can’t copy it for you. Select the text and copy it yourself.
+        </p>
+      )}
     </div>
   );
 }
@@ -94,23 +83,49 @@ function KeyRow({ entry, onRemove }: { entry: McpAccessKey; onRemove: () => void
   );
 }
 
+/** What the address needs before an app can use it, by where the app is. */
+function reach(): string {
+  if (THIS_COMPUTER.has(window.location.hostname)) {
+    return 'This address works for apps on this computer, such as Claude Code, Codex, Cursor and VS Code. Apps that connect from the internet, such as Claude and ChatGPT, need OpenCompany on a public https address.';
+  }
+  return window.location.protocol === 'https:'
+    ? 'Apps that connect from the internet, such as Claude and ChatGPT, need this address to be reachable from the internet.'
+    : 'Apps that connect from the internet, such as Claude and ChatGPT, need this address to be https and reachable from the internet.';
+}
+
 export function McpAccessPanel() {
   const list = useMcpAccessKeysQuery();
   const create = useCreateMcpAccessKey();
   const remove = useDeleteMcpAccessKey();
   const [name, setName] = useState('');
-  /** The key just made, shown until the owner makes another or leaves. */
-  const [made, setMade] = useState<{ name: string; key: string } | null>(null);
+  /** The key just made, shown until the owner makes another, removes it or leaves. */
+  const [made, setMade] = useState<{ id: string; name: string; key: string } | null>(null);
   const [removing, setRemoving] = useState<McpAccessKey | null>(null);
+  const headingId = useId();
+  const nameId = useId();
+  const helpId = useId();
+  const madeId = useId();
+  const nameRef = useRef<HTMLInputElement>(null);
+  const madeRef = useRef<HTMLDivElement>(null);
+  /** What had focus when the Remove dialog opened, and whether it removed. */
+  const opener = useRef<HTMLElement | null>(null);
+  const removed = useRef(false);
+
+  // A new key takes focus: Make key, which had it, is disabled again, and
+  // the key must not be missed.
+  useEffect(() => {
+    if (made) madeRef.current?.focus();
+  }, [made]);
 
   const address = list.data ? `${window.location.origin}${list.data.path}` : '';
-  const local = THIS_COMPUTER.has(window.location.hostname);
   const trimmed = name.trim();
 
   return (
-    <section aria-label="MCP server" className="flex flex-col gap-4 rounded-card border border-border-default bg-bg-elevated p-4.5">
+    <section aria-labelledby={headingId} className="flex flex-col gap-4 rounded-card border border-border-default bg-bg-elevated p-4.5">
       <div className="flex flex-col gap-1">
-        <h3 className="text-base font-semibold text-fg-default">Connect other apps</h3>
+        <h3 id={headingId} className="text-base font-semibold text-fg-default">
+          Connect other apps
+        </h3>
         <p className="text-sm text-pretty text-fg-muted">
           Let Claude, ChatGPT, Cursor and other apps that speak MCP talk to your employees. A connected app can list your
           employees that have Talk on, send them messages as you, and read their answers. It can’t approve anything for
@@ -126,11 +141,7 @@ export function McpAccessPanel() {
         <>
           <div className="flex flex-col gap-2">
             <CopyRow label="Server address" value={address} />
-            <p className="text-xs text-pretty text-fg-muted">
-              {local
-                ? 'This address works for apps on this computer, such as Claude Code, Codex, Cursor and VS Code. Apps that connect from the internet, such as Claude and ChatGPT, need OpenCompany on a public https address.'
-                : 'Apps that connect from the internet, such as Claude and ChatGPT, need this address to be https and reachable from the internet.'}
-            </p>
+            <p className="text-xs text-pretty text-fg-muted">{reach()}</p>
           </div>
 
           <div className="flex flex-col gap-2 border-t border-border-default pt-4">
@@ -153,21 +164,23 @@ export function McpAccessPanel() {
               if (!trimmed || create.isPending) return;
               create.mutate(trimmed, {
                 onSuccess: (result) => {
-                  setMade({ name: result.entry.name, key: result.key });
+                  setMade({ id: result.entry.id, name: result.entry.name, key: result.key });
                   setName('');
                 },
               });
             }}
           >
-            <Label htmlFor="mcp-access-key-name" className="text-sm font-medium text-fg-default">
-              New key
+            <Label htmlFor={nameId} className="text-sm font-medium text-fg-default">
+              Name of the new key
             </Label>
-            <p className="text-xs text-pretty text-fg-muted">
+            <p id={helpId} className="text-xs text-pretty text-fg-muted">
               Name it after the app that will use it. Messages that app sends show its name in your chat.
             </p>
             <div className="flex items-center gap-2">
               <Input
-                id="mcp-access-key-name"
+                ref={nameRef}
+                id={nameId}
+                aria-describedby={helpId}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 placeholder="Claude"
@@ -186,8 +199,14 @@ export function McpAccessPanel() {
           </form>
 
           {made && (
-            <div role="status" className="flex flex-col gap-3 rounded-md border border-border-strong bg-bg-panel p-3.5">
-              <p className="text-sm text-pretty text-fg-default">
+            <div
+              ref={madeRef}
+              tabIndex={-1}
+              role="group"
+              aria-labelledby={madeId}
+              className="flex flex-col gap-3 rounded-md border border-border-strong bg-bg-panel p-3.5 outline-none"
+            >
+              <p id={madeId} className="text-sm text-pretty text-fg-default">
                 The key for {made.name}. Copy it now: it can’t be shown again.
               </p>
               <CopyRow label="Key" value={made.key} />
@@ -208,7 +227,21 @@ export function McpAccessPanel() {
       )}
 
       <AlertDialog open={removing !== null} onOpenChange={(open) => !open && setRemoving(null)}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          onOpenAutoFocus={() => {
+            opener.current = document.activeElement as HTMLElement | null;
+            removed.current = false;
+          }}
+          onCloseAutoFocus={(event) => {
+            // Radix gives focus back to a dialog's trigger, and this one has
+            // none. After Remove the key's row is about to go, and its
+            // button with it, so the name box takes focus.
+            const next = removed.current ? nameRef.current : opener.current;
+            if (!next?.isConnected) return;
+            event.preventDefault();
+            next.focus();
+          }}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>Remove the key {removing?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
@@ -219,7 +252,12 @@ export function McpAccessPanel() {
             <AlertDialogCancel>Keep it</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                if (removing) remove.mutate(removing.id);
+                if (removing) {
+                  removed.current = true;
+                  remove.mutate(removing.id);
+                  // Its key is gone: what was shown to copy opens nothing.
+                  if (made?.id === removing.id) setMade(null);
+                }
                 setRemoving(null);
               }}
             >

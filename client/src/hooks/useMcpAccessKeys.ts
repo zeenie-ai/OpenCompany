@@ -8,7 +8,7 @@
  * keeps only its hash.
  * `useCreateMcpAccessKey()` makes one (`create_mcp_access_key`) and returns
  * the key, readable that once; a name the server refuses is the error's
- * message, in the server's words.
+ * message, in the server's words, and any other failure is one plain line.
  * `useDeleteMcpAccessKey()` removes one (`delete_mcp_access_key`).
  * Both read the list again.
  */
@@ -53,11 +53,18 @@ interface Reply {
   detail?: string;
 }
 
+/** Said when a key could not be made and the server gave no reason of its own. */
+const NOT_MADE = 'The key couldn’t be made. Try again.';
+
 export function useMcpAccessKeysQuery() {
   const { sendRequest, isReady } = useWebSocketActions();
   return useQuery<McpAccessKeys, Error>({
     queryKey: MCP_ACCESS_KEYS_QUERY_KEY,
     enabled: isReady,
+    // The apps that hold a key write when it was last used, with this panel
+    // closed, and nothing tells the app: read again on every mount.
+    refetchOnMount: 'always',
+    staleTime: 0,
     queryFn: async () => {
       const reply = await sendRequest<Reply>('list_mcp_access_keys', {});
       if (reply?.success === false) throw new Error(reply.error || 'read_failed');
@@ -70,12 +77,23 @@ export function useCreateMcpAccessKey() {
   const { sendRequest } = useWebSocketActions();
   const queryClient = useQueryClient();
   return useMutation<{ key: string; entry: McpAccessKey }, Error, string>({
+    // The result holds the key: it is dropped once nothing shows it.
+    gcTime: 0,
     mutationFn: async (name) => {
-      const reply = await sendRequest<Reply>('create_mcp_access_key', { name });
-      if (reply?.success === false) throw new Error(reply.detail || 'The key couldn’t be made. Try again.');
-      return createdSchema.parse(reply);
+      let reply: Reply;
+      try {
+        reply = await sendRequest<Reply>('create_mcp_access_key', { name });
+      } catch {
+        throw new Error(NOT_MADE);
+      }
+      if (reply?.success === false) throw new Error(reply.detail || NOT_MADE);
+      const made = createdSchema.safeParse(reply);
+      if (!made.success) throw new Error(NOT_MADE);
+      return made.data;
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: MCP_ACCESS_KEYS_QUERY_KEY }),
+    // After a failure too: a request that got no answer may have made a key,
+    // which then shows in the list, to remove.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: MCP_ACCESS_KEYS_QUERY_KEY }),
   });
 }
 

@@ -30,11 +30,26 @@ describe('monthDay', () => {
 });
 
 describe('dayOfInstant', () => {
-  it('shows the day of an instant in the reader’s own time zone', () => {
-    const instant = '2026-12-01T09:00:00+00:00';
-    const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(instant));
+  // A day as the reader's locale writes it ("Dec 1" or "1 Dec"), from a date
+  // in UTC, so the expectation does not go the function's own way.
+  const written = (year: number, month: number, day: number, withYear = false) =>
+    new Intl.DateTimeFormat(undefined, {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+      ...(withYear ? ({ year: 'numeric' } as const) : {}),
+    }).format(Date.UTC(year, month, day));
+  const now = new Date(2026, 11, 19);
 
-    expect(dayOfInstant(instant)).toBe(day);
+  it('shows the day of an instant in the reader’s own time zone', () => {
+    // Half past midnight and half past eleven at night, the reader's time:
+    // in every zone but UTC, one of the two is another day in UTC.
+    expect(dayOfInstant(new Date(2026, 11, 1, 0, 30).toISOString(), now)).toBe(written(2026, 11, 1));
+    expect(dayOfInstant(new Date(2026, 11, 1, 23, 30).toISOString(), now)).toBe(written(2026, 11, 1));
+  });
+
+  it('adds the year when it is not this one', () => {
+    expect(dayOfInstant(new Date(2025, 11, 1, 12).toISOString(), now)).toBe(written(2025, 11, 1, true));
   });
 
   it('shows nothing for a time it cannot read', () => {

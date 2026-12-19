@@ -122,8 +122,12 @@ export default defineConfig(({ mode }) => {
       // :5679 — breaking the browser-facing :5678 callback the OAuth app is
       // registered with (e.g. Microsoft AADSTS50011 redirect-URI mismatch).
       // Preserving the original Host keeps the :5678 callback correct.
+      //
+      // /.well-known goes to the backend too, which answers 404 there: an MCP
+      // client refused at /mcp looks under it for sign-in metadata, and
+      // must not be handed the app's page.
       proxy: Object.fromEntries(
-        ['/api', '/ws', '/webhook', '/health', '/mcp'].map((prefix) => [
+        ['/api', '/ws', '/webhook', '/health', '/mcp', '/.well-known'].map((prefix) => [
           prefix,
           {
             target: `http://localhost:${requireEnv('PYTHON_BACKEND_PORT')}`,
