@@ -137,6 +137,10 @@ connections, so gateways live in a module-level registry keyed by account, each
 registering its own label with `services._supervisor` so
 `shutdown_all_supervisors()` still reaches them.
 
+**Saving a bot token opens its gateway** (`DiscordCredential`, once the token
+validates), as connecting Telegram does. An employee started before the token
+was saved hears messages at once, without a restart.
+
 **Terminal failures are not retried.** `PrivilegedIntentsRequired` and
 `LoginFailure` fail identically every attempt; backing off spends the
 1000-IDENTIFY daily budget, which ends in a reset token and an email to the

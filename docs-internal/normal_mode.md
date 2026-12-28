@@ -87,7 +87,7 @@ Approval waiting is implemented; activation for ordinary new generations remains
 | `onboarding/` | The Welcome guide: three steps (Welcome, Connect an AI model, Your first hire) that open on first launch and again from Guide or Settings > Help; then the Get started checklist (connect a model, hire, say hello, approve a first draft) until it is hidden, as a card in the hire view's corner (at the Workspace dock's left edge while the dock is open) and a header pill on an employee's page; and the AI models dialog, which opens whenever Home needs an AI model ([onboarding.md](./onboarding.md)) |
 | `hire/` | The hero, the composer, the template chips, the hire notice (`HireNotice.tsx`), and the starter bundles (`starters.json`), which the chips and Settings > Plugins both read |
 | `genui/` | The setup draft under the composer, and the hire itself, from a setup or a starter (below) |
-| `employee/` | One employee's page, which is the conversation with them (`EmployeeChat` over the shared chat, Talk below); the header names them. What to act on shows only while there is something to do: the drafts waiting for the owner after the conversation, and above the message box their main action while they can't read messages (Resume, Start, Retry reset while a Reset waits, or connect what is missing; `useEmployeeControl`, `PrimaryActionButton`) or Help in browser while they wait there. The conversation's Stop controls its run's owning generation; the Workspace's row offers generation Stop and Resume too |
+| `employee/` | One employee's page, which is the conversation with them (`EmployeeChat` over the shared chat, Talk below); the header names them. What to act on shows only while there is something to do: the drafts waiting for the owner after the conversation, and above the message box their main action while they can't read messages (Resume, Start, Retry reset while a Reset waits, or Connect an AI model; `useEmployeeControl`, `PrimaryActionButton`) or Help in browser while they wait there. The conversation's Stop controls its run's owning generation; the Workspace's row offers generation Stop and Resume too |
 | `workspace/` | The Workspace dock (below), the header's Workspace button (`WorkspaceButton.tsx`), the dock's Canvas tab (which loads in its own chunk), the steps that feed its status pill (`steps.ts`) and Take over (`takeover.ts`) |
 | `settings/` | Settings pages (App access, Profile, Billing, MCP server, Help, Skills, Connectors, Plugins). Catalog primitives live in `components/catalog`; Connectors embeds the shared `components/credentials/CredentialsBrowser`. Provider dialogs belong to AppShell. |
 | `approvals/` | The drafts query, the decide mutation (optimistic), the approval broadcast listener |
@@ -103,7 +103,7 @@ Status comes from the server: an employee summary is `working` (control
 
 | State | Pill |
 |---|---|
-| a draft waits, or the browser waits for the owner | **Needs you** |
+| a draft waits, their work needs a connection, or the browser waits for the owner | **Needs you** |
 | Start pressed, or control `starting` / `resuming` | **Starting…** / **Resuming…** (cyan) |
 | `working` and answering | **Working** (green, the pip pulses) |
 | `working`, idle | **Ready** (cyan) |
@@ -284,8 +284,8 @@ are is on their page's header, not in the dock.
     the status pill's own label (Not started, Stopped, Needs attention);
   - their main action (`useEmployeeControl`): a round Stop while they run
     and a round Resume (the invert primary) while they are stopped, each named in its
-    tooltip, otherwise a small labelled Start, Start again, Connect {app or
-    AI model} or Retry reset (`PrimaryActionButton`);
+    tooltip, otherwise a small labelled Start, Start again, Connect an AI
+    model or Retry reset (`PrimaryActionButton`);
   - Expand and Close.
 
   Stop becomes Stopping… while admitted work drains; the row follows
@@ -785,11 +785,12 @@ the client's `HIRE_PAYLOAD_KEYS` must match, locked by
    summaries read apps off the graph the same way;
 7. answers `{employee, started, missing_apps, needs_ai, unsupported_apps,
    node_count, warnings, idempotent, request_id, activation_state,
-   readiness_issue}` and, when every app is connected and an AI model exists,
-   starts the employee in the background
+   readiness_issue}` and, once an AI model exists, starts the employee in
+   the background
    ([activation.py](../server/services/employees/activation.py), which also
-   retries a held start every ten seconds, so connecting what was missing
-   starts them). `node_count` is the saved graph's size, read from the saved
+   retries a held start every ten seconds, so connecting an AI model starts
+   them). `missing_apps` only names the apps not connected yet: they hold
+   nothing back (see [Apps that are not connected](#apps-that-are-not-connected)). `node_count` is the saved graph's size, read from the saved
    workflow so a replay of the same key says the same. The summary's
    `activation_state` says how that start went (`saved` until it is tried,
    then `blocked`, `running` or `failed`; null for a workflow built in the
@@ -811,14 +812,37 @@ up).
 
 `start_employee {workflow_id, expected_revision, idempotency_key}`
 ([start.py](../server/services/employees/start.py)) refuses with
-`missing_apps` or `needs_ai`, moves every agent the employee has (the worker
+`needs_ai`, since nothing can answer without a model, moves every agent the employee has (the worker
 and the agent it talks to the owner through, `node_roles` `agent` and
 `talk_agent`) onto a usable model, and calls `start_saved_workflow`, the same
-start path the editor uses. One that stopped after a problem is reset first
+start path the editor uses. An app that is not connected never refuses it.
+One that stopped after a problem is reset first
 (`reset_if_failed`); the reset moves its control revision on, so the revision
 the page sent is checked here instead. Stop and Resume retain the editor's
 `pause_workflow` / `resume_workflow` request names and require
 `expected_revision` and `idempotency_key`.
+
+#### Apps that are not connected
+
+An employee starts, works and talks with any of its apps unconnected; only
+an AI model is needed first. Until 2026-12-28 Start and Hire refused while one
+was missing, so the page showed Connect {App} in place of the message box, even
+for work that never touched the app.
+
+- **A tool that needs the app asks for it.** The call fails, a card with
+  Connect appears in the chat, and the employee says in a sentence or two what
+  it was for. Once the app is connected, Continue on the card asks them to go
+  on. A sign-in the app no longer takes asks the same way. Rules and wire
+  contract: [Chat Protocol](./chat_protocol.md#approvals).
+- **An app whose events start them** has a line above the message box once
+  they are started (see [Talk](#talk)): the summary's `apps` and `missing_apps` mark it `starts`.
+  The trigger is armed at Start either way, and picks the app up once it is
+  connected, without a restart; mail that arrived before that is not taken for
+  new.
+- **`needed_connections`** counts the cards waiting. It makes the pill Needs
+  you and adds to the sidebar's count, as drafts do.
+- An employee an earlier version held for an app starts by itself within about
+  ten seconds of the first launch (`activation.py`).
 
 For new generations with `execution_control_version: 1`, Stop first closes
 admission throughout the generation's execution tree. Already admitted model
@@ -969,7 +993,7 @@ sending and drafts belong to the chat (wire and client rules in
   that follows what happened, never timers (`firstDayLine` in
   `presentation.ts`: "Starting {Name}…", "Ready to talk · N blocks" ("{Name}
   is running" without Talk), or why the start did not go ahead
-  (`firstDayNote`): "WhatsApp isn't connected yet.", "Connect an AI model
+  (`firstDayNote`): "Connect an AI model
   first.", "{Name} couldn't start." when the hire's own start failed
   (`activation_state` `failed`, or control `failed` while `activation_state`
   is not `running`), else the usual state line (`stateNoticeText`), so a
@@ -1130,13 +1154,18 @@ sending and drafts belong to the chat (wire and client rules in
     while its run drains. Legacy queued runs can still be withdrawn with Stop.
   - *start* (never started, ready, resetting, failed): no box; a line says
     they can't read messages, beside their main action (Start, Start again,
-    Retry reset while a Reset waits, or what they are missing), which the
+    Retry reset while a Reset waits, or Connect an AI model), which the
     Workspace's row offers too.
   - *wait* (a new hire still starting, before the conversation's first
     message): the box shows, disabled, saying "{Name} is starting…".
   - While the agent waits for the owner in the browser, the server's line
     for it ("Needs you to sign in to a site in the browser") sits above the
     box beside Help in browser; after a run of failures paused them, why.
+  - For an app whose events start them and that is not connected, a quiet
+    line says so beside Connect: "Telegram isn't connected, so nothing there
+    reaches {Name} yet." It shows while they run or are paused; before Start
+    the line with Start stands alone. An app only their tools use is never named there
+    (see [Apps that are not connected](#apps-that-are-not-connected)).
   - What the owner writes is kept per conversation, so switching to another
     employee and back keeps it. A refused message leaves the thread and its
     text goes back in the box: `not_running` (the state moved meanwhile) says

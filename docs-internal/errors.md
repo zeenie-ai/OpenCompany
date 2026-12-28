@@ -1169,3 +1169,15 @@ Most tool nodes hide the Run button (`ui_hints` `hideRunButton`), which is why t
 **Fix**: the read behind `wait_for_agents` also asks whether the caller's next inbox read would bring it something (`_input_waiting` in `server/services/agent_instances/service.py`). It runs the inbox read's own rule and preconditions (`_admit_deliveries`, as `drain_messages` does) in a transaction that is rolled back, so nothing is admitted. When something waits, the tool's answer carries `timeout_seconds: 0` and a note saying a message or a task result has arrived, and the agent workflow goes on at once: for an answer with no time it reads once and starts no timer. Only an activity's result changed, so there is no workflow command, marker or identity entry, and recorded runs replay as recorded. Locked by `test_a_wait_does_not_sleep_through_what_already_waits_for_the_caller` in `server/tests/services/agent_instances/test_store.py`, `server/tests/services/test_agent_lifecycle_tools.py` and the `inbox` scenario of `server/tests/temporal/test_agent_instance_wait_integration.py`.
 
 **Recovery**: restart the backend to load the fix. A wait that is already sleeping ends on its timer.
+
+## 54. Home shows Connect {App} instead of the message box, though the work never needs the app
+
+**Status**: fixed (2026-12-28).
+
+**Symptom**: "AI Employee isn't running, so they can't read messages right now." with a Connect Telegram button. Nothing but connecting the app gives the employee a message box. Starting the same workflow in Dev mode works.
+
+**Root cause**: `start_employee`, `hire_employee` and the held-start loop (`activation.py`) refused while any app in the employee's graph was unconnected (`missing_apps`), and the message box only shows while the employee runs. Nothing in the engine needs that check: triggers arm without their app, and only a tool that is called needs one. It also hid four faults that a start with an unconnected app would have met: a mail trigger took the unread backlog for new mail when its first check failed, a Discord token saved after Start opened no gateway, a failed call dropped which connection it needed on its way to the agent, and an expired Twitter sign-in could never be renewed.
+
+**Fix**: only a missing AI model holds a start. A call that fails for lack of a connection, or because the app refused the saved sign-in, puts a Connect card in the owner's chat (`server/services/approvals/connections.py`), and the four faults are fixed. See [Apps that are not connected](./normal_mode.md#apps-that-are-not-connected).
+
+**Recovery**: restart the backend. An employee held for an app starts within about ten seconds; one never started shows Start.

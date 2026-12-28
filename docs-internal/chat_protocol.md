@@ -178,7 +178,7 @@ chat reducer remain terminal even when a control snapshot is present.
 
 | Handler | Request | Response |
 |---|---|---|
-| `list_approvals` | `{workflow_id?, status?: <row status> \| "open" \| "recent", run_id?, kind?: "gate" \| "tool_call" \| "effect", limit? (at most 100)}`; `status` defaults to `pending` | `{success, approvals, counts: {workflow_id: pending}, server_time}` |
+| `list_approvals` | `{workflow_id?, status?: <row status> \| "open" \| "recent", run_id?, kind?: "gate" \| "tool_call" \| "effect" \| "connection", limit? (at most 100)}`; `status` defaults to `pending` | `{success, approvals, counts: {workflow_id: pending}, server_time}` |
 | `get_approvals` | `{approval_ids}` (at most 100) | `{success, approvals, server_time}` |
 | `decide_approval` | `{approval_id, decision: "send" \| "undo" \| "discard" \| "restore" \| "retry" \| "dismiss", decision_key, text?, subject?, confirm?, note?, always?}` | `{success, approval, idempotent?, will_send_on_resume}` |
 | `get_ask_first` | `{workflow_id}` | `{success, workflow_id, ask_first: bool \| null, mode: "outside" \| "everything" \| "money_only" \| null, revision}` (null: the workflow has no rule) |
@@ -197,7 +197,7 @@ characters). The same `decision_key` again answers `idempotent` with the row as 
 `always` with `send` saves the rule the card offers (`always` in its summary). `will_send_on_resume` is true for an
 approved row whose employee is stopped (generation above 0): it goes after Resume.
 
-**ApprovalSummary**: `{approval_id, workflow_id, node_id, kind: "gate" | "tool_call" | "effect", status, channel,
+**ApprovalSummary**: `{approval_id, workflow_id, node_id, kind: "gate" | "tool_call" | "effect" | "connection", status, channel,
 channel_label, action?, recipient, recipient_label, body, subject?, context_excerpt?, details: [{label, value}],
 created_at, expires_at, revision, max_length, editable, approved_by?: "owner" | "auto", edited?, undo_until?,
 restore_until?, consumed_at?, outcome?: {certainty: "sent" | "not_sent" | "unknown", error?, at?},
@@ -664,9 +664,10 @@ What an employee sends to someone waits for the owner's OK while its workflow as
   first time anything asks (a seeder the employees package registers), and a change is mirrored back into those
   rules and the employee's card. A workflow with no row (one built in the editor) has no rule: its tool calls run
   as before, and its approval gates wait for the owner as they always did.
-- **Two kinds of draft, and one card for what may have happened.** A `gate` row is an approvalGate node holding its
+- **Two kinds of draft, one card for what may have happened, and one for a connection.** A `gate` row is an approvalGate node holding its
   run (an app reply). An `effect` row is a call that broke off midway and may have happened (see "At most once"
-  below); the owner checks it and dismisses it. A `tool_call` row is
+  below); the owner checks it and dismisses it. A `connection` row asks the owner to connect an app (see
+  "A connection their work needs" below). A `tool_call` row is
   a call to a tool whose plugin declares an `approval` spec (`services/plugin/approval.py`: which operations send,
   who it goes to, the body and subject the owner may edit, the card's other lines). `BaseNode.as_activity` checks
   every agent tool call (`services/approvals/tool_calls.py`): with Ask first on, a call that sends does not run; its
@@ -686,7 +687,8 @@ What an employee sends to someone waits for the owner's OK while its workflow as
   held call's Undo also works past that while its send is not claimed, as while it waits for Resume), `undo`
   (approved -> pending), `discard` (pending -> discarded; Restore works for `RESTORE_SECONDS` on a gate's draft,
   whose run waits that long, and until expiry for a held call), `restore`, `retry` (failed -> approved; when the
-  send broke off it may have gone, so the owner confirms) and `dismiss` (an `effect` row: failed -> cancelled). A gate waits through the Undo and Restore windows before
+  send broke off it may have gone, so the owner confirms) and `dismiss` (an `effect` row: failed -> cancelled; a `connection` row, which takes nothing else: pending or
+  approved -> cancelled). A gate waits through the Undo and Restore windows before
   it lets the draft through or not.
 - **Sending a held call.** Send starts `ApprovedToolCallWorkflow` (`approval-send-<id>-r<revision>`): it sleeps until
   the Undo window closes, claims the row at that revision (`approvals.claim_send`: approved -> sending; an Undo, a
@@ -719,6 +721,31 @@ What an employee sends to someone waits for the owner's OK while its workflow as
   card, chat step or error status (`tool_calls.outlived_generation`, the rule `execution.send_state` uses): the
   owner's Reset terminated its run and cleared the conversation the card would show in. Held calls are drafts, made
   once per call, and still retry.
+- **A connection their work needs** (`services/approvals/connections.py`). An employee starts and talks with some of
+  its apps unconnected, and is asked for one only when a call needs it. When a call fails for lack of a connection, or
+  because the app refused the saved sign-in (the `credential` block of the failure, see
+  [Plugin System](./plugin_system.md)), the owner gets a `connection` row.
+  - **What counts.** The failure says so, or it names no reason and the credential catalogue says the node's app is not
+    connected. The catalogue is asked only after a call failed, never before one. Stripe, Vercel, Cloudflare, Google
+    Cloud and GitHub report a refused sign-in only as command-line text, so for them only "not connected" gets a card.
+  - **Who asks.** A tool call of any agent, however deep in a team, and a node of a running employee's own graph (its
+    app reply, a report). A mail trigger whose sign-in is refused asks too, since no call would.
+  - **One card per app** in a generation, however many calls fail. The summary carries `connection {provider_id,
+    reason: "missing" | "invalid"}`. It is not a draft: `counts` and `pending_approvals` leave it out, and an employee's
+    summary counts it as `needed_connections`.
+  - **How it moves.** `pending` until the app is connected; for a refused sign-in, until its stored credential is newer
+    than the card. That is checked when the owner's cards are listed and on each round of the chat watchdog. Then
+    `approved` with `consumed_at` unset: connected, waiting for the owner to say go on. Then `cancelled`, once they did
+    or dismissed it. An unanswered one expires as a held call's draft does. A Reset ends it with the workflow's other
+    cards, and a call that was still on its way when its generation ended asks for nothing.
+  - **Nothing resumes by itself.** Continue on the card sends "{App} is connected now. Please go on." as an ordinary
+    message, then closes the card.
+  - **What the employee reads.** The failed call's result keeps its error and gains a `hint`: which app, that a card is
+    in the owner's chat, not to try again until then, and to tell anyone but the owner only that it can't be done right
+    now. It loses `requires_user_action`, which would end the turn before the agent could say so. A graph node's result
+    stays as it is. What a specialist reads stops at its lead, so the employee who answers the owner also reads an
+    `[update]` note with the owner's next message (`connection:<provider_id>`, one per app): what is needed, with the steps from the app's catalogue
+    entry for an owner who asks (`credential_registry.connect_steps`), and later that it is connected.
 - **The employee hears how it went**: an `[update]{...}[/update]` note (`approval:<id>`) at the start of its next
   turn in the chat, for a send that went, failed, was discarded or expired, and for a graph node's call that may
   have happened.
@@ -731,16 +758,19 @@ What an employee sends to someone waits for the owner's OK while its workflow as
   and Always allow when the server offers a rule), "Sends in Ns" with Undo, Sending, Sent (and when, and whether Ask
   first was off), Restore while it can, Try again (asking first when it may have gone), and "Sends when you resume" for an
   approved draft whose employee is stopped (with Undo on a held call's). An `effect` card has no recipient and no message: "{name} tried to …", May have
-  happened, and Dismiss only (Dismissed afterwards). Countdowns use the server's clock (`server_time`).
-  Ctrl/Cmd+Enter sends the newest waiting draft; in the edit box it sends that one. Apart from the recipient's
+  happened, and Dismiss only (Dismissed afterwards). A `connection` card says "{App} isn't connected" ("{App} needs you
+  to sign in again" for a refused sign-in) with Dismiss and Connect, which opens the app's page in the shared
+  credentials dialog; once connected, Dismiss and Continue, which waits while the employee is answering. Any change of a
+  connection refreshes the cards and the team (`invalidateCatalogue`). Countdowns use the server's clock (`server_time`).
+  Ctrl/Cmd+Enter sends the newest waiting draft, never a `connection` card; in the edit box it sends that one. Apart from the recipient's
   initial, which keeps its role tint, the card's colour marks only where it stands: the waiting frame and header
   (config), the status pill and its dot (green only while Sending or Running and once Sent or Done; muted for a draft
   held for Resume) and a failure's frame, header and footer (stop). Its buttons are neutral, and each step's one
   primary action (Send or Allow, and the confirmation after a decline note or a may-have-gone warning) is the invert
   button.
 - **Ends.** Clearing or resetting the chat cancels the drafts its runs made that still wait, and their failed sends,
-  whose Try again would send from a conversation that is gone; a Reset cancels the waiting gates too
-  (`approvalGate.reset_execution_state`); deleting the workflow deletes its drafts and its rule. Leaving a branch
+  whose Try again would send from a conversation that is gone; a Reset ends every open card of the workflow, a
+  teammate's draft, a waiting gate and a `connection` card included (`reconcile.cancel_for_reset`); deleting the workflow deletes its drafts and its rule. Leaving a branch
   cancels only the drafts that still wait (see [Branches](#branches)), so a failure shows again on the way back.
 - **Expiry.** A gate's draft expires after the node's `timeout_hours` (168 by default), and the waiting gate ends it
   `expired` and lets nothing through. A held call's draft expires 168 hours after it was made
@@ -778,8 +808,8 @@ What an employee sends to someone waits for the owner's OK while its workflow as
     - So does a message an outside product sends through the MCP server: it decides no approval, and the call
       keeps waiting for the owner.
   - **The run's clock.** The chat watchdog does not time out a run whose turn waits, and the owner's answer starts
-    its window again. When the run's workflow closes, or a Reset ends its generation, the calls its turns waited on
-    are cancelled (`waiting.cancel_waits`).
+    its window again. When the run's workflow closes, the calls its turns waited on are cancelled
+    (`waiting.cancel_waits`), as they are when a Reset ends its generation.
   - **The approvalGate** waits outside Stop's checkpoint: Stop completes while it waits, and the node after it runs
     after Resume.
 - **Broadcast.** `approval_lifecycle` (source `opencompany://services/approvals`, type

@@ -46,8 +46,8 @@ The app downloads its supporting software on first launch, then opens Home.
 
 1. **Connect an AI model.** Follow the prompt in Home or open **Settings > Connectors**. Use an AI provider account or connect a model running on your computer.
 2. **Describe the job.** For example: “Read my new emails, draft short replies in my style, and ask me before sending.”
-3. **Review the setup.** Check the instructions, apps, routine, and ground rules. Under **Their team**, choose each role's responsibilities and who it reports to. Connect any required apps.
-4. **Hire.** OpenCompany creates the employee and its team. Work starts once the required connections are ready; its page tells you if something is missing.
+3. **Review the setup.** Check the instructions, apps, routine, and ground rules. Under **Their team**, choose each role's responsibilities and who it reports to. Connect its apps now, or later when it asks for them.
+4. **Hire.** OpenCompany creates the employee and its team. You can talk to it right away; when its work needs an app you haven't connected, it asks for it in the chat.
 5. **Work together.** Chat with the employee, follow its progress, review drafts, and open its Workspace to see reports and files.
 
 You can hire and manage employees from Home without writing code. **Dev mode** opens the visual editor for people who want to customize how a team is put together.

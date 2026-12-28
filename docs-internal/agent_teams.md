@@ -117,6 +117,17 @@ is the way from a Talk message to it (handoff, turn, tasks, review notices,
 the turns that read them); the [MCP server](./mcp_server.md#sending-a-message)
 uses it to return a connected app the finished work.
 
+Work an unconnected app stopped is not sent back for another attempt, which
+could not work. The code-owned hand-off text (`employee_handoff_prompt`, both
+forms) tells the lead to accept the task, tell the owner which app it is and
+what needed it, and hand the request over again when the owner says to go on.
+A lead with no employee job cannot cancel submitted work (its assignments
+record no assigning run), so it accepts; the Orchestrator beneath it closes
+its specialists' tasks with `cancel_task` and the reason, as its review notice
+says.
+The owner connects the app from a card in the chat
+([Chat Protocol](./chat_protocol.md#approvals)).
+
 Limits. The result is posted in Talk only: an app's sender gets what the
 app's own run answered. A lead halted or closed with the notice unread
 reports nothing. A second Task Completed trigger on the lead, or a filter on

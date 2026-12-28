@@ -287,6 +287,13 @@ deduplication baseline in durable workflow state, and starts `MachinaWorkflow`
 only for new messages. Pause gates new polls and graph starts; Resume continues
 the same controller execution.
 
+Every check is a baseline until one has succeeded, so an account connected, or
+signed in again, after Start brings no backlog: the first check that works
+notes the mail already there and starts nothing. This holds for every polling
+trigger. A check whose sign-in is refused shows the owner a Connect card in the
+employee's chat ([Chat Protocol](./chat_protocol.md#approvals)) and logs one
+line, not a traceback.
+
 `EmailReceiveNode(PollingTriggerNode)` declares `setup_service`, `fetch_ids`,
 `fetch_detail` and `post_emit`; `fetch_ids` forwards to `EmailService.poll_ids`.
 The plugin system registers the corresponding Temporal poll

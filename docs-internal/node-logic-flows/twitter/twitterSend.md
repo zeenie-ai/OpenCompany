@@ -165,7 +165,8 @@ flowchart TD
 - **Single retry on auth error**: refresh + retry happens at most once; a
   second 401 propagates to the error envelope.
 - **Refresh failure message**: if `refresh_access_token` fails, the user sees
-  `Twitter token refresh failed. Please re-authenticate.`; the missing-refresh-token
+  `Twitter token refresh failed. Please re-authenticate.` and, as an AI tool, the
+  owner gets a card to sign in again; the missing-refresh-token
   case surfaces `Twitter token expired. Please re-authenticate.`
 - **`_is_auth_error` uses substring matching**: any error whose `str(e)`
   contains `401`, `403`, `Unauthorized`, or `Forbidden` triggers the refresh
