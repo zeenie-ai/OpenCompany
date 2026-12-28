@@ -2,6 +2,8 @@
 
 > **Status: Planned.** Research result written 2026-11-12; section 10 on Code Mode added 2026-11-19; section 11, a check against the code of 2026-11-23, added that day. Nothing in this file is built or decided. It processes the twelve gathered files in this folder; each claim names the file and section that holds the evidence. The code maps cite commit 908a8ce6. The line numbers in this file were checked again at commit cfb06d6c on 2026-11-23. Sections 1 to 10 are kept as written: where the code has since moved away from them, section 11 says so. What happens next is in [PLAN.md](PLAN.md).
 
+> **2026-12-28.** The server moved to Monty 1.x, and the `montyExecutor` node was merged into the Python Executor (`pythonExecutor`), which runs each script in a worker process. Sections 1 to 11 are kept as written: where they name that node or Monty 0.0.18, the Python Executor on Monty 1.x is what exists now.
+
 Terms used here:
 
 - **Dynamic workflow**: an agent gets one tool. Its model writes a short script in which each available sub-agent is a function. The script fans out, chains and loops inside that one tool call, and only its final value returns to the model.

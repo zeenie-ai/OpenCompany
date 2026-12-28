@@ -92,7 +92,9 @@ def export_nodes(root: Path = ROOT) -> None:
                          "card": retired_card, "note": "Migration reference; absent from the registry."},
                         *[{"type": node_type, "availability": "retired",
                            "source": "server/tests/nodes/test_unavailable_nodes.py"}
-                          for node_type in ("vertex_managed_agent", "vertex_agent_admin", "vertexCloudTool")]]}
+                          for node_type in ("vertex_managed_agent", "vertex_agent_admin", "vertexCloudTool")],
+                        {"type": "montyExecutor", "availability": "retired",
+                         "source": "server/tests/test_python_node_migration.py"}]}
     (directory / "nodes.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     lines = ["# Registered-node capability index", "",
         f"Source-backed declaration snapshot: `{commit}`. **{len(rows)} registered types**.", "",
@@ -124,6 +126,8 @@ def export_nodes(root: Path = ROOT) -> None:
         f"- [`browserHarness`](../../../{retired_card}) is retired and absent from the registry.", "",
         "- `vertex_managed_agent`, `vertex_agent_admin` and `vertexCloudTool` are retired; saved workflows",
         "  report unknown-node errors. See the [regression contract](../../../server/tests/nodes/test_unavailable_nodes.py).", "",
+        "- `montyExecutor` is retired; a saved workflow that holds one is rewritten to `pythonExecutor` when it is",
+        "  loaded. See the [migration tests](../../../server/tests/test_python_node_migration.py).", "",
         "See the [core](../../../docs-internal/audits/CORE_NODES.md) and",
         "[integration](../../../docs-internal/audits/INTEGRATION_NODES.md) audits for node-specific constraints.", ""]
     (directory / "NODES.md").write_text("\n".join(lines), encoding="utf-8")

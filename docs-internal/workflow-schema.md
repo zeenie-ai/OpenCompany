@@ -236,7 +236,7 @@ Unified multi-platform messaging (WhatsApp, Telegram, Discord, Slack, SMS, Email
 
 ### Code Nodes (3 nodes)
 All dual-purpose (workflow node + AI tool):
-- `pythonExecutor` - Python in a sandbox (the Monty interpreter, in a worker process): standard-library imports, enforced limits
+- `pythonExecutor` - Python in a sandbox (the Monty interpreter, in a worker process): imports from part of the standard library, enforced limits
 - `javascriptExecutor` - JavaScript execution via the persistent JS executor sidecar (Express on bun; `server/nodejs/`)
 - `typescriptExecutor` - TypeScript execution via the same sidecar (bun transpiles TypeScript natively; no tsx)
 

@@ -11,8 +11,9 @@
 ## Purpose
 
 Runs Python in a sandbox: Pydantic's Monty interpreter, in a worker process of
-its own. Standard-library imports work, the script's time and memory are
-capped, and it reaches nothing on the computer except what the call grants.
+its own. Imports from part of the standard library work, the script's time
+and memory are capped, and it reaches nothing on the computer except what
+the call grants.
 It is meant for calculations, date work, parsing and data processing, and for
 work on the files of the workflow's workspace.
 
@@ -27,6 +28,8 @@ and the separate `montyExecutor` node. A saved graph that holds a
 `montyExecutor` node is rewritten to this node when it is loaded
 (`normalize_legacy_python_nodes` in
 [`workflow_migrations.py`](../../../server/services/workflow_migrations.py)).
+A workflow that was running across that upgrade with a `montyExecutor` node
+needs Reset and then Start ([errors.md](../../errors.md), entry 55).
 
 ## Inputs (handles)
 
@@ -47,11 +50,11 @@ and the separate `montyExecutor` node. A saved graph that holds a
 
 | Name | What it is |
 |------|------------|
-| `input_data` | The connected outputs of upstream nodes, as a copy |
+| `input_data` | The connected outputs of upstream nodes, as a copy, keyed by the upstream node's type (`input_data['httpRequest']`). Two upstream nodes of one type share a key and the later one wins; an upstream node with no output has no key. Empty for an agent's tool call unless something is wired into the node's input |
 | `workspace_dir` | `/workspace`, where the workflow's workspace folder is mounted. `""` when the run has no workspace; then no file can be opened |
 | `output` | Set it to return a result |
 | `math`, `json`, `datetime`, `timedelta`, `re`, `random`, `Counter`, `defaultdict` | Usable without an import, as scripts written for the earlier executor expect |
-| `http_get(url)` | Only with the `http_get` capability: the text of a public http(s) page. A request waits 15 s at most, and an answer that is not 2xx raises |
+| `http_get(url)` | Only with the `http_get` capability: the text of a public http(s) page. It raises for an answer that is not 2xx, for one over 25 MB (`MEDIA_MAX_READ_BYTES`), for a server that sends nothing for 15 s, and when the script's time is used up |
 
 The working directory is `/workspace`, so `open('reports/data.json')` reads the
 same file the file tools call `reports/data.json`. A script can also import a
@@ -74,7 +77,10 @@ same file the file tools call `reports/data.json`. A script can also import a
 
 `output` is plain data. Dates, sets, decimals and tuples come back in their
 JSON forms (ISO text, lists, text). An object of a class, bytes that are not
-text and a value that contains itself are refused.
+text and data nested too deep are refused. So is a result of more than 2 MB,
+and it is counted before it is converted: a script can build a small
+structure that names one list many times over, and written out it is every
+copy.
 
 On failure the operation raises `NodeUserError`. The message is
 `<ExceptionType> at line N: <message>`, followed by `stdout before error:`
@@ -96,12 +102,12 @@ flowchart TD
   C -- yes --> D[import pydantic_monty<br/>NodeUserError when no wheel]
   D --> F[asyncio.to_thread _run]
   F --> G[MountDir workspace at /workspace<br/>read-only, or read-write with workspace_write]
-  G --> H[Monty pool, checkout with<br/>time and memory limits, host UTC offset]
+  G --> H[Monty pool, checkout with<br/>time, memory and host-call limits, host UTC offset]
   H --> I[feed PRELUDE]
   I --> J[feed the script:<br/>inputs, http_get if granted, print collector, mount]
-  J -- MontyError --> K[raise NodeUserError<br/>type, line, message, stdout]
+  J -- an error the script caused --> K[raise NodeUserError<br/>type, line, message, stdout]
   J -- ok --> L[feed 'output' to read the variable]
-  L --> M[to_jsonable_python<br/>NodeUserError for an object of a class]
+  L --> M[count the result, then to_jsonable_python<br/>NodeUserError when it is too large<br/>or not plain data]
   M --> N[Return output, console_output]
 ```
 
@@ -122,10 +128,29 @@ flowchart TD
   side of a daylight-saving change is an hour off.
 - **Time.** Monty counts computing and sleeping apart and does not count
   the time a script waits for the host. `timeout` is the limit of each of
-  the first two, and `http_get` gets what is left of it from the start of
-  the call, so a script that sleeps can take about twice `timeout`.
+  the first two. `http_get` is held to the same deadline, counted from the
+  start of the call. File operations are not timed; they are counted (next
+  item). So a script that fetches, then computes, then sleeps for as long as
+  each allows can take about three times `timeout`.
+- **Sleeping.** Monty cuts a single sleep to ten seconds and returns as if
+  it had slept in full. The node lifts that cap: a sleep lasts as long as
+  asked, and one that would pass the limit fails at once with a
+  `TimeoutError`.
+- **Host calls.** Each file operation in the workspace, each sleep and each
+  `http_get` is a round trip to the host, and a script may make
+  `MAX_HOST_CALLS` of them (10,000; Monty's own default is 1,000). Past that
+  it fails with `RuntimeError: suspension limit 10000 exceeded`. Reading is
+  buffered: a whole file, its lines, `json.load` and `csv.reader` cost a few
+  round trips. Writing is not: each `write` and `writerow` is one, while
+  `writerows`, `json.dump`, `Path.write_text` and one `write` of joined text
+  are one for the whole file. A write takes about half a millisecond on
+  Windows, so the limit also bounds how long a loop of them runs.
 - **`http_get`.** A host function. It fetches with httpx, follows redirects,
-  and checks every hop against `services.net.is_public_url`.
+  and checks every hop against `services.net.is_public_url`. The answer is
+  read in pieces: the deadline is checked before each request and after each
+  piece, and the running total stops at `MEDIA_MAX_READ_BYTES`. httpx times
+  each socket operation and not the request, so a server that goes silent
+  is given up on within 15 s.
 - **Errors.** Read from the exception object (`exception()`, `traceback()`,
   `display('msg')`), not from message text.
 
@@ -145,7 +170,10 @@ flowchart TD
 
 In [`services/approvals/classes.py`](../../../server/services/approvals/classes.py):
 a call with no capability is `read`, `workspace_write` is `write`, `http_get`
-is `send`. Under Ask first only a call that takes a capability can be held.
+is `send`. That table is read only in a generation that waits for the owner
+(`approval_wait_version` 1, RFC-0007), which Start does not write yet. Until
+then Ask first holds no Python call, with or without a capability: the node
+declares no `approval` spec, which is what today's Ask first acts on.
 
 ## External Dependencies
 
@@ -168,10 +196,16 @@ is `send`. Under Ask first only a call that takes a capability can be held.
   wrote there, under their own approval rules.
 - **A stopped run.** Cancelling the node does not stop a script already
   running; it ends when it reaches its limits.
-- **Printed output** over 10 MiB fails the script (Monty's collector).
-- **`http_get` reads the whole answer** into the backend process, with no
-  size limit.
+- **Printed output** over 10 MiB fails the script with a `MemoryError`
+  (Monty's collector).
+- **`http_get` reads the answer** into the backend process, up to 25 MB.
 - **`input_data` is a copy.** A script cannot change what other nodes read.
+- **As an agent's tool** the call also runs inside the tool activity's own
+  ten-minute window, whatever `timeout` says, and it is on the list of calls
+  that may run again after an attempt broke off
+  ([`repeats.py`](../../../server/services/approvals/repeats.py)), whatever
+  its capabilities: a script that appends to a file could then append
+  twice.
 
 ## Related
 

@@ -32,8 +32,9 @@ output = {"average": round(sum(prices.values()) / len(prices), 2)}
 print(json.dumps(output))
 ```
 
-Python Executor has `json` without an import, standard-library imports work,
-and its namespace does not persist between calls. JS/TS use their separate
+Python Executor has `json` without an import, imports from part of the
+standard library work (its tool description lists the modules), and its
+namespace does not persist between calls. JS/TS use their separate
 Bun sidecar. Tool-call
 JSON contains the chosen tool's arguments, not an invented universal
 `{"tool": ..., ...}` wrapper.

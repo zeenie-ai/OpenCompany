@@ -109,7 +109,7 @@ flowchart TD
   plugin raises `NodeUserError(result["error"] or "JavaScript executor failed")`.
 - **Sidecar down**: `aiohttp.ClientConnectorError` is caught and re-raised as a
   `NodeUserError` telling the LLM the JS executor is unreachable on
-  `NODEJS_EXECUTOR_PORT` and to fall back to `python_executor`.
+  `NODEJS_EXECUTOR_PORT` and to fall back to `python_code`.
 - **Port held by another process**: `ensure_started()` raises `RuntimeError`
   before any request is sent, and the plugin re-raises it the same way (see
   "A process this backend did not start" below).

@@ -143,8 +143,8 @@ app.post('/execute', (req: Request, res: Response) => {
 
   try {
     const context = vm.createContext(sandbox);
-    // This service IS the sandboxed JS executor for the pythonExecutor /
-    // javascriptExecutor workflow nodes. `vm` is not a security boundary
+    // This service IS the sandboxed JS executor for the javascriptExecutor /
+    // typescriptExecutor workflow nodes. `vm` is not a security boundary
     // (per https://nodejs.org/api/vm.html#vmcreatecontextcontextobject-options);
     // the deployment context is: server binds to localhost by default
     // (NODEJS_EXECUTOR_HOST) and runs only requests carrying the token the

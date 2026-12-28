@@ -21,11 +21,12 @@ Batching suitable calculations can reduce tool-call round trips; savings depend 
 
 ## Available Libraries
 
-Python Executor runs code in a sandbox. Standard-library modules import as
-usual (`json`, `re`, `math`, `datetime`, `collections`, `itertools`,
-`statistics`, `csv` and others); pip packages such as `requests` or `pandas`
-do not exist there. `math`, `json`, `datetime`, `re`, `random`, `Counter` and
-`defaultdict` also work without an import, and `datetime` is the module: use
+Python Executor runs code in a sandbox. Part of the standard library imports
+(`json`, `re`, `math`, `datetime`, `collections`, `itertools`, `statistics`,
+`csv` and more: the tool description lists every module); the rest of it, and
+pip packages such as `requests` or `pandas`, do not exist there. `math`,
+`json`, `datetime`, `timedelta`, `re`, `random`, `Counter` and `defaultdict`
+also work without an import, and `datetime` is the module: use
 `datetime.datetime` or `datetime.timedelta`.
 There is no persistent namespace between calls. Put values to return in
 `output`; `print` is also captured as console output. The sandbox is a subset

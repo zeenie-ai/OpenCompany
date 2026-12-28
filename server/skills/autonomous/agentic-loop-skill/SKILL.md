@@ -24,9 +24,10 @@ require creating another copy of yourself.
 5. Verify the deliverable before declaring completion. Report missing access or unresolved uncertainty directly.
 
 Use `write_todos` when connected for a multi-step plan. Use `python_code` for
-bounded calculations and data processing: standard-library imports work, each
-call starts from a fresh namespace, and no pip packages, `eval`, or persistent
-interpreter state are promised.
+bounded calculations and data processing: imports from part of the standard
+library work (the tool description lists the modules), each call starts from
+a fresh namespace, and no pip packages, `eval`, or persistent interpreter
+state are promised.
 
 ## Delegation
 

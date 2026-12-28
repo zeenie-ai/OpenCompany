@@ -4769,6 +4769,11 @@
       "type": "vertexCloudTool",
       "availability": "retired",
       "source": "server/tests/nodes/test_unavailable_nodes.py"
+    },
+    {
+      "type": "montyExecutor",
+      "availability": "retired",
+      "source": "server/tests/test_python_node_migration.py"
     }
   ]
 }
