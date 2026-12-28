@@ -46,6 +46,17 @@ def test_several_team_leads_are_each_named():
     assert "who should do the work: it chooses." in text
 
 
+@pytest.mark.parametrize("reply_first", [False, True])
+def test_work_an_unconnected_app_stopped_goes_to_the_owner_not_back(reply_first):
+    text = employee_handoff_prompt([("Orchestrator Agent", "spawn_orchestrator_agent_7fb35e08")], reply_first=reply_first)
+
+    (line,) = [line for line in text.split("\n") if "is not connected" in line]
+    assert "another attempt cannot work: accept_task, then tell the owner which app it is" in line
+    assert "When they say to go on, hand the request over again." in line
+    # Its answer to an app event goes to a customer.
+    assert "Anyone but the owner hears only that it can't be done right now." in line
+
+
 def test_no_team_lead_gives_no_text():
     assert employee_handoff_prompt([]) == ""
     assert employee_handoff_prompt([], reply_first=True) == ""

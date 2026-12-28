@@ -51,7 +51,7 @@ async def ensure_fresh_microsoft_token(user_id: str = "owner") -> str:
     auth_service = get_auth_service()
     tokens = await auth_service.get_oauth_tokens("microsoft", customer_id=user_id)
     if not tokens or not tokens.get("access_token"):
-        err = PermissionError("Microsoft Graph not connected. Connect via the Credentials modal.")
+        err = PermissionError("Microsoft Graph not connected. Connect it in Connectors.")
         err.provider = "microsoft"
         err.reason = "missing"
         err.auth = "oauth2"

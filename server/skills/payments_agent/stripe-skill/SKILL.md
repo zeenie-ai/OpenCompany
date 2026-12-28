@@ -190,7 +190,7 @@ key for 24 hours.
 
 ## Test mode vs live mode
 
-The stored API key (set in the Credentials Modal) determines mode:
+The stored API key (set in Connectors) determines mode:
 
 | Key prefix | Mode | Effect |
 |---|---|---|
@@ -246,8 +246,8 @@ The trigger output mirrors Stripe's event shape: `event_id`,
 ## Authentication — `stripe login` (browser OAuth)
 
 Authentication is delegated entirely to the Stripe CLI. There is no
-API key to paste into OpenCompany. The Credentials Modal's **Login
-with Stripe** button drives the CLI's two-step machine-friendly
+API key to paste into OpenCompany. The **Login
+with Stripe** button in Connectors drives the CLI's two-step machine-friendly
 login:
 
 1. **Browser-side**: the modal opens
@@ -265,7 +265,7 @@ After login, every `stripe …` command run via this tool reads its
 credentials from the CLI's config file — no `--api-key` flag in any
 command you'd type.
 
-**Logout** (Credentials Modal → Disconnect) stops the listen daemon
+**Logout** (Connectors → Disconnect) stops the listen daemon
 and runs `stripe logout --all` to clear the config file.
 
 ## Best practices
@@ -297,7 +297,7 @@ and runs `stripe logout --all` to clear the config file.
      `<DATA_DIR>/packages/stripe/bin/stripe[.exe]` (populated
      automatically from GitHub releases — pinned to a known-good
      CLI version).
-2. Credentials Modal → Stripe → **Login with Stripe** → a browser
+2. Connectors → Stripe → **Login with Stripe** → a browser
    tab opens to the Stripe Dashboard with a pairing code. Authorise.
    The modal flips to "Connected" when the CLI's `login --complete`
    subprocess returns and the listen daemon spins up; the daemon

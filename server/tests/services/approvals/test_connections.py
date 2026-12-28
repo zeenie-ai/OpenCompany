@@ -7,6 +7,7 @@ dismissal, ends with its generation, and is never counted as a draft."""
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -91,6 +92,14 @@ def failed(provider=None, reason="missing", **extra):
 
 async def ask(context, result, node_type="googleGmail"):
     return await connections.ask(context, get_node_class(node_type), result)
+
+
+async def told(harness, run_id="r_next"):
+    """The ``[update]`` lines the employee's next turn in the chat reads."""
+    from services.chat import notes
+
+    lines = [note.text for note in await notes.claim_notes(harness.database, session_id="wf", run_id=run_id)]
+    return [json.loads(line.removeprefix("[update]").removesuffix("[/update]")) for line in lines]
 
 
 async def cards(harness, **filters):
@@ -384,9 +393,32 @@ async def test_a_reset_ends_it(harness, apps):
     assert row.generation == 2
 
 
-async def test_it_expires_and_leaves_the_sends_alone(harness, apps):
-    from services.chat import notes
+async def test_the_employee_hears_which_app_and_how_to_connect_it(harness, apps):
+    # What a specialist reads stops at its lead: the note reaches the one
+    # who answers the owner.
+    await ask(call(), failed("google"))
+    await ask(call(call_id="call_2"), failed("google"))
+    (needed,) = await told(harness, "r1")
+    assert (needed["app"], needed["result"]) == ("Gmail", "needs the owner to connect it, with the card in this chat")
+    steps = needed["steps_if_the_owner_asks"]
+    assert steps.startswith("Open Google Workspace in Connectors. ") and steps.endswith("It asks for: Client ID, Client Secret.")
 
+    apps.tokens["google"] = {"access_token": "new"}
+    await connections.settle_connected(harness.database)
+    (row,) = await cards(harness)
+    # Going on closes the card and takes nothing back.
+    assert (await decide(row.id, "dismiss", "d1"))["success"] is True
+    assert await told(harness, "r2") == [{"app": "Gmail", "result": "connected"}]
+
+    # One note per app: a sign-in refused later replaces it.
+    await ask(call(call_id="call_3"), failed("google", "invalid"))
+    assert [note["result"] for note in await told(harness, "r3")] == ["needs the owner to sign in to it again, with the card in this chat"]
+    (row,) = await cards(harness, status="pending")
+    await decide(row.id, "dismiss", "d2")
+    assert await told(harness, "r4") == [{"app": "Gmail", "result": "still needs the owner to sign in again"}]
+
+
+async def test_it_expires_and_leaves_the_sends_alone(harness, apps):
     await ask(call(), failed("google"))
     await ask(call("perplexitySearch"), failed("perplexity"), "perplexitySearch")
     apps.keys.add("perplexity")
@@ -397,7 +429,7 @@ async def test_it_expires_and_leaves_the_sends_alone(harness, apps):
     assert await store.list_unread_waits(harness.database) == []
     (expired,) = await reconcile.expire_due(harness.database, now=later)
     assert (await store.get(harness.database, expired)).channel == "Gmail"
-    assert await notes.claim_notes(harness.database, session_id="wf", run_id="r_next") == []
+    assert await told(harness) == [{"app": "Perplexity", "result": "connected"}, {"app": "Gmail", "result": "still not connected"}]
 
 
 async def test_it_is_not_counted_as_a_draft(harness, apps):

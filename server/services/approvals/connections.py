@@ -25,6 +25,10 @@ round of the chat watchdog); then ``approved`` with ``consumed_at`` unset,
 connected and waiting for the owner to say go on; then ``cancelled``, once
 they did or dismissed it. Nothing resumes by itself.
 
+What a specialist reads stops at its lead, so the employee who answers the
+owner hears it from the chat's ``[update]`` note too (``execution.tell_employee``):
+which app, how the owner connects it, and later that it is connected.
+
 Never imports ``nodes/``.
 """
 
@@ -44,9 +48,13 @@ logger = get_logger(__name__)
 #: The failure's own word for a sign-in the app no longer takes.
 REFUSED = "invalid"
 
+_SAY = (
+    " Say in a sentence or two what needed {app} and that the card is there; explain the steps only if they ask. "
+    "Anyone but the owner hears only that it can't be done right now."
+)
 HINT = {
-    "missing": "{app} is not connected, so do not call this again until it is. A card in the owner's chat lets them connect it.",
-    REFUSED: "{app} no longer takes the saved sign-in, so do not call this again until it is renewed. A card in the owner's chat lets them sign in again.",
+    "missing": "{app} is not connected, so another try cannot work until the owner connects it. A card in their chat lets them." + _SAY,
+    REFUSED: "{app} no longer takes the saved sign-in, so another try cannot work until the owner signs in again. A card in their chat lets them." + _SAY,
 }
 
 
@@ -189,7 +197,14 @@ async def _raise_card(context: Mapping[str, Any], node_cls: Any, connection: Con
         if created:
             logger.info("Asked the owner for a connection", approval_id=row.id, workflow_id=row.workflow_id, provider_id=connection.provider_id, reason=reason)
             await notify_approval_changed(change_of(row, "requested"))
+            await _tell(database, row)
     await show_in_chat(database, context, row)
+
+
+async def _tell(database: Any, row: Any) -> None:
+    from services.approvals.execution import tell_employee
+
+    await tell_employee(database, row)
 
 
 async def _close(database: Any, row: Any) -> None:
@@ -226,6 +241,7 @@ async def settle_if_connected(database: Any, row: Any) -> Any:
         return await store.get(database, row.id) or row
     logger.info("A connection an employee asked for is there", approval_id=row.id, workflow_id=row.workflow_id, provider_id=connection.provider_id)
     await notify_approval_changed(change_of(settled, "decided"))
+    await _tell(database, settled)
     return settled
 
 

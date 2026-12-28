@@ -81,7 +81,7 @@ async def resolve_secrets(account_id: str = DEFAULT_ACCOUNT) -> Dict[str, Any]:
     if not token:
         err = PermissionError(
             f"No Discord bot token stored for account '{account_id or DEFAULT_ACCOUNT}'. "
-            "Add one via the Credentials modal."
+            "Add one in Connectors."
         )
         err.provider = CREDENTIAL_ID  # type: ignore[attr-defined]
         err.reason = "missing"  # type: ignore[attr-defined]

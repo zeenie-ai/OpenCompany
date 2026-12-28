@@ -190,6 +190,6 @@ Then reply to the returned tweet ID for each subsequent post:
 ## Setup Requirements
 
 1. Connect the **Twitter Send** node to an AI Agent's `input-tools` handle
-2. Ensure Twitter is connected (authenticated via OAuth in Credentials Modal)
+2. Ensure Twitter is connected (sign in from Connectors)
 3. Your X Developer account must have appropriate API access level
 4. Required OAuth scopes: `tweet.read`, `tweet.write`, `like.read`, `like.write`, `users.read`, `offline.access`

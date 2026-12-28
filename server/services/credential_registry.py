@@ -334,6 +334,23 @@ def get_credential_registry() -> CredentialRegistry:
     return CredentialRegistry.get_instance()
 
 
+def connect_steps(provider_id: str) -> str:
+    """How the owner connects one app, in the words of its catalogue entry
+    (its ``instructions`` and the fields it cannot do without), for an
+    employee they ask. Empty for one the catalogue does not list, such as a
+    connector the owner added themselves."""
+    provider = get_credential_registry().get_provider(provider_id)
+    if provider is None:
+        return ""
+    steps = [f"Open {provider.get('name') or provider_id} in Connectors."]
+    if provider.get("instructions"):
+        steps.append(str(provider["instructions"]).strip())
+    asks = [str(field.get("label") or field.get("key")) for field in provider.get("fields") or [] if field.get("required")]
+    if asks:
+        steps.append(f"It asks for: {', '.join(asks)}.")
+    return " ".join(steps)
+
+
 # ----- live connection state -----
 
 

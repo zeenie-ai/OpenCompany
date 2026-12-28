@@ -139,5 +139,5 @@ At least one `update_*` field must be provided.
 ## Setup Requirements
 
 1. Connect the Outlook Calendar node to an AI Agent's `input-tools` handle.
-2. Authenticate with Microsoft Graph in the Credentials Modal (Work/School account).
+2. Connect Microsoft Graph in Connectors (Work/School account).
 3. Ensure the Calendars.ReadWrite scope is granted.

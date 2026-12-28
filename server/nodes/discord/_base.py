@@ -111,7 +111,7 @@ def classify_error(code: int, status_code: int) -> Tuple[str, bool]:
 def _friendly_message(code: int, category: str, detail: str) -> str:
     if category == "auth":
         return (
-            f"Discord rejected the bot token. Check it in the Credentials modal; "
+            f"Discord rejected the bot token. Check it in Connectors; "
             f"a reset token must be re-copied from the Developer Portal. "
             f"(error {code}: {detail})"
         )

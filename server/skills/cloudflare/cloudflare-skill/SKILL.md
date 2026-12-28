@@ -184,7 +184,7 @@ documented resolution order):
    page opens and the modal shows a one-time code; approve the request
    in any browser (this also works when OpenCompany runs on a remote
    server). Or run `cf auth login` in a terminal on the server.
-2. **API token** — pasted in the credentials panel (or
+2. **API token** — pasted in Connectors (or
    `CLOUDFLARE_API_TOKEN` in the server environment; the panel value
    wins). Needed for unattended use and for `graphql_query`. Create one
    at dash.cloudflare.com/profile/api-tokens with the permission groups

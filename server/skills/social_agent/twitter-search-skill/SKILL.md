@@ -249,7 +249,7 @@ Each tweet includes rich data. The `display_text` field has t.co links replaced 
 ## Setup Requirements
 
 1. Connect the **Twitter Search** node to an AI Agent's `input-tools` handle
-2. Ensure Twitter is connected (authenticated via OAuth in Credentials Modal)
+2. Ensure Twitter is connected (sign in from Connectors)
 3. Your X Developer account must have appropriate API access level
 
 ## References

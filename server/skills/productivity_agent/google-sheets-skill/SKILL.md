@@ -141,6 +141,6 @@ From URL: `https://docs.google.com/spreadsheets/d/SPREADSHEET_ID/edit`
 ## Setup Requirements
 
 1. Connect Sheets node to AI Agent's `input-tools` handle
-2. Authenticate with Google Workspace in Credentials Modal
+2. Connect Google Workspace in Connectors
 3. Ensure Sheets API scopes are authorized
 4. Spreadsheet must be accessible to authenticated account

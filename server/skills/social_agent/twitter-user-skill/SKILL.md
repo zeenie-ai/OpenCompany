@@ -180,6 +180,6 @@ All user lookups return profile data including description and account creation 
 ## Setup Requirements
 
 1. Connect the **Twitter User** node to an AI Agent's `input-tools` handle
-2. Ensure Twitter is connected (authenticated via OAuth in Credentials Modal)
+2. Ensure Twitter is connected (sign in from Connectors)
 3. Your X Developer account must have appropriate API access level
 4. Required OAuth scopes: `users.read`, `follows.read`, `offline.access`

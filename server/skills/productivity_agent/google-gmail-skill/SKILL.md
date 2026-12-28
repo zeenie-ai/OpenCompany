@@ -114,5 +114,5 @@ Consolidated Gmail tool with `operation` parameter.
 ## Setup Requirements
 
 1. Connect Gmail node to AI Agent's `input-tools` handle
-2. Authenticate with Google Workspace in Credentials Modal
+2. Connect Google Workspace in Connectors
 3. Ensure Gmail API scopes are authorized

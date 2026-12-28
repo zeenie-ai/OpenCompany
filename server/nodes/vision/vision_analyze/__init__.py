@@ -134,8 +134,8 @@ async def _api_key(
     api_key, route = await key_or_route(ctx, provider, provider)
     if not api_key:
         raise NodeUserError(
-            f"No API key stored for '{provider}'. Add one in the "
-            "Credentials modal."
+            f"No API key stored for '{provider}'. Add one in "
+            "Connectors."
         )
     return api_key, route
 

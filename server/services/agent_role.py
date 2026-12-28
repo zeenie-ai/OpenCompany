@@ -145,6 +145,10 @@ def employee_handoff_prompt(team_leads: Iterable[tuple[str, str]], *, reply_firs
         "- Write the instructions as the owner's request in their own words, with the details they gave and what a "
         f"complete answer must contain. Do not name a specialist or say who should do the work: {chooser} chooses.",
         *result,
+        "- When the work stopped because an app is not connected, another attempt cannot work: accept_task, then tell the "
+        "owner which app it is and what needed it. A card in this chat lets them connect it; explain the steps only if they "
+        "ask. When they say to go on, hand the request over again. Anyone but the owner hears only that it can't be done "
+        "right now.",
         f"- {again} Use assign_task only for an agent that list_agents shows is still open.",
         "- Answer greetings, thanks, questions about yourself and status questions yourself, without assigning work. "
         "For status, read list_tasks or get_task.",

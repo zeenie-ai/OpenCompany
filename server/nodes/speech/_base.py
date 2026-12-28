@@ -49,8 +49,8 @@ async def provider_key(ctx: NodeContext, provider: str) -> Tuple[str, Optional[G
         api_key, route = str(secrets.get("api_key") or ""), None
     if not api_key:
         raise NodeUserError(
-            f"No API key stored for '{credential_id}'. Add one in the "
-            "Credentials modal."
+            f"No API key stored for '{credential_id}'. Add one in "
+            "Connectors."
         )
     return api_key, route
 

@@ -158,7 +158,7 @@ build continues) and poll with `inspect` + `"wait": true` afterwards.
 ## Authentication
 
 Two independent paths (either is enough), configured in the
-Credentials Modal → Vercel:
+Connectors → Vercel:
 
 1. **Login with Vercel** — browser device flow driven through the
    CLI. The CLI is auto-installed with bun on first use and keeps its

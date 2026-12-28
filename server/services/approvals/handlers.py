@@ -48,7 +48,7 @@ from fastapi import WebSocket
 from core.logging import get_logger
 from services.approvals import allows, decisions, execution, rules, store, waiter
 from services.approvals.connections import settle_if_connected
-from services.approvals.contract import APPROVAL_KINDS
+from services.approvals.contract import APPROVAL_KINDS, CONNECTION
 from services.approvals.listeners import change_of, notify_approval_changed
 from services.approvals.reconcile import reconcile_once
 from services.authz.ws_surface import execution_principal
@@ -213,7 +213,7 @@ async def handle_decide_approval(data: Dict[str, Any], websocket: WebSocket) -> 
         return {"success": True, "idempotent": True, "approval": store.summary(decided), "will_send_on_resume": False}
     waiter.notify(decided.id)
     await notify_approval_changed(change_of(decided, _STAGES.get(decision, "decided")))
-    if decided.status == "discarded":
+    if decided.status == "discarded" or decided.kind == CONNECTION:
         await execution.tell_employee(database, decided)
     if (decided.kind or "gate") == "tool_call" and decision in ("send", "retry") and decided.runtime != "turn":
         try:

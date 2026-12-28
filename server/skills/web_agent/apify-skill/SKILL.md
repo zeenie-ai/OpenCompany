@@ -230,7 +230,7 @@ Apify uses compute units (CU) based on memory and duration:
 ## Setup Requirements
 
 1. Connect the **Apify Actor** node to Zeenie's `input-tools` handle
-2. Configure your Apify API token in Credentials Modal
+2. Add your Apify API token in Connectors
 3. Select an actor or enter custom actor ID
 4. Provide actor-specific input as JSON
 

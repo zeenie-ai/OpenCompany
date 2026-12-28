@@ -112,7 +112,7 @@ spaces with single quotes: `custom: "release create v1.0.0 --notes 'First releas
 The gh CLI owns its auth — OpenCompany never stores a token. Three
 equivalent ways to connect (any one is enough):
 
-1. **Credentials Modal → GitHub → Login with GitHub** — gh (auto-installed)
+1. **Connectors → GitHub → Login with GitHub** — gh (auto-installed)
    starts its browser device flow: the modal shows a one-time code and
    opens github.com/login/device; enter the code and approve.
 2. **`gh auth login`** in a terminal on this machine.

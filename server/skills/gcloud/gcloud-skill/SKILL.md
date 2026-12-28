@@ -134,7 +134,7 @@ Auth is owned by the gcloud CLI itself, isolated under OpenCompany's
 data directory (a login you did in your own terminal is NOT visible
 here):
 
-- **Credentials Modal -> Google Cloud -> Login** — gcloud opens the
+- **Connectors -> Google Cloud -> Login** — gcloud opens the
   browser itself for Google sign-in (localhost callback, so the
   browser must be on the server's machine). First use auto-installs
   the CLI (~100 MB; allow a few minutes).

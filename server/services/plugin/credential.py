@@ -452,7 +452,7 @@ class OAuth2Credential(Credential):
             # CloudEvents-typed broadcast (credential.oauth.runtime_failed)
             # via broadcast_credential_event. Plain attribute assignment —
             # no new exception class.
-            err = PermissionError(f"No OAuth tokens for '{cls.id}'. Connect via Credentials modal.")
+            err = PermissionError(f"No OAuth tokens for '{cls.id}'. Connect it in Connectors.")
             err.provider = cls.id
             err.reason = "missing"
             err.auth = cls.auth  # "oauth2"
@@ -523,7 +523,7 @@ class ApiKeyCredential(Credential):
         auth_service = container.auth_service()
         api_key = await auth_service.resolve_api_key(cls.id, principal=user_id)
         if not api_key:
-            err = PermissionError(f"No API key for '{cls.id}'. Add via Credentials modal.")
+            err = PermissionError(f"No API key for '{cls.id}'. Add one in Connectors.")
             err.provider = cls.id
             err.reason = "missing"
             err.auth = cls.auth  # "api_key"

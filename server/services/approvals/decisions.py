@@ -81,8 +81,9 @@ def _settled(row: ApprovalRequest) -> DecisionRefused:
 
 async def expire_if_due(database: Any, row: ApprovalRequest, now: datetime) -> ApprovalRequest:
     """A pending row past its expiry ends ``expired``. The caller that ends
-    it announces it, and tells the employee when it held a tool call; one
-    another caller ended meanwhile comes back as it is."""
+    it announces it, and tells the employee when it held a tool call or
+    asked for an app; one another caller ended meanwhile comes back as it
+    is."""
     expires = store.aware(row.expires_at)
     if row.status != "pending" or expires is None or expires > now:
         return row
@@ -91,7 +92,7 @@ async def expire_if_due(database: Any, row: ApprovalRequest, now: datetime) -> A
     except store.ApprovalConflict:
         return await store.get(database, row.id) or row
     await notify_approval_changed(change_of(expired, "expired"))
-    if expired.kind == "tool_call":
+    if expired.kind in ("tool_call", CONNECTION):
         from services.approvals.execution import tell_employee
 
         await tell_employee(database, expired)

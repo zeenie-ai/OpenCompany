@@ -60,7 +60,7 @@ async def precheck_discord_trigger(parameters: Dict[str, Any]) -> Optional[str]:
     gateway = known_gateways().get(account_id)
     if gateway is None or not gateway.is_running():
         return (
-            "Discord bot is not connected. Connect it from the Credentials modal "
+            "Discord bot is not connected. Connect it in Connectors "
             "before deploying this trigger."
         )
     return None

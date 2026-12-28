@@ -32,6 +32,8 @@ from typing import Any, Dict, Optional
 
 from core.logging import get_logger
 from services.approvals import store
+from services.approvals.connections import REFUSED
+from services.approvals.contract import CONNECTION
 from services.approvals.listeners import change_of, notify_approval_changed
 
 logger = get_logger(__name__)
@@ -245,8 +247,31 @@ async def record_outcome(database: Any, approval_id: str, token: str, outcome: s
     return settled
 
 
+def _connection_update(row: Any) -> Optional[Dict[str, Any]]:
+    """What the employee reads about an app its work needs. None once the
+    owner went on with a connected one: it was told that it is connected."""
+    from services.credential_registry import connect_steps
+
+    args = row.args or {}
+    refused = args.get("reason") == REFUSED
+    if row.status == "approved":
+        return {"app": row.channel, "result": "connected"}
+    if row.status == "pending":
+        asked = "sign in to it again" if refused else "connect it"
+        payload = {"app": row.channel, "result": f"needs the owner to {asked}, with the card in this chat"}
+        steps = connect_steps(str(args.get("provider_id") or ""))
+        return {**payload, "steps_if_the_owner_asks": steps} if steps else payload
+    if row.approved_by:
+        return None
+    return {"app": row.channel, "result": "still needs the owner to sign in again" if refused else "still not connected"}
+
+
 def update_note(row: Any) -> Optional[str]:
-    """The ``[update]`` line the employee reads about one of its drafts."""
+    """The ``[update]`` line the employee reads about one of its drafts, or
+    about an app its work needs."""
+    if row.kind == CONNECTION:
+        said = _connection_update(row)
+        return None if said is None else _update_line(said)
     maybe = "may or may not have happened" if row.kind == "effect" else "may or may not have gone out"
     result = {
         "sent": "sent",
@@ -269,7 +294,17 @@ def update_note(row: Any) -> Optional[str]:
         payload["error"] = row.outcome_error[:300]
     if row.status == "discarded" and row.note:
         payload["owner_note"] = row.note
+    return _update_line(payload)
+
+
+def _update_line(payload: Dict[str, Any]) -> str:
     return f"[update]{json.dumps(payload, ensure_ascii=False, separators=(', ', ': '))}[/update]"
+
+
+def _note_key(row: Any) -> str:
+    """One note per draft; per app for a connection, so what is true of it
+    now replaces what was."""
+    return f"connection:{(row.args or {}).get('provider_id')}" if row.kind == CONNECTION else f"approval:{row.id}"
 
 
 async def tell_employee(database: Any, row: Any) -> None:
@@ -281,7 +316,7 @@ async def tell_employee(database: Any, row: Any) -> None:
     try:
         from services.chat.notes import upsert_note
 
-        await upsert_note(database, session_id=row.workflow_id, key=f"approval:{row.id}", kind="update", text=text)
+        await upsert_note(database, session_id=row.workflow_id, key=_note_key(row), kind="update", text=text)
     except Exception:  # noqa: BLE001 - the card shows it either way
         logger.warning("Could not leave the employee a note about a draft", approval_id=row.id, exc_info=True)
 

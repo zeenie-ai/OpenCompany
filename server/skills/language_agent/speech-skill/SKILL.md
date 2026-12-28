@@ -105,7 +105,7 @@ and supported — `words` and `segments`.
 
 ## Setup Requirements
 
-One API key per provider you intend to use, added in the Credentials modal.
+One API key per provider you intend to use, added in Connectors.
 Nothing is shared between them: an ElevenLabs key does not enable Deepgram.
 The `openai`, `groq` and `sarvam` keys are the same ones their chat models
 use, so if those are already configured, speech works with no extra setup.

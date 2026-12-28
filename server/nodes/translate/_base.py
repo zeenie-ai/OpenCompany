@@ -34,8 +34,8 @@ async def provider_api_key(ctx: NodeContext, provider: str) -> str:
         return ""
     if not api_key:
         raise NodeUserError(
-            f"No API key stored for '{credential_id}'. Add one in the "
-            "Credentials modal."
+            f"No API key stored for '{credential_id}'. Add one in "
+            "Connectors."
         )
     return api_key
 

@@ -221,7 +221,7 @@ Requirements for a shared mailbox:
 - The signed-in account must have **Full Access** on the mailbox (and **Send As**
   / **Send on Behalf** to send from it).
 - The `Mail.ReadWrite.Shared` / `Mail.Send.Shared` scopes must be granted
-  (reconnect in the Credentials Modal after these are added to re-consent).
+  (reconnect in Connectors after these are added to re-consent).
 
 **Example - read a shared mailbox:**
 ```json
@@ -235,6 +235,6 @@ Requirements for a shared mailbox:
 ## Setup Requirements
 
 1. Connect the Outlook Mail node to an AI Agent's `input-tools` handle.
-2. Authenticate with Microsoft Graph in the Credentials Modal (Work/School account).
+2. Connect Microsoft Graph in Connectors (Work/School account).
 3. Ensure the Mail.Send and Mail.ReadWrite scopes are granted (plus the
    `.Shared` variants if you use the `mailbox` field for a shared mailbox).

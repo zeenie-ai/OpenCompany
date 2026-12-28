@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from services import credential_registry as registry_module
-from services.credential_registry import CredentialRegistry, provider_connection_state
+from services.credential_registry import CredentialRegistry, connect_steps, provider_connection_state
 from services.status_broadcaster import get_status_broadcaster
 
 MAX_DESCRIPTION = 90
@@ -130,6 +130,26 @@ class TestCatalogueFields:
             "google_tasks",
             "google_contacts",
         ]
+
+    def test_every_connector_says_how_to_connect_it(self, registry):
+        """An employee the owner asks reads these words out (connect_steps),
+        so a connector without ``instructions`` would only be named. A model
+        provider's page is its key field, and a built-in one connects to
+        nothing."""
+        for provider in registry.get_all_providers():
+            if provider.get("category") == "ai" or (provider.get("connected_check") or {}).get("type") == "builtin":
+                continue
+            assert str(provider.get("instructions") or "").strip(), provider["id"]
+
+    def test_the_steps_name_the_place_the_instructions_and_what_it_asks_for(self, registry):
+        google_maps = registry.get_provider("google_maps")
+        assert connect_steps("google_maps") == (
+            f"Open {google_maps['name']} in Connectors. {google_maps['instructions']} "
+            f"It asks for: {google_maps['fields'][0]['label']}."
+        )
+        # Nothing required: the page has a button, not a form.
+        assert "It asks for" not in connect_steps("treg")
+        assert connect_steps("not-in-the-catalogue") == ""
 
     def test_no_connector_uses_the_single_usage_service_key(self, registry):
         for provider in registry.get_all_providers():
