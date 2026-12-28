@@ -97,6 +97,15 @@ NO_PACKAGES = (
     f"These modules import: {', '.join(MODULES)}."
 )
 
+#: Added to an undefined name. Python's own `__import__`, `globals`, `dir`,
+#: `super` and others do not exist in the sandbox, and to a script that is
+#: the same error as a name it never defined.
+NAME_NOT_DEFINED = (
+    "This sandbox has only some of Python's built-in functions. Load a module with an import "
+    "statement, such as `import re`. `http_get` exists only when the call asks for the "
+    "http_get capability."
+)
+
 NOT_PLAIN_DATA = (
     "The result must be plain data: numbers, text, lists and dicts. An object of a class, "
     "or bytes that are not text, cannot be returned: return a dict of its fields, or text."
@@ -208,6 +217,11 @@ def _failure(monty: Any, exc: Exception, printed: str) -> str:
         message = f"{type(inner).__name__}{where}: {exc.display('msg')}"
         if isinstance(inner, ModuleNotFoundError):
             message = f"{message}\n\n{NO_PACKAGES}"
+        elif type(inner) is NameError:
+            # The exception does not carry the name, so a built-in the sandbox
+            # lacks cannot be told from a name the script never defined: both
+            # get the note. UnboundLocalError, a subclass, is only the latter.
+            message = f"{message}\n\n{NAME_NOT_DEFINED}"
     elif isinstance(exc, monty.MontyCrashedError) and exc.timed_out:
         message = WORKER_TIMED_OUT
     else:

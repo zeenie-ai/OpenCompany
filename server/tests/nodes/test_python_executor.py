@@ -22,7 +22,15 @@ import pytest
 import respx
 
 from nodes.code import python_executor
-from nodes.code.python_executor import MODULES, NO_PACKAGES, NOT_PLAIN_DATA, RESULT_TOO_LARGE, PythonExecutorNode, _make_http_get
+from nodes.code.python_executor import (
+    MODULES,
+    NAME_NOT_DEFINED,
+    NO_PACKAGES,
+    NOT_PLAIN_DATA,
+    RESULT_TOO_LARGE,
+    PythonExecutorNode,
+    _make_http_get,
+)
 
 
 pytestmark = pytest.mark.node_contract
@@ -374,6 +382,8 @@ class TestGrants:
     async def test_http_get_does_not_exist_without_the_grant(self, harness):
         error = error_of(harness, await run(harness, "http_get('https://public.example/data')"))
         assert error.startswith("NameError at line 1: ")
+        # The note says how to get it: by asking for the capability.
+        assert NAME_NOT_DEFINED in error
 
     def test_a_redirect_to_cloud_metadata_is_refused(self, public_host):
         location = "http://169.254.169.254/latest/meta-data/"
@@ -397,6 +407,31 @@ class TestErrors:
     async def test_a_syntax_error_names_its_line(self, harness):
         error = error_of(harness, await run(harness, "value = (1,\nother = 2"))
         assert error.startswith("SyntaxError at line 2: ")
+
+    async def test_an_undefined_name_is_told_what_the_sandbox_lacks(self, harness):
+        error = error_of(harness, await run(harness, "print('before')\noutput = missing_name + 1"))
+        assert error.startswith("NameError at line 2: ")
+        # The note comes before what the script printed, where the error itself is.
+        assert error.index(NAME_NOT_DEFINED) < error.index("stdout before error:")
+        assert error.endswith("stdout before error:\nbefore\n")
+
+    async def test_a_call_of_dunder_import_works_or_is_told_to_import(self, harness):
+        # The failure this note was written for: a script called `__import__('re')`
+        # where `import re` was meant. The sandbox has no `__import__`; should it
+        # gain one, the call simply works.
+        result = await run(harness, "output = __import__('re').findall('a', 'banana')")
+        if result.get("success"):
+            assert output_of(harness, result) == ["a", "a", "a"]
+        else:
+            error = error_of(harness, result)
+            assert error.startswith("NameError at line 1: ")
+            assert NAME_NOT_DEFINED in error
+
+    async def test_a_local_read_before_it_is_set_gets_no_such_note(self, harness):
+        code = "def total():\n    print(count)\n    count = 1\ntotal()"
+        error = error_of(harness, await run(harness, code))
+        assert error.startswith("UnboundLocalError at line 2: ")
+        assert NAME_NOT_DEFINED not in error
 
 
 class TestClock:

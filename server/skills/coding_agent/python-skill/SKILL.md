@@ -17,7 +17,7 @@ Run Python for calculations, date work, parsing and data processing.
 
 Connect the **Python Executor** node to an agent's `input-tools` handle. The agent then calls the `python_code` tool.
 
-The code runs in a sandbox, in a process of its own. It covers everyday Python, but it is a subset: when a statement or a module is not supported, the error names it, and that part has to be written another way.
+The code runs in a sandbox, in a process of its own. It covers everyday Python, but it is a subset: when a statement, a module or a built-in function is not supported, the error names it, and that part has to be written another way.
 
 ## python_code Tool
 
@@ -35,6 +35,8 @@ The code runs in a sandbox, in a process of its own. It covers everyday Python, 
 Only part of Python's standard library exists in the sandbox. These modules import: `asyncio`, `base64`, `binascii`, `bisect`, `collections`, `copy`, `csv`, `dataclasses`, `datetime`, `decimal`, `fnmatch`, `functools`, `hashlib`, `itertools`, `json`, `math`, `os`, `pathlib`, `random`, `re`, `statistics`, `sys`, `time`, `tomllib`, `typing`, `unicodedata`.
 
 Other standard modules, and pip packages such as `requests`, `pandas` and `numpy`, do not exist here. An import that is not available fails with `ModuleNotFoundError`, and the error gives this list again.
+
+Load a module with an `import` statement, anywhere in the script. The `__import__()` function and `importlib` do not exist here, and neither do a few other built-ins (`globals`, `vars`, `dir`, `input`); using one fails with `NameError`.
 
 These names also work without an import: `math`, `json`, `datetime` (the module), `timedelta`, `re`, `random`, `Counter`, `defaultdict`.
 
@@ -56,6 +58,8 @@ The result must be plain data: numbers, text, lists and dicts. Dates come back a
 ### Files
 
 The workflow's workspace files are readable on every call, by the same relative paths the file tools show: `open('reports/data.json')`, `os.listdir('.')`, `pathlib.Path('reports').glob('*.json')`.
+
+A file saved on Windows ends its lines with `\r\n`. `open(path).read()` and a loop over the file turn that into `\n`, as usual; `Path(path).read_text()` keeps the `\r\n`, so use `splitlines()` or match `\r?\n` after it.
 
 Writing a file needs `"capabilities": ["workspace_write"]`. Write many rows in one call: `csv.writer(f).writerows(rows)`, `json.dump(data, f)` or one `f.write(text)`. Each separate `write` or `writerow` counts against a limit (see Guidelines).
 
@@ -150,7 +154,7 @@ An answer that is not 2xx raises an error, and so does a very large page. There 
 ```json
 {
   "success": false,
-  "error": "NameError at line 2: name 'undefined_var' is not defined"
+  "error": "ZeroDivisionError at line 2: division by zero"
 }
 ```
 
