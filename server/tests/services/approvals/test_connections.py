@@ -59,6 +59,13 @@ def apps(harness, monkeypatch):
     )
     harness.broadcaster.update_node_output = AsyncMock()
     auth.service = service
+    # The employee runs: a card is only asked for in a generation that lives.
+    auth.control = SimpleNamespace(generation=1, status="running")
+
+    async def latest(workflow_id):
+        return auth.control
+
+    monkeypatch.setattr(harness.database, "get_latest_workflow_control", latest)
     return auth
 
 
@@ -377,20 +384,28 @@ async def test_it_takes_only_a_dismissal(harness, apps, connected):
     assert stages(harness)[-1] == "cancelled"
 
 
-async def test_a_reset_ends_it(harness, apps):
+async def test_a_reset_ends_it_with_no_gate_in_the_graph(harness, apps):
     await ask(call(), failed("google"))
     await ask(call("perplexitySearch"), failed("perplexity"), "perplexitySearch")
     apps.keys.add("perplexity")
     await connections.settle_connected(harness.database)
-    ended = await harness.gate.ApprovalGateNode.reset_execution_state(
-        node_id="", workflow_id="wf", execution_id="", generation=1, graph={}, database=harness.database
-    )
-    assert ended["cancelled_approvals"] == 2
+    assert await reconcile.cancel_for_reset(harness.database, "wf") == 2
     assert {row.status for row in await cards(harness)} == {"cancelled"}
     # The next generation asks for itself.
+    apps.control.generation = 2
     await ask(call(generation=2), failed("google"))
     (row,) = await cards(harness, status="pending")
     assert row.generation == 2
+
+
+@pytest.mark.parametrize("ended", [{"status": "resetting"}, {"status": "reset"}, {"generation": 2}], ids=["resetting", "reset", "newer generation"])
+async def test_a_call_that_outlived_its_generation_asks_nothing(harness, apps, ended):
+    # A Reset while the call was on its way has already ended its cards.
+    vars(apps.control).update(ended)
+    result = failed("google")
+    assert await ask(call(), result) is result
+    await connections.ask_for_trigger(call(), get_node_class("googleGmail"), "google")
+    assert await cards(harness) == []
 
 
 async def test_the_employee_hears_which_app_and_how_to_connect_it(harness, apps):

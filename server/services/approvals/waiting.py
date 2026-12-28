@@ -16,8 +16,8 @@ pending, waits for a ``nudge`` Signal or the row's expiry, then reads again.
   turn reads that the owner wrote instead of answering.
 - :func:`run_waited`: the chat watchdog does not count the wait toward the
   run's time, and the owner's answer starts the run's window again (D2).
-- :func:`cancel_waits`: a Reset, or a run whose workflow closed, ends the
-  rows nothing waits on any more.
+- :func:`cancel_waits`: a run whose workflow closed ends the rows nothing
+  waits on any more (a Reset ends every card, ``reconcile.cancel_for_reset``).
 
 A nudge to a wait that has ended, or with no workflow engine, is dropped:
 the wait reads the row at its expiry in any case. Never imports ``nodes/``.
@@ -26,7 +26,7 @@ the wait reads the row at its expiry in any case. Never imports ``nodes/``.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Sequence
 
 from sqlalchemy import update
 
@@ -84,14 +84,10 @@ async def nudge_on_change(change: ApprovalChange) -> None:
         await nudge(change.approval_id, client)
 
 
-async def cancel_waits(
-    database: Any, workflow_id: str, generation: Optional[int] = None, *, run_ids: Optional[Sequence[str]] = None
-) -> int:
-    """End the open rows turns waited on when nothing waits on them any
-    more: a Reset's generation (it terminated those turns, and their waits
-    with them), or chat runs whose workflow closed (``run_ids``). The
-    approval gate's own rows are its node's to end."""
-    cancelled = await store.cancel_open(database, workflow_id=workflow_id, generation=generation, run_ids=run_ids, runtime=TURN)
+async def cancel_waits(database: Any, workflow_id: str, *, run_ids: Sequence[str]) -> int:
+    """End the open rows the turns of chat runs waited on, when the runs'
+    workflow closed and nothing waits on them any more."""
+    cancelled = await store.cancel_open(database, workflow_id=workflow_id, run_ids=run_ids, runtime=TURN)
     for row in cancelled:
         await notify_approval_changed(change_of(row, "cancelled"))
     if cancelled:

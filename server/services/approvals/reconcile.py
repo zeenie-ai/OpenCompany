@@ -23,6 +23,9 @@ outcome, since it may have gone out.
 Orphaned gate rows are ended once per process, the first time the drafts
 are listed; local rows created by this process are never touched.
 
+Reset: every open card of the workflow ends, whatever its kind
+(:func:`cancel_for_reset`).
+
 Expiry: the chat watchdog ends every draft past its expiry each round
 (:func:`expire_due`): a held call waits on nothing, and a gate's draft ends
 even when its gate no longer waits on it. Rows are kept until their
@@ -39,7 +42,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List
 
 from core.logging import get_logger
-from services.approvals import execution, store
+from services.approvals import execution, store, waiter
 from services.approvals.listeners import change_of, notify_approval_changed
 
 logger = get_logger(__name__)
@@ -58,6 +61,20 @@ _ended: set = set()
 
 def _aware(moment: datetime) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+async def cancel_for_reset(database: Any, workflow_id: str) -> int:
+    """A Reset ends every open card of its workflow, with or without an
+    approval gate in the graph: the runs they belonged to are over, so a
+    stale Send must not deliver later, and an app they needed is asked for
+    again by the next call that needs it."""
+    cancelled = await store.cancel_open(database, workflow_id=workflow_id)
+    for row in cancelled:
+        waiter.notify(row.id)
+        await notify_approval_changed(change_of(row, "cancelled"))
+    if cancelled:
+        logger.info("Cancelled a reset workflow's cards", workflow_id=workflow_id, count=len(cancelled))
+    return len(cancelled)
 
 
 async def cancel_orphaned_pending(database: Any, *, started_at: datetime = PROCESS_STARTED) -> List[str]:
@@ -204,4 +221,12 @@ def reset_for_tests() -> None:
     _ended.clear()
 
 
-__all__ = ["PROCESS_STARTED", "cancel_orphaned_pending", "expire_due", "reconcile_once", "recover_sends", "renudge_turns"]
+__all__ = [
+    "PROCESS_STARTED",
+    "cancel_for_reset",
+    "cancel_orphaned_pending",
+    "expire_due",
+    "reconcile_once",
+    "recover_sends",
+    "renudge_turns",
+]

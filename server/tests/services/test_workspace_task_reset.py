@@ -122,7 +122,7 @@ async def test_a_pending_workspace_cleanup_keeps_a_generation_resetting(monkeypa
     monkeypatch.setattr(handlers, "_delete_cron_schedules", AsyncMock(return_value=0))
     monkeypatch.setattr(handlers, "handle_cancel_deployment", AsyncMock(return_value={"success": True}))
     monkeypatch.setattr(handlers, "_terminate_generation_workflows", AsyncMock(return_value=0))
-    monkeypatch.setattr("services.approvals.waiting.cancel_waits", AsyncMock(return_value=0))
+    monkeypatch.setattr("services.approvals.reconcile.cancel_for_reset", AsyncMock(return_value=0))
     monkeypatch.setattr("services.employees.safe_apply.close_open_work", AsyncMock(return_value=None))
     monkeypatch.setattr("services.employees.safe_apply.cancel_applies", AsyncMock(return_value=None))
     monkeypatch.setattr("services.temporal.controller_queue.clear_dead_letters", AsyncMock(return_value=0))
@@ -206,7 +206,7 @@ async def test_generation_reset_waits_for_workspace_before_archive_and_final_res
     monkeypatch.setattr(handlers, "_delete_cron_schedules", AsyncMock(return_value=1))
     monkeypatch.setattr(handlers, "handle_cancel_deployment", AsyncMock(return_value={"success": True}))
     monkeypatch.setattr(handlers, "_terminate_generation_workflows", AsyncMock(side_effect=terminate))
-    monkeypatch.setattr("services.approvals.waiting.cancel_waits", AsyncMock(return_value=0))
+    monkeypatch.setattr("services.approvals.reconcile.cancel_for_reset", AsyncMock(return_value=0))
 
     async def close_open_work(*_args, **_kwargs):
         order.append("close:work")

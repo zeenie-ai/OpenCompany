@@ -186,10 +186,8 @@ async def test_a_shutting_down_worker_hands_the_wait_back(harness, monkeypatch):
 async def test_reset_cancels_waiting_drafts(harness):
     task = asyncio.ensure_future(run_gate(harness))
     await pending(harness)
-    outcome = await harness.gate.ApprovalGateNode.reset_execution_state(
-        node_id="7:approvalGate:1", workflow_id="7", execution_id="x", generation=1, graph={}, database=harness.database
-    )
-    assert outcome == {"reset": True, "cancelled_approvals": 1}
+    assert await reconcile.cancel_for_reset(harness.database, "8") == 0
+    assert await reconcile.cancel_for_reset(harness.database, "7") == 1
     assert (await asyncio.wait_for(task, 5))["result"]["status"] == "cancelled"
 
 

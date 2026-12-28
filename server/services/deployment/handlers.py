@@ -2730,8 +2730,8 @@ async def _reset_workflow(data: Dict[str, Any], websocket: WebSocket) -> Dict[st
     # Controller, cron, and legacy local admission paths are now closed. This
     # final strict sweep therefore observes a fixed set of generation runs.
     terminated = await _terminate_generation_workflows(current, strict=True)
-    from services.approvals.waiting import cancel_waits
-    await cancel_waits(service.database, workflow_id, current.generation)
+    from services.approvals.reconcile import cancel_for_reset
+    await cancel_for_reset(service.database, workflow_id)
     from core.container import container
     from services.browser_reset import cleanup_generation_browser_tasks
     wrapper = container.temporal_client()

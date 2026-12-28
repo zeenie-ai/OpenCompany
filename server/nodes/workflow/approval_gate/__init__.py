@@ -276,26 +276,6 @@ class ApprovalGateNode(ActionNode):
             await waiter.wait_for_change(row.id, max(0.01, wait))
             row = await store.get(database, row.id) or row
 
-    @classmethod
-    async def reset_execution_state(
-        cls,
-        *,
-        node_id: str,
-        workflow_id: str,
-        execution_id: str,
-        generation: int,
-        graph: dict,
-        database,
-    ) -> dict:
-        """A Reset cancels the workflow's waiting drafts: the runs they
-        belonged to are over, and a stale Send must not deliver later."""
-        del node_id, execution_id, generation, graph
-        cancelled = await store.cancel_pending(database, workflow_id=str(workflow_id))
-        for row in cancelled:
-            waiter.notify(row.id)
-            await notify_approval_changed(change_of(row, "cancelled"))
-        return {"reset": True, "cancelled_approvals": len(cancelled)}
-
 
 __all__ = ["ApprovalGateNode", "ApprovalGateOutput", "ApprovalGateParams"]
 

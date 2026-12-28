@@ -174,7 +174,7 @@ def lifecycle(monkeypatch, state="running"):
     monkeypatch.setattr(handlers, "_delete_cron_schedules", AsyncMock(return_value=1))
     monkeypatch.setattr(handlers, "_signal_controller", AsyncMock())
     monkeypatch.setattr(handlers, "_terminate_generation_workflows", AsyncMock(return_value=3))
-    monkeypatch.setattr("services.approvals.waiting.cancel_waits", AsyncMock(return_value=0))
+    monkeypatch.setattr("services.approvals.reconcile.cancel_for_reset", AsyncMock(return_value=0))
     monkeypatch.setattr("services.employees.safe_apply.close_open_work", AsyncMock(return_value=None))
     monkeypatch.setattr("services.employees.safe_apply.cancel_applies", AsyncMock(return_value=None))
     monkeypatch.setattr("services.temporal.controller_queue.clear_dead_letters", AsyncMock(return_value=0))

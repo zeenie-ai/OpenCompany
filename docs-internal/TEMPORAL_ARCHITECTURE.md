@@ -1257,8 +1257,8 @@ and ids `approval-claim-<id>`, `approval-send-<id>` and `approval-record-<id>`; 
 Declined, expired or cancelled, it reads why nothing ran. Every change to such a row nudges it
 (`services/approvals/waiting.py`, an approval listener), and the chat watchdog's round nudges again a decided row its
 wait has not read while the generation runs (`reconcile.renudge_turns`). A cancelled wait ends a pending row
-`cancelled`; a Reset terminates the waits with their turns and cancels the rows they waited on
-(`waiting.cancel_waits`). It takes no part in generation control, so Stop's tree walk leaves it out
+`cancelled`; a Reset terminates the waits with their turns and cancels the workflow's open rows
+(`reconcile.cancel_for_reset`). It takes no part in generation control, so Stop's tree walk leaves it out
 (`execution_control.NON_PARTICIPANTS`). In such a generation the Approval node's activity is no admitted action
 either (`workflow.APPROVAL_GATE_TYPE`, RFC-0007 §4.8): Stop completes while it waits for the owner, and the node after
 it is admitted after Resume like any other. In older generations it still holds Stop until the owner decides.

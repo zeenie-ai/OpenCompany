@@ -213,13 +213,12 @@ async def cancel_open(
     database: Any,
     *,
     workflow_id: str,
-    generation: Optional[int] = None,
     run_ids: Optional[Iterable[str]] = None,
     failed: bool = False,
     runtime: Optional[str] = None,
 ) -> List[ApprovalRequest]:
-    """Cancel a workflow's drafts that still wait (all generations, one, or
-    those of some chat runs; only those of one ``runtime``, when given):
+    """Cancel a workflow's drafts that still wait (all of them, or those of
+    some chat runs; only those of one ``runtime``, when given):
     waiting, approved but not handed on yet, or discarded and restorable;
     with ``failed``, failed sends as well."""
     statuses = ("pending", "approved", "discarded", "failed") if failed else ("pending", "approved", "discarded")
@@ -228,8 +227,6 @@ async def cancel_open(
             ApprovalRequest.workflow_id == workflow_id,
             ApprovalRequest.status.in_(statuses),
         )
-        if generation is not None:
-            query = query.where(ApprovalRequest.generation == generation)
         if runtime is not None:
             query = query.where(ApprovalRequest.runtime == runtime)
         if run_ids is not None:
@@ -257,11 +254,6 @@ async def cancel_open(
         except ApprovalConflict:
             continue
     return cancelled
-
-
-async def cancel_pending(database: Any, *, workflow_id: str, generation: Optional[int] = None) -> List[ApprovalRequest]:
-    """Older name for :func:`cancel_open`."""
-    return await cancel_open(database, workflow_id=workflow_id, generation=generation)
 
 
 async def list_approvals(
@@ -486,7 +478,6 @@ __all__ = [
     "approval_class",
     "aware",
     "cancel_open",
-    "cancel_pending",
     "cancellable",
     "delete_for_workflow",
     "find_decision",

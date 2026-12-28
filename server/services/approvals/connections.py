@@ -23,7 +23,9 @@ sign-in until its stored credential is newer than the card
 (:func:`settle_if_connected`, when the owner's cards are listed and every
 round of the chat watchdog); then ``approved`` with ``consumed_at`` unset,
 connected and waiting for the owner to say go on; then ``cancelled``, once
-they did or dismissed it. Nothing resumes by itself.
+they did or dismissed it. Nothing resumes by itself. A Reset ends the
+workflow's cards with its other ones (``reconcile.cancel_for_reset``), and a
+call that outlived its generation asks for nothing.
 
 What a specialist reads stops at its lead, so the employee who answers the
 owner hears it from the chat's ``[update]`` note too (``execution.tell_employee``):
@@ -133,12 +135,14 @@ async def ask(context: Mapping[str, Any], node_cls: Any, result: Any) -> Any:
     Any other result comes back as it is."""
     if not isinstance(result, dict) or result.get("success") is not False:
         return result
+    from services.approvals.tool_calls import outlived_generation
+
     by_agent = bool(context.get("parent_node_id") or context.get("approval_execution"))
     if not context.get("workflow_id") or not (by_agent or int(context.get("generation") or 0) > 0):
         return result
     provider_id, reason = _needed(node_cls, result)
     connection = await _connection(provider_id, node_cls) if provider_id else None
-    if connection is None or (connection.connected and reason != REFUSED):
+    if connection is None or (connection.connected and reason != REFUSED) or await outlived_generation(context):
         return result
     reason = REFUSED if reason == REFUSED else "missing"
     app = _app_name(connection, node_cls)
@@ -158,8 +162,10 @@ async def ask_for_trigger(context: Mapping[str, Any], node_cls: Any, provider_id
     no call would tell the owner that nothing arrives any more."""
     if not context.get("workflow_id") or int(context.get("generation") or 0) <= 0:
         return
+    from services.approvals.tool_calls import outlived_generation
+
     connection = await _connection(provider_id, node_cls)
-    if connection is None:
+    if connection is None or await outlived_generation(context):
         return
     try:
         await _raise_card(context, node_cls, connection, REFUSED, connection.name)

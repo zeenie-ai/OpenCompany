@@ -156,8 +156,8 @@ flowchart TD
 - Runs on `TaskQueue.TRIGGERS_EVENT` with a 24-hour `start_to_close` and
   unlimited retries (`maximum_attempts=0`); expiry, not the retry policy,
   ends a wait. Each waiting draft holds one slot on that queue's worker.
-- A Reset cancels the workflow's pending drafts (`reset_execution_state`), and
-  deleting the workflow removes its rows (workflow-deleted hook).
+- A Reset cancels the workflow's pending drafts (`reconcile.cancel_for_reset`,
+  called by the Reset itself), and deleting the workflow removes its rows (workflow-deleted hook).
 - Rows left pending by a crashed process are cancelled by
   `reconcile_once`, which `list_approvals` runs: local rows created before
   this process started, and Temporal rows whose generation is no longer live.
