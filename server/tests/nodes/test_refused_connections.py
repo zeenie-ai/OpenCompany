@@ -21,7 +21,7 @@ from pydantic import BaseModel
 import nodes  # noqa: F401 -- populate plugin registry
 from services.plugin import NodeContext, NodeUserError, Operation, ToolNode
 from services.plugin.base import _refused_connection
-from services.plugin.credential import ApiKeyCredential, connection_error
+from services.plugin.credential import CREDENTIAL_REGISTRY, ApiKeyCredential, connection_error
 from tests.nodes._mocks import patched_container, patched_pricing
 
 pytestmark = pytest.mark.node_contract
@@ -90,7 +90,7 @@ async def test_a_refused_key_is_no_bug_and_keeps_its_error_type(harness, monkeyp
     logger.exception.assert_not_called()
 
 
-async def test_a_tool_tells_the_agent_which_connection_it_needs():
+async def test_a_tool_tells_the_agent_which_connection_it_needs(request):
     class _Params(BaseModel):
         query: str = ""
 
@@ -98,7 +98,11 @@ async def test_a_tool_tells_the_agent_which_connection_it_needs():
         id = "refused_connections_test"
         display_name = "Vault"
 
-    class _VaultTool(ToolNode):
+    # A credential registers itself by id; the tool is abstract, so it never
+    # registers. Neither is left for the tests that read the whole registry.
+    request.addfinalizer(lambda: CREDENTIAL_REGISTRY.pop(_Vault.id, None))
+
+    class _VaultTool(ToolNode, abstract=True):
         type = "refusedConnectionsTestTool"
         display_name = "Vault"
         group = ("tool",)
