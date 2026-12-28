@@ -124,7 +124,9 @@ def test_what_a_spec_holds_today_asks():
         ("whatsappBusinessMedia", {"operation": "delete"}, True, "money"),
         ("pythonExecutor", {"code": "1"}, True, "read"),  # sandboxed: it computes and reads the workspace
         ("pythonExecutor", {"capabilities": ["workspace_write"]}, True, "write"),
-        ("pythonExecutor", {"capabilities": ["workspace_write", "http_get"]}, True, "send"),  # it may fetch a URL
+        ("pythonExecutor", {"capabilities": ["http_get"]}, True, "send"),  # it may fetch a URL
+        ("pythonExecutor", {"capabilities": ["workspace_write", "http_get"]}, True, "send"),  # its worst member
+        ("pythonExecutor", {"capabilities": ["shell"]}, True, "send"),  # not a capability it lists
         ("javascriptExecutor", {"code": "1"}, True, "send"),  # D16
         ("simpleMemory", {"operation": "recall"}, True, "read"),
         ("simpleMemory", {"operation": "remember", "content": "x"}, True, "write"),

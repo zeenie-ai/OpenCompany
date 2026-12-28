@@ -45,7 +45,7 @@ class JavaScriptExecutorNode(CodeExecutorBase):
             # substitute.
             raise NodeUserError(
                 "JavaScript executor is unavailable (bun sidecar at "
-                f"{executor_base_url()}). Fall back to python_executor "
+                f"{executor_base_url()}). Fall back to python_code "
                 f"for similar logic. Underlying: {exc}"
             ) from exc
 

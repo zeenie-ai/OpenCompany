@@ -235,7 +235,7 @@ search/      — Web search APIs (brave / serper / perplexity / duckduckgo)
 scraper/     — Apify / Crawlee / TikHub (SDK-backed, flattened like a
                CLI: list_endpoints + call over resource.method ids)
 document/    — RAG pipeline (scrape / download / parse / chunk / embed / store)
-code/        — Python / Monty (sandboxed Python) / JS / TS executors
+code/        — Python (sandboxed) / JS / TS executors
 filesystem/  — file_read / file_modify / shell / fs_search / gallery
                (gallery is the workspace file explorer; deliberately NOT
                 usable_as_tool — it carries destructive operations, and

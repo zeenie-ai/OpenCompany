@@ -14,6 +14,13 @@ def _tool_edge(source: str, target: str):
     return {"id": f"{source}-{target}", "source": source, "target": target, "sourceHandle": "output-tool", "targetHandle": "input-tools"}
 
 
+def _renamed(node_id: str) -> str:
+    return (
+        f"{node_id}: Monty Executor is now Python Executor. Its tool is python_code, "
+        "and a node downstream reads its output as input_data['pythonExecutor']"
+    )
+
+
 def test_the_retired_node_becomes_a_python_executor_with_its_settings():
     saved = {"code": "1 + 1", "timeout": 5, "max_memory_mb": 64, "capabilities": ["workspace_read", "http_get"]}
 
@@ -24,16 +31,29 @@ def test_the_retired_node_becomes_a_python_executor_with_its_settings():
     assert result.node_parameters == {
         "7:pythonExecutor:1": {"code": "1 + 1", "timeout": 5, "max_memory_mb": 64, "capabilities": ["http_get"]}
     }
-    assert result.warnings == []
+    assert result.warnings == [_renamed("sandbox")]
+
+
+def test_a_saved_id_that_names_the_retired_type_follows_the_new_type():
+    nodes = [_node("7:pythonExecutor:1", "pythonExecutor"), _node("7:montyExecutor:1", "montyExecutor")]
+
+    result = normalize_workflow_graph("7", nodes, [], {"7:montyExecutor:1": {"code": "2"}})
+
+    assert [node["id"] for node in result.nodes] == ["7:pythonExecutor:1", "7:pythonExecutor:2"]
+    assert result.aliases == {"7:montyExecutor:1": "7:pythonExecutor:2"}
+    assert result.node_parameters == {"7:pythonExecutor:2": {"code": "2"}}
 
 
 def test_the_rewrite_is_idempotent():
-    first = normalize_workflow_graph("7", [_node("sandbox", "montyExecutor")], [], {"sandbox": {"code": "1"}})
+    nodes = [_node("agent", "aiAgent"), _node("sandbox", "montyExecutor")]
+    first = normalize_workflow_graph("7", nodes, [_tool_edge("sandbox", "agent")], {"sandbox": {"code": "1"}})
     second = normalize_workflow_graph("7", first.nodes, first.edges, first.node_parameters)
 
     assert second.nodes == first.nodes
+    assert second.edges == first.edges
     assert second.node_parameters == first.node_parameters
     assert second.aliases == {}
+    assert second.warnings == []
 
 
 def test_its_edges_follow_the_new_id():
@@ -52,13 +72,51 @@ def test_an_agent_that_had_both_tools_keeps_its_python_executor():
 
     assert [node["type"] for node in out_nodes] == ["aiAgent", "pythonExecutor", "pythonExecutor"]
     assert [edge["source"] for edge in out_edges] == ["python"]
-    assert warnings == ["sandbox: removed its tool connection to agent, which already has a Python tool"]
+    assert warnings == [
+        _renamed("sandbox"),
+        "sandbox: removed its tool connection to agent, which already has a Python tool",
+    ]
+
+
+def test_a_master_skill_gets_the_python_skill_for_the_retired_one():
+    nodes = [_node("skills", "masterSkill")]
+    saved = {
+        "skills": {
+            "skill_folder": "coding_agent",
+            "skills_config": {
+                "monty-skill": {"enabled": True, "instructions": "call sandboxed_python", "isCustomized": True},
+                "file-read-skill": {"enabled": False, "instructions": "", "isCustomized": False},
+            },
+        }
+    }
+
+    _, _, params, warnings = normalize_legacy_python_nodes(nodes, [], saved)
+
+    assert params["skills"]["skills_config"] == {
+        "file-read-skill": {"enabled": False, "instructions": "", "isCustomized": False},
+        "python-skill": {"enabled": True, "instructions": "", "isCustomized": False},
+    }
+    assert saved["skills"]["skills_config"]["monty-skill"]["enabled"] is True
+    assert warnings == []
+
+
+def test_a_python_skill_that_is_already_set_is_kept():
+    nodes = [_node("skills", "masterSkill")]
+    python_skill = {"enabled": False, "instructions": "my own text", "isCustomized": True}
+    saved = {"skills": {"skills_config": {"monty-skill": {"enabled": True}, "python-skill": python_skill}}}
+
+    _, _, params, _ = normalize_legacy_python_nodes(nodes, [], saved)
+
+    assert params["skills"]["skills_config"] == {"python-skill": python_skill}
 
 
 def test_a_graph_without_the_retired_node_is_left_alone():
-    nodes = [_node("agent", "aiAgent"), _node("python", "pythonExecutor")]
+    nodes = [_node("agent", "aiAgent"), _node("python", "pythonExecutor"), _node("skills", "masterSkill")]
     edges = [_tool_edge("python", "agent")]
-    saved = {"python": {"code": "1", "capabilities": ["workspace_write"]}}
+    saved = {
+        "python": {"code": "1", "capabilities": ["workspace_write"]},
+        "skills": {"skills_config": {"python-skill": {"enabled": True, "instructions": "", "isCustomized": False}}},
+    }
 
     out_nodes, out_edges, params, warnings = normalize_legacy_python_nodes(nodes, edges, saved)
 

@@ -37,8 +37,9 @@ operations instead of spawning duplicate direct delegations. Read the current
 task before changing it. Direct delegation, where exposed by a legacy graph,
 is depth-bounded and must follow its returned task identity.
 
-Do not implement network retry loops inside Python Executor: it provides no
-network client, disallows imports, and its synchronous code blocks the worker.
-Use connected network tools and their runtime policies. Process Manager can
+Do not implement network retry loops inside Python Executor: its only network
+access is `http_get`, when the call was granted it, and the script's time
+limit also ends its fetching and its sleeping. Use connected network tools
+and their runtime policies. Process Manager can
 run a fuller program when explicitly needed and permitted, but that program's
 side effects and cleanup remain the caller's responsibility.

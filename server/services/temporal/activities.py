@@ -479,6 +479,7 @@ async def load_persisted_workflow_graph_activity(payload: Dict[str, Any]) -> Dic
         normalize_edge_handles,
         normalize_legacy_android_toolkit,
         normalize_legacy_browser_nodes,
+        normalize_legacy_python_nodes,
     )
 
     workflow_id = str(payload.get("workflow_id") or "")
@@ -492,6 +493,7 @@ async def load_persisted_workflow_graph_activity(payload: Dict[str, Any]) -> Dic
         data.get("nodes") or [], data.get("edges") or []
     )
     nodes, edges, _params, _warnings = normalize_legacy_browser_nodes(nodes, edges)
+    nodes, edges, _params, _warnings = normalize_legacy_python_nodes(nodes, edges)
     return {
         "found": True,
         "graphVersion": int(data.get("graphVersion") or 0),

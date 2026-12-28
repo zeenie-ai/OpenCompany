@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import datetime
 import json
+import re
 import socket
 import subprocess
 import sys
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -19,12 +21,16 @@ import httpx
 import pytest
 import respx
 
-from nodes.code.python_executor import COMMON_MODULES, NO_PACKAGES, NOT_PLAIN_DATA, PythonExecutorNode, _make_http_get
+from nodes.code import python_executor
+from nodes.code.python_executor import MODULES, NO_PACKAGES, NOT_PLAIN_DATA, PythonExecutorNode, _make_http_get
 
 
 pytestmark = pytest.mark.node_contract
 
 SERVER_DIR = Path(__file__).resolve().parents[2]
+
+# An error the script itself caused, as the node words it.
+SCRIPT_ERROR = re.compile(r"^\w+Error at line \d+: ")
 
 
 async def run(harness, code, *, workspace=None, **params):
@@ -55,17 +61,21 @@ def public_host(monkeypatch):
 
 
 class TestImports:
-    @pytest.mark.parametrize("module", COMMON_MODULES)
-    async def test_each_module_the_description_names_imports(self, harness, module):
-        assert module in PythonExecutorNode.tool_description
+    @pytest.mark.parametrize("module", MODULES)
+    async def test_each_module_the_node_names_imports(self, harness, module):
         result = await run(harness, f"import {module}\noutput = 'imported'")
         assert output_of(harness, result) == "imported"
 
-    async def test_a_pip_package_is_refused_with_the_reason(self, harness):
+    def test_the_description_and_the_error_name_those_modules(self):
+        listed = ", ".join(MODULES)
+        assert listed in PythonExecutorNode.tool_description
+        assert listed in NO_PACKAGES
+
+    async def test_a_pip_package_is_refused_with_the_modules_that_import(self, harness):
         error = error_of(harness, await run(harness, "import requests"))
-        assert "ModuleNotFoundError at line 1" in error
+        assert error.startswith("ModuleNotFoundError at line 1: ")
         assert "requests" in error
-        assert NO_PACKAGES in error
+        assert error.endswith(NO_PACKAGES)
 
 
 class TestRecordedFailures:
@@ -186,11 +196,29 @@ class TestResults:
         code = "class Point:\n    def __init__(self):\n        self.x = 1\noutput = {'point': Point()}"
         assert error_of(harness, await run(harness, code)) == NOT_PLAIN_DATA
 
+    async def test_bytes_that_are_not_text_are_not_a_result(self, harness):
+        code = "import hashlib\nprint('hashing')\noutput = hashlib.sha256(b'x').digest()"
+        error = error_of(harness, await run(harness, code))
+        assert error == f"{NOT_PLAIN_DATA}\n\nstdout before error:\nhashing\n"
+
 
 class TestLimits:
     async def test_a_loop_is_stopped_at_the_timeout(self, harness):
         error = error_of(harness, await run(harness, "while True:\n    pass", timeout=1))
         assert error.startswith("TimeoutError")
+
+    async def test_sleeping_is_stopped_at_the_timeout(self, harness):
+        # Twenty seconds of sleep at most, so a limit that is not applied fails this test and cannot hang it.
+        code = "import time\nfor _ in range(20):\n    time.sleep(1)\noutput = 'slept through the limit'"
+        error = error_of(harness, await run(harness, code, timeout=1))
+        assert error.startswith("TimeoutError")
+
+    def test_a_fetch_after_the_scripts_time_is_refused(self):
+        with respx.mock:
+            page = respx.get("https://public.example/data").mock(return_value=httpx.Response(200, text="late"))
+            with pytest.raises(TimeoutError):
+                _make_http_get(time.monotonic() - 1)("https://public.example/data")
+        assert not page.called
 
     async def test_memory_is_capped(self, harness):
         code = "blocks = []\nwhile True:\n    blocks.append('a' * 100000)"
@@ -207,21 +235,30 @@ class TestNothingElseIsReachable:
             "import os\nos.system('echo reached')",
             "import os\noutput = os.environ['PATH']",
             "import os\noutput = os.getenv('PATH')",
-            f"output = open({sys.executable!r}, 'rb').read(4)",
         ],
-        ids=["subprocess", "socket", "os.system", "os.environ", "os.getenv", "host file"],
+        ids=["subprocess", "socket", "os.system", "os.environ", "os.getenv"],
     )
     async def test_the_host_is_out_of_reach(self, harness, tmp_path, code):
-        error_of(harness, await run(harness, code, workspace=tmp_path))
+        assert SCRIPT_ERROR.match(error_of(harness, await run(harness, code, workspace=tmp_path)))
+
+    async def test_a_file_outside_the_workspace_cannot_be_read(self, harness, tmp_path):
+        workspace = tmp_path / "workspace"
+        workspace.mkdir()
+        outside = tmp_path / "outside.txt"
+        outside.write_text("kept on the host", encoding="utf-8")
+        for path in ("../outside.txt", "/outside.txt", str(outside)):
+            error = error_of(harness, await run(harness, f"output = open({path!r}).read()", workspace=workspace))
+            assert SCRIPT_ERROR.match(error), path
+            assert "kept on the host" not in error
 
     async def test_the_workspace_is_read_only_without_the_grant(self, harness, tmp_path):
         error = error_of(harness, await run(harness, "open('note.txt', 'w').write('x')", workspace=tmp_path))
-        assert "Read-only file system" in error
+        assert error.startswith("PermissionError at line 1: ")
         assert not (tmp_path / "note.txt").exists()
 
     async def test_no_workspace_means_no_files(self, harness):
         error = error_of(harness, await run(harness, "open('note.txt').read()"))
-        assert error.startswith("PermissionError")
+        assert error.startswith("PermissionError at line 1: ")
 
 
 class TestGrants:
@@ -256,7 +293,7 @@ class TestGrants:
 
     async def test_http_get_does_not_exist_without_the_grant(self, harness):
         error = error_of(harness, await run(harness, "http_get('https://public.example/data')"))
-        assert error.startswith("NameError")
+        assert error.startswith("NameError at line 1: ")
 
     def test_a_redirect_to_cloud_metadata_is_refused(self, public_host):
         location = "http://169.254.169.254/latest/meta-data/"
@@ -265,7 +302,7 @@ class TestGrants:
             metadata = respx.get(location).mock(return_value=httpx.Response(200, text="secret"))
 
             with pytest.raises(ValueError, match="http_get blocked: blocked non-public address 169.254.169.254"):
-                _make_http_get()("https://public.example/data")
+                _make_http_get(time.monotonic() + 30)("https://public.example/data")
 
         assert not metadata.called
 
@@ -281,17 +318,15 @@ class TestErrors:
         error = error_of(harness, await run(harness, "value = (1,\nother = 2"))
         assert error.startswith("SyntaxError at line 2: ")
 
-    async def test_an_unsupported_statement_says_so(self, harness):
-        error = error_of(harness, await run(harness, "def numbers():\n    yield 1\n"))
-        assert error.startswith("NotImplementedError")
-        assert "yield" in error
-
 
 class TestClock:
-    async def test_now_is_the_hosts_local_time(self, harness):
+    async def test_now_is_in_the_time_zone_the_host_reports(self, harness, monkeypatch):
+        # A fixed offset, so the test means the same on a machine that runs in UTC.
+        monkeypatch.setattr(python_executor, "_host_timezone", lambda: {"offset_seconds": 19800, "name": "TEST"})
         result = await run(harness, "output = datetime.datetime.now().isoformat()")
         sandbox_now = datetime.datetime.fromisoformat(output_of(harness, result))
-        assert abs(datetime.datetime.now() - sandbox_now) < datetime.timedelta(minutes=2)
+        utc_now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+        assert abs(utc_now + datetime.timedelta(seconds=19800) - sandbox_now) < datetime.timedelta(minutes=2)
 
 
 class TestWithoutTheWheel:

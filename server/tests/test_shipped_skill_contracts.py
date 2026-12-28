@@ -142,6 +142,7 @@ async def test_python_skill_examples_execute_in_the_actual_sandbox(tmp_path):
     calls = [json.loads(fence) for fence in _fences(SKILLS / "coding_agent/python-skill/SKILL.md", "json")]
     calls = [call for call in calls if isinstance(call, dict) and "code" in call]
     calls.extend({"code": code} for code in _fences(SKILLS / "autonomous/code-mode-skill/SKILL.md", "python"))
+    calls.extend({"code": code} for code in _fences(SKILLS / "autonomous/multi-tool-orchestration-skill/SKILL.md", "python"))
     calls.extend({"code": code} for code in _fences(SKILLS / "web_agent/proxy-config-skill/SKILL.md", "python"))
     assert calls
     node = PythonExecutorNode()

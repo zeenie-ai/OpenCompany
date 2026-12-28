@@ -40,7 +40,7 @@ class TypeScriptExecutorNode(CodeExecutorBase):
         except (ClientConnectorError, RuntimeError) as exc:
             raise NodeUserError(
                 "TypeScript executor is unavailable (bun sidecar at "
-                f"{executor_base_url()}). Fall back to python_executor "
+                f"{executor_base_url()}). Fall back to python_code "
                 f"for similar logic. Underlying: {exc}"
             ) from exc
 

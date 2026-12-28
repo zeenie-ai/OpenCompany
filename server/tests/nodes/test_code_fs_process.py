@@ -10,8 +10,9 @@ matching doc; external side-effects (subprocess spawn, Node.js HTTP call,
 workspace backend, Terminal broadcast) are mocked.
 
 Mocking strategy:
-  - pythonExecutor runs in-process (no external service) -- tests exercise
-    the real exec() path.
+  - pythonExecutor runs its scripts in the real Monty sandbox (a worker
+    process, no external service). Its own tests are in
+    test_python_executor.py.
   - javascriptExecutor / typescriptExecutor: patch NodeJSClient.execute()
     via the module-level _nodejs_client singleton.
   - filesystem nodes (fileRead, fileModify, shell, fsSearch): patch
@@ -150,7 +151,7 @@ class TestPythonExecutor:
         assert "no code provided" in result["error"].lower()
 
     async def test_exception_in_user_code_is_captured(self, harness):
-        # Sandbox exposes int() but not Exception class names, so raise via int('boom').
+        # An uncaught exception of the script becomes the node's error.
         result = await harness.execute(
             "pythonExecutor",
             {"code": "int('boom')"},

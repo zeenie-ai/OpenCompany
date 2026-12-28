@@ -308,6 +308,10 @@ LEGACY_PYTHON_NODE_TYPES = frozenset({"montyExecutor"})
 #: A grant the retired node took by name. Every call can read the workspace now.
 _RETIRED_PYTHON_CAPABILITY = "workspace_read"
 
+#: The retired node's skill, and the skill of the node that replaced it.
+_RETIRED_PYTHON_SKILL = "monty-skill"
+_PYTHON_SKILL = "python-skill"
+
 
 def normalize_legacy_python_nodes(
     nodes: List[Dict[str, Any]],
@@ -317,10 +321,12 @@ def normalize_legacy_python_nodes(
     """Rewrite the retired ``montyExecutor`` node into ``pythonExecutor``.
 
     Both run the same sandbox, so the saved code, limits and capabilities
-    carry over as they are, minus ``workspace_read``. The two nodes could
-    hang off one agent under different tool names; now they would share the
-    name ``python_code``, so the migrated node's tool edge is dropped (with a
-    warning) when that agent already has a Python Executor tool.
+    carry over as they are, minus ``workspace_read``. A Master Skill that had
+    the retired node's skill turned on gets the Python Executor's skill in
+    its place. The two nodes could hang off one agent under different tool
+    names; now they would share the name ``python_code``, so the migrated
+    node's tool edge is dropped (with a warning) when that agent already has
+    a Python Executor tool.
     Pure and idempotent.
     """
     params = {str(k): dict(v or {}) for k, v in (node_parameters or {}).items()}
@@ -341,6 +347,20 @@ def normalize_legacy_python_nodes(
         capabilities = params.get(node_id, {}).get("capabilities")
         if isinstance(capabilities, list):
             params[node_id]["capabilities"] = [name for name in capabilities if name != _RETIRED_PYTHON_CAPABILITY]
+        warnings.append(
+            f"{node_id}: Monty Executor is now Python Executor. Its tool is python_code, "
+            "and a node downstream reads its output as input_data['pythonExecutor']"
+        )
+
+    for node in out_nodes:
+        skills = params.get(str(node.get("id") or ""), {}).get("skills_config")
+        if node.get("type") != "masterSkill" or not isinstance(skills, dict) or _RETIRED_PYTHON_SKILL not in skills:
+            continue
+        retired = skills[_RETIRED_PYTHON_SKILL]
+        kept = {name: value for name, value in skills.items() if name != _RETIRED_PYTHON_SKILL}
+        # The shipped text of the Python skill, not a copy of the retired one's.
+        kept.setdefault(_PYTHON_SKILL, {"enabled": bool(retired.get("enabled")), "instructions": "", "isCustomized": False})
+        params[str(node["id"])]["skills_config"] = kept
 
     if not migrated_ids:
         return out_nodes, list(edges), params, warnings
