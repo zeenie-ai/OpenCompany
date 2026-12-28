@@ -660,6 +660,17 @@ Full reference: [docs-internal/plugin_system.md → "Self-contained plugin folde
   [`docs-internal/plugin_system.md`](../../docs-internal/plugin_system.md)).
   Any other bare `Exception` is for genuine server bugs only — it keeps
   the full `logger.exception` traceback.
+- **Say which connection failed.** When the app is not connected, or
+  refuses the saved sign-in, the failure has to name the connection, so
+  the owner's chat can offer Connect. Declare the credential class on the
+  node; `Connection`, `Credential.resolve` and a plain
+  `response.raise_for_status()` (a 401) then say it without more code.
+  Where the library reports the refusal in its own way, raise
+  `connection_error(provider, message, reason="invalid")` from
+  `services.plugin.credential` (`reason="missing"`, the default, when
+  nothing is stored). A 401 from something other than the app, such as a
+  link the user gave, must not leave the plugin as a 401 (see
+  [`docs-internal/plugin_system.md`](../../docs-internal/plugin_system.md)).
 - **Coerce LLM-stringified JSON args at the Params boundary.** Gemini
   (and others) sometimes pass array/object tool args as JSON-encoded
   strings. Fields that can receive them declare a

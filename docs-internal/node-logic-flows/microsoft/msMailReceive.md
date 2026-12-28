@@ -104,11 +104,14 @@ flowchart TD
 - **Dedup / window**: `seen_ids` is rebased to the provider's current window
   every cycle (both the activity and the coroutine), so a message that
   leaves the 25-item window and re-enters it later fires again. On the
-  baseline pass nothing is emitted.
+  baseline pass nothing is emitted, and a deployment asks for a baseline
+  until one check has succeeded.
 - **Temporal activity** (`as_poll_activity`): a `setup_service` or
-  `fetch_ids` failure re-raises (Temporal retry policy owns it), except the
-  "not connected" `PermissionError` annotated with `provider` (see Auth),
-  which is raised as `NodeUserError` and not retried; a `fetch_detail` failure logs
+  `fetch_ids` failure re-raises (Temporal retry policy owns it), except a
+  `PermissionError` annotated with `provider` (not connected, or a sign-in
+  Graph refuses after the refresh; see Auth), which is raised as a benign
+  `NodeUserError` and not retried, and for a refused sign-in also shows the
+  owner a Connect card in the employee's chat; a `fetch_detail` failure logs
   a warning and leaves that id new, so the next cycle fetches it again;
   `post_emit` failures are swallowed; the result is
   `{"events": [...], "seen_ids": [...]}`: the events of at most 512,000 bytes

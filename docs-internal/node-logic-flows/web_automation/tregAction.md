@@ -187,7 +187,9 @@ flowchart TD
   asynchronous submission) is recorded when above 0, before the answer is
   saved and also when the call failed.
 - **Error paths**: `402 insufficient_balance` needs the owner (top up);
-  `402 route_max_cost` names the ceiling; 401 and 403 need the owner; any
+  `402 route_max_cost` names the ceiling; 401 and 403 need the owner, and a
+  401 names treg as the connection to sign in to again (`credential.reason:
+  "invalid"`, a card in the chat for an agent's call); any
   other status is reported in treg's or the provider's words with what
   was charged. A call whose answer did not come back may have gone
   through and is never repeated.

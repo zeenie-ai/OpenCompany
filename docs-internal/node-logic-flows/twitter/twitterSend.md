@@ -62,7 +62,7 @@ wraps every call in `asyncio.to_thread(...)` so the event loop is never blocked.
 flowchart TD
   A[BaseNode.execute -> @Operation send] --> CWR[call_with_retry _do_send]
   CWR --> B[get_twitter_client<br/>auth_service.get_oauth_tokens twitter]
-  B -- no access_token --> Eauth[raise RuntimeError<br/>Twitter not connected]
+  B -- no access_token --> Eauth[raise PermissionError naming twitter<br/>Twitter not connected]
   B -- ok --> C[_do_send]
   C --> Dswitch{action}
   Dswitch -- tweet --> T1{text non-empty?}
@@ -98,8 +98,8 @@ flowchart TD
 
 - **Client acquisition**: `get_twitter_client()` (in `_base.py`) reads OAuth
   tokens via `auth_service.get_oauth_tokens("twitter", customer_id="owner")`.
-  Raises `RuntimeError("Twitter not connected. Please authenticate via Credentials.")`
-  when the access token is missing.
+  Raises `connection_error("twitter", "Twitter not connected. Please authenticate via Credentials.")`,
+  a `PermissionError` that names the connection, when the access token is missing.
 - **No eager validation**: never calls `get_me()` up-front to verify the
   token; it jumps straight into the action call to conserve rate limits.
 - **Lazy refresh (`call_with_retry`)**: any exception bubbling out of `_do_send`
@@ -107,6 +107,8 @@ flowchart TD
   `Unauthorized`, `Forbidden`). On match, a new client is built via
   `refresh_and_get_client()` which calls `TwitterOAuth.refresh_access_token`,
   re-stores tokens via `store_oauth_tokens`, and `_do_send` is retried once.
+  The refresh token is read with `auth_service.get_oauth_refresh_token`
+  (`get_oauth_tokens` never carries it).
   Non-auth errors propagate to `BaseNode.execute()`'s error envelope.
 - **Validation** (raise `RuntimeError` on failure):
   - `tweet`: requires non-empty `text`, sliced to 280 chars.
@@ -143,8 +145,9 @@ flowchart TD
 
 ## External Dependencies
 
-- **Credentials**: OAuth access + refresh token via
-  `auth_service.get_oauth_tokens("twitter", customer_id="owner")`. Stored via
+- **Credentials**: OAuth access token via
+  `auth_service.get_oauth_tokens("twitter", customer_id="owner")`, and the
+  refresh token via `get_oauth_refresh_token`. Stored via
   System 1 (`EncryptedOAuthToken` table); NOT via `get_api_key("twitter_access_token")`.
   Client id + secret are stored via `get_api_key("twitter_client_id")` /
   `get_api_key("twitter_client_secret")` and only consulted on refresh.
@@ -164,10 +167,13 @@ flowchart TD
   emitted tweet may be shorter than the user typed.
 - **Single retry on auth error**: refresh + retry happens at most once; a
   second 401 propagates to the error envelope.
-- **Refresh failure message**: if `refresh_access_token` fails, the user sees
-  `Twitter token refresh failed. Please re-authenticate.` and, as an AI tool, the
-  owner gets a card to sign in again; the missing-refresh-token
-  case surfaces `Twitter token expired. Please re-authenticate.`
+- **Refresh failure message**: when X refuses the refresh token (HTTP 400 or
+  401), the user sees `Twitter token refresh failed. Please re-authenticate.`
+  and, as an AI tool, the owner gets a card to sign in again; the
+  missing-refresh-token case surfaces `Twitter token expired. Please
+  re-authenticate.` the same way. Any other refresh failure (no answer, a
+  5xx) reads `Twitter could not renew the sign-in: ... Try again.` and asks
+  for nothing.
 - **`_is_auth_error` uses substring matching**: any error whose `str(e)`
   contains `401`, `403`, `Unauthorized`, or `Forbidden` triggers the refresh
   path, even if the real cause is something else (e.g. a log message quoting

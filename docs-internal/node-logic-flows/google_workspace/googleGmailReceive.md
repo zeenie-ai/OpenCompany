@@ -72,7 +72,7 @@ registered only for legacy histories and uncontrolled deployments.
 ```mermaid
 flowchart TD
   A[handle_gmail_receive] --> B[_get_gmail_service<br/>get_google_credentials + build]
-  B -- ValueError --> Eret[Return success=false<br/>error: str]
+  B -- PermissionError naming google --> Eret[Return success=false<br/>error and credential block]
   B -- ok --> C[Clamp poll_interval to 10-3600]
   C --> D[Compose query:<br/>label:X filter_query]
   D --> E[broadcaster.update_node_status waiting]
@@ -98,7 +98,8 @@ flowchart TD
 ## Decision Logic
 
 - **Query composition**: `label_filter` is only prepended when set AND not equal to the literal `all`. There is no validation that the label exists.
-- **Baseline on startup**: the first `_poll_gmail_ids` call seeds `seen_ids`. If it raises, the set stays empty and the very next poll will treat the entire history as new - the handler logs this as a warning but does not short-circuit.
+- **Baseline on startup**: the first `_poll_gmail_ids` call seeds `seen_ids`. In a deployment the controller asks for a baseline until one check has succeeded, so an account connected, or signed in again, after Start brings no backlog. On the canvas Run path, if it raises, the set stays empty and the very next poll will treat the entire history as new - the handler logs this as a warning but does not short-circuit.
+- **Not connected, or a refused sign-in**: `get_google_credentials` raises `connection_error("google", ...)` when nothing is connected, and a renewal Google refuses (revoked, or expired after a week for an app still in testing) is raised with `reason: "invalid"`. A deployed check retries neither; a refused sign-in also shows the owner a Connect card in the employee's chat ([Chat Protocol](../../chat_protocol.md#approvals)).
 - **Per-tick error recovery**: the inner `except Exception` around `_poll_gmail_ids` just logs; the loop keeps running. The outer `except Exception` catches anything leaking out of `_get_gmail_service` / the `while True` and returns an error envelope.
 - **Cancellation**: `asyncio.CancelledError` is caught at both levels. The inner handler re-raises; the outer returns `{success: false, error: "Cancelled by user"}`.
 - **Single-email-per-trigger**: only the first element of `new_ids` (arbitrary `set` iteration order) is processed per invocation - the remaining new IDs are marked seen but not returned. In deployment mode, subsequent events arriving on the same cycle are lost until the next poll.

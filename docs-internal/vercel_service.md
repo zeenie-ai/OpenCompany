@@ -80,7 +80,9 @@ Catalogue entry (`server/config/credential_providers.json`):
 `kind:"oauth"`, category `deployment` (new, order 10), **no
 `status_hook`** — the marker tokens satisfy the plain `kind=="oauth"`
 stored-derivation in `handle_get_credential_catalogue`, and the
-`connected` badge falls back to `config.stored` in `OAuthPanel`.
+`connected` badge falls back to `config.stored` in `OAuthPanel`. A pasted
+`vercel_token` counts as well: `VercelCredential.catalogue_extras` reports
+`stored: true` when one is saved, so it reads connected without a CLI login.
 `icon_ref: "lobehub:Vercel"` (official brand icon; registered in
 `client/src/assets/icons/index.ts` `LOBEHUB_BRANDS`).
 

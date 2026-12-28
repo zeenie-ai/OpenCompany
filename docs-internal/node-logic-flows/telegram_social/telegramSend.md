@@ -118,6 +118,9 @@ flowchart TD
 - **Connection gate**: If `service.connected` is False the op raises
   `RuntimeError("Telegram bot not connected. Add bot token in Credentials.")`
   (wrapped by `BaseNode.execute()` into a `success=false` envelope). No retry.
+  A token Telegram no longer takes (`InvalidToken` during the send) is raised
+  as `connection_error("telegram", ..., reason="invalid")`, so the failure
+  names the connection and an agent's call asks the owner for a new token.
 - **Self recipient**: Uses `service.owner_chat_id` (auto-captured on the first
   private message). If not set, the op tries
   `get_auth_service().get_api_key("telegram_owner_chat_id")` and restores the owner by

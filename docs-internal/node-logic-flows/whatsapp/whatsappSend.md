@@ -136,7 +136,7 @@ flowchart TD
 
 ## External Dependencies
 
-- **Credentials**: none at the node handler level. Pairing state is owned by the Go service; the handler is credential-free.
+- **Credentials**: nothing stored. Pairing state is owned by the Go service and the handler resolves no secret. The node declares `WhatsAppCredential` (`whatsapp`), so a send that fails because nothing is paired says which connection it needs and, as an agent's tool call, puts a Connect card in the owner's chat ([Chat Protocol](../../chat_protocol.md#approvals)).
 - **Services**: `whatsapp-rpc` (Go) on port 5683 (default). `services.markdown_formatter.to_whatsapp` when `format_markdown` is enabled.
 - **Python packages**: `asyncio`. (`httpx` is used inside `_service.py` for URL media fetches.)
 - **Environment variables**: `WHATSAPP_RPC_URL` (optional, default `ws://localhost:5683/ws/rpc`).

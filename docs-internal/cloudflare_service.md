@@ -193,7 +193,9 @@ Key** (`allowGlobalAuthKey: false`; the `CLOUDFLARE_API_KEY` +
 - Optional canonical `apiKey` field (`required: false` — Login gates on
   required fields only, the OAuthConnect invariant; stored under the
   provider id so the base `Credential.validate` scaffold needs no
-  storage override). An API token (`cfut_` / `cfat_`) rides every CLI
+  storage override). A saved API token also marks the card connected
+  (`CloudflareCredential.catalogue_extras` reports `stored: true`), as a
+  login does. An API token (`cfut_` / `cfat_`) rides every CLI
   call as `CLOUDFLARE_API_TOKEN` and takes precedence over the login. A
   `cfk_` Global API Key is NOT injected into cf (nothing cf reads would
   carry it); with the `cloudflare_email` companion it authenticates the

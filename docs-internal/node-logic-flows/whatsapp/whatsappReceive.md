@@ -153,7 +153,7 @@ flowchart LR
 
 ## External Dependencies
 
-- **Credentials**: none - pairing is held by the Go service.
+- **Credentials**: nothing stored - pairing is held by the Go service. The node declares `WhatsAppCredential` (`whatsapp`), which names the connection it uses.
 - **Services**: `whatsapp-rpc` (Go) for inbound message events, surfaced via `nodes/whatsapp/_events.py::broadcast_whatsapp_message`.
 - **Python packages**: `asyncio`.
 - **Environment variables**: none in the handler.

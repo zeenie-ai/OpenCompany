@@ -21,6 +21,12 @@ pause gate, and child graph starts. It does not create a separate trigger
 listener workflow. Legacy listener/polling workflows remain registered for
 compatibility with older deployments and histories.
 
+There, every check is a baseline until one has succeeded, so a mailbox
+connected, or signed in again, after Start brings no backlog. A check the
+mail server refuses the sign-in for is not retried: it logs one line and
+shows the owner a Connect card in the employee's chat
+([Email Service](../../email_service.md)).
+
 ## Inputs (handles)
 
 None. Triggers have no inputs.

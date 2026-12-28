@@ -108,7 +108,7 @@ flowchart TD
   C -- yes --> D[max_results clamp<br/>max 10, min requested, 100]
   D --> CWR[call_with_retry _do_search]
   CWR --> B[get_twitter_client]
-  B -- no access_token --> Eauth[raise RuntimeError<br/>Twitter not connected]
+  B -- no access_token --> Eauth[raise PermissionError naming twitter<br/>Twitter not connected]
   B --> E[to_thread sync_search_recent<br/>tweet_fields + expansions + media + user]
   E -. 401/403 .-> R[refresh_and_get_client] --> E
   E -. other Exception .-> EGEN[propagate -> BaseNode error envelope]

@@ -113,7 +113,8 @@ flowchart TD
 - **Auth**: identical to `msMail` - `ensure_fresh_microsoft_token` raises an
   annotated `PermissionError` (`provider="microsoft"`, `reason="missing"`,
   `auth="oauth2"`) when not connected; the first call per process refreshes;
-  refresh failures fall back to the stored token.
+  refresh failures fall back to the stored token. A 401 after the refresh is
+  raised with `reason="invalid"` (sign in again).
 - **Error paths**: Graph status >= 400 -> `NodeUserError("Microsoft Graph
   error (<status>): <code>: <message>")`.
 

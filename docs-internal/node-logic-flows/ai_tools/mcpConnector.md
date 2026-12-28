@@ -38,6 +38,9 @@ and its Run button is hidden.
 The flat ToolNode result has `text` and optional `structured` content. Discovery,
 credential/access lookup and invocation can use network/OAuth connections.
 Connector errors and remote `is_error` results become `NodeUserError` failures;
+a sign-in the server no longer takes (`SignInNeeded`) names the connector in
+the failure's `credential` block, so an agent's call puts a Sign in again card
+in the owner's chat;
 an invalid connector produces no bindings. Tools disabled after discovery are
 refused at invocation, rather than trusted from an old model-visible list.
 

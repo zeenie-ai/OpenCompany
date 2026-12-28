@@ -129,7 +129,7 @@ flowchart TD
 
 ## External Dependencies
 
-- **Credentials**: none.
+- **Credentials**: nothing stored; the pairing lives with the Go service. The node declares `WhatsAppCredential` (`whatsapp`), which names the connection a failed call needs.
 - **Services**: `whatsapp-rpc` Go service (default `ws://localhost:5683/ws/rpc`).
 - **Python packages**: `asyncio`.
 - **Environment variables**: `WHATSAPP_RPC_URL`.

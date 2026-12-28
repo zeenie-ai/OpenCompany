@@ -89,10 +89,17 @@ flowchart TD
      `provider == 'custom'`.
 - **Port coercion**: stored ports are strings in the API-key store; `_coerce_port`
   casts them to `int` and silently returns `None` on invalid values.
-- **Missing email/password**: `resolve_credentials` raises `ValueError`
-  (`"Email address not configured"` / `"Email password not configured"`) before
-  any subprocess is spawned -> `BaseNode.execute()` catches and returns
-  `success=false`.
+- **Missing email/password**: `resolve_credentials` raises
+  `connection_error("email_himalaya", ...)`, a `PermissionError` that names
+  the connection (`"Email address not configured"` / `"Email password not
+  configured"`), before any subprocess is spawned -> `BaseNode.execute()`
+  returns `success=false` with `error_type="PermissionDeniedError"` and the
+  `credential` block (`reason: "missing"`).
+- **Refused sign-in**: when Himalaya's error carries the mail server's own
+  refusal (IMAP `AUTHENTICATIONFAILED`, SMTP `535` or `5.7.8`), the failure
+  names the connection with `reason: "invalid"`. As an agent's tool call,
+  either case puts a Connect card in the owner's chat
+  ([Chat Protocol](../../chat_protocol.md#approvals)).
 - **HTML vs plain**: `body_type == 'html'` -> `multipart/alternative` with an
   HTML part (no plain-text fallback part is attached). Anything else -> a
   single `text/plain` part.
@@ -126,7 +133,9 @@ flowchart TD
 - **Credentials**: `auth_service.get_api_key('email_address')`,
   `get_api_key('email_password')`, and (for `provider='custom'`) the six
   custom host/port/encryption keys. All optional if their values are passed
-  directly as node parameters.
+  directly as node parameters. The three email nodes declare
+  `EmailCredential` (`email_himalaya`, `nodes/email/_credentials.py`), which
+  resolves nothing and only names the connection.
 - **Config**: `server/config/email_providers.json` for presets and defaults.
 - **Python packages**: stdlib only (`asyncio`, `email.mime.*`, `tempfile`, `shutil`).
 

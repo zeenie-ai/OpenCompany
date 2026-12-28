@@ -74,7 +74,7 @@ workflow node and an AI agent tool. Every SDK call is wrapped in
 flowchart TD
   A[BaseNode.execute -> @Operation lookup] --> CWR[call_with_retry _do_lookup]
   CWR --> B[get_twitter_client]
-  B -- no access_token --> Eauth[raise RuntimeError<br/>Twitter not connected]
+  B -- no access_token --> Eauth[raise PermissionError naming twitter<br/>Twitter not connected]
   B --> C[_do_lookup]
   C --> Dswitch{operation}
   Dswitch -- me --> M1[to_thread users.get_me<br/>user_fields=created_at, description]

@@ -135,7 +135,10 @@ flowchart TD
   a restart always refreshes (needs the stored refresh token and the
   `microsoft_client_id` api-key row); a failed refresh falls back to the
   stored access token silently. Refresh margin is 120 s; unknown
-  `expires_in` assumes 3600 s.
+  `expires_in` assumes 3600 s. A 401 that outlives the refresh is a sign-in
+  only the owner can renew: it is raised as
+  `connection_error("microsoft", ..., reason="invalid")`, so the envelope
+  names the connection and an agent's call puts a card in the owner's chat.
 - **Error paths**: Graph status >= 400 -> `NodeUserError("Microsoft Graph
   error (<status>): <code>: <message>")`; 204 / empty body -> `None`
   result, which the ops treat as `{}`.

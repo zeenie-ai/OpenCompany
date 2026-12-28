@@ -234,7 +234,9 @@ twice.
 again. The connection fails with `SignInNeeded`: "{name} needs you to sign in
 again: open it on the Connectors page and press Sign in again." Each
 sign-in registers a new client, so a changed address of this app (another
-host or port) still works.
+host or port) still works. When an employee's call meets it, the failure
+names the connector (`credential`, `reason: "invalid"`) and the chat shows a
+card with Sign in again ([Chat Protocol](./chat_protocol.md#approvals)).
 
 ## The node
 
