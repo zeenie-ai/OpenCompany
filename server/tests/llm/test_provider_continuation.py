@@ -677,7 +677,7 @@ async def test_compat_provider_policy_applies_kimi_and_groq_quirks():
 )
 @pytest.mark.parametrize(
     "model",
-    ["kimi-k3", "kimi-k2.7-code", "kimi-k2.7-code-highspeed", "kimi-k2.6"],
+    ["kimi-k3", "kimi-k3.2-flash", "kimi-k2.7-code", "kimi-k2.7-code-highspeed", "kimi-k2.6"],
 )
 async def test_kimi_requests_carry_no_temperature(model, thinking_enabled):
     """Issue #152: Kimi requests carry no temperature, and only K2.6 gets thinking disabled."""

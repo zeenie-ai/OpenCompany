@@ -103,7 +103,7 @@ sections below. Backend graph normalization, registered plugin schemas and
 - `groqChatModel` - Groq ultra-fast inference (Llama, Qwen3, GPT-OSS)
 - `cerebrasChatModel` - Cerebras custom AI hardware (Llama, Qwen)
 - `deepseekChatModel` - DeepSeek (deepseek-flash, the default / deepseek-v4-pro / deepseek-v4-flash)
-- `kimiChatModel` - Moonshot Kimi K3.1 Pro (the default) / K3 / K2.6 / K2.7-code
+- `kimiChatModel` - Moonshot Kimi K3.1 Pro (the default) / K3.2 Flash / K3 / K2.6 / K2.7-code
 - `mistralChatModel` - Mistral Large 4 (mistral-large-4-0, the default) / Mistral 5 Flash / Mistral 5 Nano / Medium / Small / Codestral
 - `ollamaChatModel` - Local Ollama server (OpenAI-compat via `{provider}_proxy` URL)
 - `lmstudioChatModel` - Local LM Studio server (OpenAI-compat via `{provider}_proxy` URL)
