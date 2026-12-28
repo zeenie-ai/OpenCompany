@@ -49,7 +49,7 @@ Written on 2026-11-12 for direct delegation. If question 0 picks the instance ru
 In this order, one commit per step:
 
 1. Answers to questions 0 and 4 to 6, then a one-page build plan.
-2. Monty, per question 5. If it moves to 1.x, the `montyExecutor` node moves first, on its own.
+2. Monty, per question 5. If it moves to 1.x, the `montyExecutor` node moves first, on its own. (Done on 2026-12-28, outside this plan: the server is on Monty 1.x and that node was merged into the Python Executor. The probe in [PROBE.md](PROBE.md) ran on the 0.0.18 API and has not been repeated.)
 3. The step activity in its plugin folder, with tests. No workflow code yet.
 4. The workflow code that runs a script, with real-SDK tests, taking part in Stop, Resume and the budget pause.
 5. The data-driven branch in the agent workflow, behind a generation flag. Section 5 said the flag is read in one release and written in the next; the three flags added since 2026-11-19 were read and written in the same release, so the owner should say which rule applies. A golden entry and one recorded replay scenario go with it.
@@ -65,7 +65,7 @@ Code Mode. MASS's search loop and fine-tuning. Nesting, saved scripts, a backgro
 
 [FINDINGS.md](FINDINGS.md) lists possible defects, read from code and not reproduced. Those a user could hit, as of 2026-11-23:
 
-- Item 9: the pinned Monty runs model-written code inside the backend process.
+- Item 9: the pinned Monty runs model-written code inside the backend process. Fixed on 2026-12-28: Monty 1.x runs it in a worker process.
 - Item 1: a team task with an unmet dependency never unblocks. Fixed for generations started since 2026-11-20; still there in older ones.
 - New item A: Stop can be acknowledged while a Claude Code, Codex, RLM or Gemini CLI agent instance is still running its turn.
 

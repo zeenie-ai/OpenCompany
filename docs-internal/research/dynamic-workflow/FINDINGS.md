@@ -86,6 +86,10 @@ New possible defects, read from code and not reproduced:
 
 Document drift on 2026-11-23: the four CLAUDE.md items below are all still there. The code now has 22 distinct patch ids; [TEMPORAL_ARCHITECTURE.md](../../TEMPORAL_ARCHITECTURE.md) names 14 of them somewhere, and its list of live markers still names nine.
 
+### Checked again on 2026-12-28
+
+Item 9 only. Fixed: the server is on Monty 1.x, which runs code in worker processes, and the `montyExecutor` node was merged into the Python Executor (`pythonExecutor`), which runs every script that way. See the [Python Executor card](../../node-logic-flows/code_fs_process/pythonExecutor.md).
+
 ## Document drift
 
 Each code map ends with a section that lists where a document and the code disagree. The count per file:
