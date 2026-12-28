@@ -14,7 +14,9 @@
   so a retry then needs ``confirm``.
 - **dismiss** (failed -> cancelled): an ``effect`` row, a call that broke
   off midway and may have happened, once the owner has checked it. Nothing
-  runs.
+  runs. For a ``connection`` row (services/approvals/connections.py), the
+  one decision it takes: closed while it waits for the app, or once the
+  owner told the employee to go on.
 
 A discard may carry the owner's ``note`` for the employee. A held call its
 agent's turn waits on (``runtime: turn``, RFC-0007 §4.6) gets no Undo grace
@@ -40,7 +42,7 @@ from typing import Any, Dict, Optional, Tuple
 from core.logging import get_logger
 from models.approvals import ApprovalRequest
 from services.approvals import store
-from services.approvals.contract import DEFAULT_TIMEOUT_HOURS, RESTORE_SECONDS, UNDO_SECONDS
+from services.approvals.contract import CONNECTION, DEFAULT_TIMEOUT_HOURS, RESTORE_SECONDS, UNDO_SECONDS
 from services.approvals.listeners import change_of, notify_approval_changed
 
 logger = get_logger(__name__)
@@ -155,6 +157,8 @@ async def decide(
     record = (decision, decision_key, actor)
     kind = row.kind or "gate"
     turn = row.runtime == "turn"
+    if kind == CONNECTION and decision != "dismiss":
+        raise DecisionRefused("invalid_request", "There is nothing to send: it asks for a connection.")
     if decision == "send":
         if row.status != "pending":
             raise _settled(row)
@@ -200,9 +204,12 @@ async def decide(
             raise DecisionRefused("too_late", "It can no longer be restored.")
         moved = await _move(database, row, ("discarded",), "pending", {"restore_until": None, "decided_at": None}, record)
     elif decision == "dismiss":
-        if kind != "effect" or row.status != "failed":
+        dismissable = {"effect": ("failed",), CONNECTION: ("pending", "approved")}.get(kind, ())
+        if not dismissable:
             raise DecisionRefused("invalid_request", "Only a call that may have happened can be dismissed.")
-        moved = await _move(database, row, ("failed",), "cancelled", {"decided_at": now, "decision_key": decision_key}, record)
+        if row.status not in dismissable:
+            raise _settled(row) if kind == CONNECTION else DecisionRefused("invalid_request", "Only a call that may have happened can be dismissed.")
+        moved = await _move(database, row, (row.status,), "cancelled", {"decided_at": now, "decision_key": decision_key}, record)
     else:  # retry
         if kind != "tool_call" or row.status != "failed":
             raise DecisionRefused("invalid_request", "Only a send that failed can be tried again.")

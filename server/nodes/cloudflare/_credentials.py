@@ -22,7 +22,7 @@ the cf CLI does not accept Global API Keys.
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import httpx
 
@@ -64,6 +64,11 @@ class CloudflareCredential(Credential):
         if email:
             secrets["cloudflare_email"] = email
         return secrets
+
+    @classmethod
+    async def catalogue_extras(cls, *, principal: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """A pasted token connects it as well as a login does."""
+        return {"stored": True} if (await cls.resolve()).get("cloudflare_api_token") else None
 
     @classmethod
     async def _probe(cls, api_key: str) -> ProbeResult:

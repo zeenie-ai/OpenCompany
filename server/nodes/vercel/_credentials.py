@@ -14,7 +14,7 @@ Two independent auth paths, either is sufficient:
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from services.plugin.credential import Credential
 
@@ -34,3 +34,8 @@ class VercelCredential(Credential):
 
         token = await get_auth_service().get_api_key("vercel_token")
         return {"vercel_token": token} if token else {}
+
+    @classmethod
+    async def catalogue_extras(cls, *, principal: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """A pasted token connects it as well as a login does."""
+        return {"stored": True} if await cls.resolve() else None

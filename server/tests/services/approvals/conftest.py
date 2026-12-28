@@ -57,6 +57,7 @@ def harness(monkeypatch, real_database):
     import core.container as container_module
     import services.status_broadcaster as status_broadcaster
     from services.approvals import decisions, reconcile, waiter
+    from services.employees import events as employee_events
 
     import nodes.workflow.approval_gate as gate
 
@@ -64,6 +65,9 @@ def harness(monkeypatch, real_database):
     # No workflow engine: nudges to a turn's wait go nowhere.
     monkeypatch.setattr(container_module, "container", SimpleNamespace(database=lambda: real_database, temporal_client=lambda: None))
     monkeypatch.setattr(status_broadcaster, "get_status_broadcaster", lambda: broadcaster)
+    # Home's team list rebuilds the employee on every change, in a task of its
+    # own that would still read this database once the test is over.
+    monkeypatch.setattr(employee_events, "_builder", None)
     monkeypatch.setattr(gate, "POLL_SECONDS", 0.02)
     # Undo and Restore windows short enough for a test to wait them out.
     monkeypatch.setattr(decisions, "UNDO_SECONDS", 0.2)

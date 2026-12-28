@@ -1563,6 +1563,12 @@ class BaseNode:
                 # (above) runs again and is recorded then.
                 if checked.record is not None:
                     await checked.record(result)
+                # A call that failed for lack of a connection asks the owner
+                # for it (services/approvals/connections.py).
+                if not success:
+                    from services.approvals import connections
+
+                    result = await connections.ask({**context, "node_data": node_data}, cls, result)
                 if success:
                     correlated_payload = (
                         {**payload, "execution_id": execution_id}

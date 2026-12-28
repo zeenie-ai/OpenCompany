@@ -14,6 +14,8 @@ import asyncio
 import inspect
 import json
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -272,6 +274,16 @@ def test_catalogue_entry_shape():
 def test_credential_class_shape():
     assert VercelCredential.id == "vercel"
     assert VercelCredential.auth == "custom"
+
+
+@pytest.mark.parametrize(("token", "extras"), [("tok", {"stored": True}), (None, None)])
+async def test_a_pasted_token_connects_it(monkeypatch, token, extras):
+    # The catalogue's own check sees only a login.
+    from services.plugin import deps
+
+    auth = SimpleNamespace(get_api_key=AsyncMock(return_value=token))
+    monkeypatch.setattr(deps, "get_auth_service", lambda: auth)
+    assert await VercelCredential.catalogue_extras() == extras
 
 
 def test_plugin_folder_assets():

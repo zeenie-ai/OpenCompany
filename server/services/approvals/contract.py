@@ -12,6 +12,10 @@ A tool call that sends is held the same way (``services/approvals/
 tool_calls.py``), as a row of kind ``tool_call``. A call that broke off
 midway and may have happened leaves a card: a ``tool_call`` row for a send
 the card can show, else an ``effect`` row, which the owner dismisses.
+
+A ``connection`` row asks the owner to connect an app a call needed, or to
+sign in to it again (``services/approvals/connections.py``). It holds
+nothing to send.
 """
 
 from __future__ import annotations
@@ -26,7 +30,9 @@ NO_REPLY = "NO_REPLY"
 #: How long a draft waits for the owner before it expires.
 DEFAULT_TIMEOUT_HOURS = 168
 
-APPROVAL_KINDS = ("gate", "tool_call", "effect")
+#: The kind of a row that asks for a connection.
+CONNECTION = "connection"
+APPROVAL_KINDS = ("gate", "tool_call", "effect", CONNECTION)
 APPROVAL_STATUSES = ("pending", "approved", "sending", "sent", "failed", "discarded", "expired", "cancelled")
 #: Nothing moves a row out of these.
 FINAL_STATUSES = frozenset({"sent", "expired", "cancelled"})
@@ -55,6 +61,7 @@ __all__ = [
     "APPROVAL_GATE_TYPE",
     "APPROVAL_KINDS",
     "APPROVAL_STATUSES",
+    "CONNECTION",
     "DEFAULT_TIMEOUT_HOURS",
     "FINAL_STATUSES",
     "NO_REPLY",

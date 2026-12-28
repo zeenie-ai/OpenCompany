@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import select
 
 from models.approvals import ApprovalDecision, ApprovalRequest
-from services.approvals.contract import FINAL_STATUSES
+from services.approvals.contract import CONNECTION, FINAL_STATUSES
 
 #: Fields a row may be created with.
 CREATE_FIELDS = frozenset(
@@ -307,15 +307,20 @@ async def list_open(database: Any, *, owner_id: Optional[str] = None, workflow_i
     return [row for row in rows if is_open(row, now)][: max(1, min(int(limit), 100))]
 
 
-async def pending_counts(database: Any, workflow_ids: Iterable[str]) -> Dict[str, int]:
-    """Drafts waiting for the owner, per workflow."""
+async def pending_counts(database: Any, workflow_ids: Iterable[str], *, connections: bool = False) -> Dict[str, int]:
+    """Drafts waiting for the owner, per workflow, or with ``connections``
+    the apps their employee asked to be connected."""
     ids = [str(workflow_id) for workflow_id in workflow_ids if workflow_id]
     if not ids:
         return {}
     async with database.get_session() as session:
         result = await session.execute(
             select(ApprovalRequest.workflow_id, func.count())
-            .where(ApprovalRequest.workflow_id.in_(ids), ApprovalRequest.status == "pending")
+            .where(
+                ApprovalRequest.workflow_id.in_(ids),
+                ApprovalRequest.status == "pending",
+                ApprovalRequest.kind == CONNECTION if connections else or_(ApprovalRequest.kind != CONNECTION, ApprovalRequest.kind.is_(None)),
+            )
             .group_by(ApprovalRequest.workflow_id)
         )
         return {workflow_id: int(count) for workflow_id, count in result.all()}
@@ -436,6 +441,9 @@ def summary(row: ApprovalRequest, *, deployment_state: Optional[str] = None, now
         out["waits"] = row.runtime == "turn"
         scope = allows.offer(row, klass)
         out["always"] = None if scope is None else {"label": scope.label, "scope": scope.kind}
+    if kind == CONNECTION:
+        args = row.args or {}
+        out["connection"] = {"provider_id": args.get("provider_id"), "reason": args.get("reason")}
     if row.action:
         out["action"] = row.action
     subject = row.final_subject if decided and row.final_subject else row.subject

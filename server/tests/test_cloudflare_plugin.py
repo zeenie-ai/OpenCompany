@@ -1120,6 +1120,8 @@ async def test_credential_resolve_returns_optional_credential_rows(monkeypatch):
 
     monkeypatch.setattr(plugin_deps, "get_auth_service", lambda: _Auth({"cloudflare": "tok"}))
     assert await CloudflareCredential.resolve() == {"cloudflare_api_token": "tok"}
+    # A pasted token connects it: the catalogue's own check sees only a login.
+    assert await CloudflareCredential.catalogue_extras() == {"stored": True}
 
     monkeypatch.setattr(
         plugin_deps,
@@ -1133,6 +1135,7 @@ async def test_credential_resolve_returns_optional_credential_rows(monkeypatch):
 
     monkeypatch.setattr(plugin_deps, "get_auth_service", lambda: _Auth({}))
     assert await CloudflareCredential.resolve() == {}
+    assert await CloudflareCredential.catalogue_extras() is None
 
 
 async def test_probe_hits_official_verify_endpoint(monkeypatch):

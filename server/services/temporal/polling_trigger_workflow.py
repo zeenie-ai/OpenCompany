@@ -40,7 +40,7 @@ from temporalio import workflow
 from temporalio.common import WorkflowIDReusePolicy
 from temporalio.workflow import ParentClosePolicy
 
-from ._exits import is_workflow_bug
+from ._exits import expected_failure, is_workflow_bug
 from ._retry_policies import DEFAULT_ACTIVITY_RETRY
 from .workflow import TEMPORAL_ROUTING_INPUT_KEY
 
@@ -81,6 +81,16 @@ _HISTORY_SOFT_CAP = 10_000
 # Applied unconditionally in ``run`` (no ``workflow.patched`` marker), as
 # is the identical floor in WorkflowControlWorkflow's polling path.
 _MIN_POLL_INTERVAL_S = 30
+
+
+def poll_owner(listener_data: Dict[str, Any]) -> Dict[str, Any]:
+    """Whose trigger a check is for, so a sign-in its app refuses is asked
+    of the right owner."""
+    return {
+        "workflow_id": listener_data.get("workflow_id"),
+        "generation": int(listener_data.get("generation") or 0),
+        "user_id": listener_data.get("user_id") or "owner",
+    }
 
 
 @workflow.defn(name="PollingTriggerWorkflow", sandboxed=False)
@@ -172,6 +182,7 @@ class PollingTriggerWorkflow:
                 "params": params,
                 "seen_ids": list(seen_ids),
                 "baseline_only": is_baseline,
+                **poll_owner(listener_data),
             }
 
             try:
@@ -195,7 +206,8 @@ class PollingTriggerWorkflow:
                 # task (_exits).
                 if is_workflow_bug(exc):
                     raise
-                workflow.logger.error(f"PollingTriggerWorkflow cycle failed (will retry next interval): {exc}")
+                if not expected_failure(exc):
+                    workflow.logger.error(f"PollingTriggerWorkflow cycle failed (will retry next interval): {exc}")
                 continue
 
             is_baseline = False

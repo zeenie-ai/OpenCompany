@@ -254,7 +254,8 @@ class PollingTriggerNode(TriggerNode, abstract=True):
                 "node_id": str,
                 "params": Dict[str, Any],
                 "seen_ids": List[str],   # provider-side IDs from prior cycle
-                "baseline_only": bool,    # True on the first call after start
+                "baseline_only": bool,    # True until a check has succeeded
+                "workflow_id": str, "generation": int, "user_id": str,  # whose trigger it is
             }
 
         Activity result (out)::
@@ -278,10 +279,13 @@ class PollingTriggerNode(TriggerNode, abstract=True):
         result so replay stays deterministic. Per-cycle errors raise
         out of the activity; the workflow's ``RetryPolicy`` / try-except
         owns retry semantics. A credential failure annotated at its
-        source (a ``PermissionError`` with ``provider``) is raised as
-        ``NodeUserError``, which the policy does not retry.
+        source (a ``PermissionError`` with ``provider``) is raised as a
+        ``NodeUserError`` application error, which the policy does not
+        retry; a refused sign-in also asks the owner to sign in again
+        (``workflow_id`` and ``generation`` in the payload say whose).
         """
         from temporalio import activity
+        from temporalio.exceptions import ApplicationError, ApplicationErrorCategory
 
         activity_name = f"poll.{cls.type}.v{cls.version}"
 
@@ -309,7 +313,17 @@ class PollingTriggerNode(TriggerNode, abstract=True):
                         node_type=cls.type,
                         error=str(exc),
                     )
-                    raise NodeUserError(str(exc)) from exc
+                    if getattr(exc, "reason", None) == "invalid":
+                        # The mailbox was connected and no longer lets us in:
+                        # no call would tell the owner that mail stopped.
+                        from services.approvals.connections import ask_for_trigger
+
+                        await ask_for_trigger(payload, cls, exc.provider)
+                    # Expected until the owner connects the app, and met again
+                    # at every check: benign, so the SDK logs no traceback.
+                    raise ApplicationError(
+                        str(exc), type=NodeUserError.__name__, non_retryable=True, category=ApplicationErrorCategory.BENIGN
+                    ) from exc
                 logger.error(
                     "Polling activity setup or fetch_ids failed",
                     node_id=node_id,

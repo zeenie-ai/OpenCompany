@@ -8,6 +8,8 @@ Locks in the two-table separation (invariants 3 and 8 in docs-internal/ARCHIVE/c
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 
 from core.credentials_database import (
@@ -202,6 +204,43 @@ class TestTwoTableSeparation:
         tokens = await credentials_db.get_oauth_tokens("google")
         assert tokens["access_token"] == "access"
         assert tokens["refresh_token"] == "refresh"
+
+
+class TestLastChanged:
+    """When a sign-in was last saved, whichever table holds it: a card that
+    asks for a new one waits for something newer than itself."""
+
+    async def _set(self, credentials_db: CredentialsDatabase, table, provider: str, moment: datetime) -> None:
+        async with credentials_db.get_session() as session:
+            row = (await session.execute(select(table).where(table.provider == provider))).scalars().one()
+            row.updated_at = moment
+            session.add(row)
+            await session.commit()
+
+    async def test_the_newest_of_the_rows_asked_for(self, credentials_db: CredentialsDatabase):
+        await credentials_db.save_api_key("google_client_id", "client")
+        await credentials_db.save_oauth_tokens("google", "access", "refresh")
+        await credentials_db.save_api_key("openai", "sk")
+        await self._set(credentials_db, EncryptedAPIKey, "google_client_id", datetime(2026, 1, 1))
+        await self._set(credentials_db, EncryptedOAuthToken, "google", datetime(2026, 2, 1))
+        await self._set(credentials_db, EncryptedAPIKey, "openai", datetime(2026, 3, 1))
+
+        assert await credentials_db.last_changed(["google", "google_client_id"]) == datetime(2026, 2, 1)
+        assert await credentials_db.last_changed(["google_client_id"]) == datetime(2026, 1, 1)
+
+    async def test_saving_again_moves_it(self, credentials_db: CredentialsDatabase):
+        await credentials_db.save_api_key("perplexity", "old")
+        await self._set(credentials_db, EncryptedAPIKey, "perplexity", datetime(2026, 1, 1))
+        await credentials_db.save_api_key("perplexity", "new")
+        assert await credentials_db.last_changed(["perplexity"]) > datetime(2026, 1, 1)
+        await credentials_db.save_oauth_tokens("twitter", "a1", "r1")
+        await self._set(credentials_db, EncryptedOAuthToken, "twitter", datetime(2026, 1, 1))
+        await credentials_db.save_oauth_tokens("twitter", "a2", "r2")
+        assert await credentials_db.last_changed(["twitter"]) > datetime(2026, 1, 1)
+
+    async def test_nothing_stored(self, credentials_db: CredentialsDatabase):
+        assert await credentials_db.last_changed(["google"]) is None
+        assert await credentials_db.last_changed([]) is None
 
 
 class TestSalt:

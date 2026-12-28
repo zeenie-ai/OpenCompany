@@ -10,7 +10,7 @@ handlers re-raise a bug instead of recording cleanup or skipping the event.
 
 import asyncio
 
-from temporalio.exceptions import FailureError
+from temporalio.exceptions import ActivityError, ApplicationError, ApplicationErrorCategory, FailureError
 
 
 def is_workflow_bug(exc: BaseException) -> bool:
@@ -25,3 +25,11 @@ def is_workflow_bug(exc: BaseException) -> bool:
     that nothing configures failure types.
     """
     return isinstance(exc, Exception) and not isinstance(exc, (FailureError, asyncio.TimeoutError))
+
+
+def expected_failure(exc: BaseException) -> bool:
+    """True for an activity that failed as it was expected to (a BENIGN
+    error, such as a mailbox nobody connected yet): it said so itself, once,
+    and a loop that tries again every minute need not repeat it."""
+    cause = exc.cause if isinstance(exc, ActivityError) else exc
+    return isinstance(cause, ApplicationError) and cause.category is ApplicationErrorCategory.BENIGN

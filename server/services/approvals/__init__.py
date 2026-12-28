@@ -6,6 +6,7 @@
 - ``decisions``: the owner's send, undo, discard, restore and retry.
 - ``rules``: a workflow's live Ask first rule.
 - ``tool_calls``: holding a tool call that sends (``BaseNode.as_activity``).
+- ``connections``: asking for an app a call needed (a ``connection`` row).
 - ``repeats``: which node calls may run again after an attempt broke off.
 - ``execution`` / ``activities``: sending a held call once the owner
   pressed Send (``ApprovedToolCallWorkflow``).
@@ -42,6 +43,7 @@ _register_approval_listener(_nudge_on_change)
 _register_workflow_deleted_hook(_on_workflow_deleted)
 
 __all__ = [
+    "connections",
     "contract",
     "decisions",
     "events",

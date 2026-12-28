@@ -14,9 +14,16 @@ from unittest.mock import AsyncMock
 
 import pytest
 from temporalio import workflow
-from temporalio.exceptions import ApplicationError, CancelledError as TemporalCancelledError, WorkflowAlreadyStartedError
+from temporalio.exceptions import (
+    ActivityError,
+    ApplicationError,
+    ApplicationErrorCategory,
+    CancelledError as TemporalCancelledError,
+    RetryState,
+    WorkflowAlreadyStartedError,
+)
 
-from services.temporal._exits import is_workflow_bug
+from services.temporal._exits import expected_failure, is_workflow_bug
 
 
 class _Continued(BaseException):
@@ -53,6 +60,25 @@ def test_a_plain_exception_is_a_bug(exc):
 )
 def test_failures_cancellation_and_rollover_are_not_bugs(exc):
     assert not is_workflow_bug(exc)
+
+
+def _activity_error(cause):
+    error = ActivityError(
+        "Activity task failed", scheduled_event_id=1, started_event_id=2, identity="w",
+        activity_type="poll.googleGmailReceive.v1", activity_id="1", retry_state=RetryState.NON_RETRYABLE_FAILURE,
+    )
+    error.__cause__ = cause
+    return error
+
+
+def test_an_expected_failure_said_so_itself():
+    # A mailbox nobody connected is checked every minute: its loop goes on
+    # without an error line each time. Any other failure is still logged.
+    benign = ApplicationError("Google Workspace is not connected.", category=ApplicationErrorCategory.BENIGN)
+    assert expected_failure(benign) and expected_failure(_activity_error(benign))
+    assert not expected_failure(_activity_error(ApplicationError("boom")))
+    assert not expected_failure(_activity_error(None))
+    assert not expected_failure(RuntimeError("bug"))
 
 
 def test_nothing_configures_failure_exception_types():

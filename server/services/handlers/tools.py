@@ -294,7 +294,13 @@ async def _dispatch_tool(tool_name: str, tool_args: Dict[str, Any], config: Dict
             context={**context, "parameters": node_params},
             connection_factory=_plugin_connection_factory(plugin_cls, context),
         )
-        return await instance.execute_as_tool(tool_args, node_params, ctx)
+        result = await instance.execute_as_tool(tool_args, node_params, ctx)
+        # A call that failed for lack of a connection asks the owner for it,
+        # as BaseNode.as_activity does on Temporal.
+        from services.approvals import connections
+
+        asked = {**context, "node_id": config.get("node_id"), "node_data": {**node_params, **tool_args}, "tool_args": tool_args}
+        return await connections.ask(asked, plugin_cls, result)
 
     # Wave 11.E.2: every per-type legacy dispatch branch retired —
     # the plugin fast-path above intercepts every registered plugin

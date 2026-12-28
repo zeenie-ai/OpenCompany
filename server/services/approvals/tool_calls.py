@@ -470,7 +470,7 @@ async def hold(database: Any, context: Mapping[str, Any], node_cls: Any, spec: A
     if created:
         logger.info("Held a call for the owner", approval_id=row.id, workflow_id=row.workflow_id, channel=row.channel)
         await notify_approval_changed(change_of(row, "requested"))
-    await _show_in_chat(database, context, row)
+    await show_in_chat(database, context, row)
     return row
 
 
@@ -488,7 +488,7 @@ async def _ui_part(database: Any, run_id: Any) -> Any:
         return None
 
 
-async def _show_in_chat(database: Any, context: Mapping[str, Any], row: Any) -> None:
+async def show_in_chat(database: Any, context: Mapping[str, Any], row: Any) -> None:
     """A call made answering the owner shows its card in that answer."""
     stream = context.get("chat_stream")
     if not isinstance(stream, Mapping) or not isinstance(stream.get("run_id"), str):
@@ -523,7 +523,7 @@ def _auto_recorder(database: Any, context: Mapping[str, Any], node_cls: Any, spe
             row, created = await store.get_or_create(database, idempotency_key=call_key(context), fields=fields)
             if created:
                 await notify_approval_changed(change_of(row, "sent" if success else "failed"))
-            await _show_in_chat(database, context, row)
+            await show_in_chat(database, context, row)
         except Exception:
             logger.warning("Could not record a send made without asking", tool_call_id=context.get("tool_call_id"), exc_info=True)
 
@@ -668,7 +668,7 @@ async def _record_unknown(context: Mapping[str, Any], node_cls: Any, node_data: 
             if sent is not None:
                 fields, key = _row_fields(context, node_cls, spec, sent), _unknown_key("u", context)
     if fields is None:
-        fields, key = _effect_fields(context, node_cls, node_data), _unknown_key("e", context)
+        fields, key = effect_fields(context, node_cls, node_data), _unknown_key("e", context)
     now = _utcnow()
     fields.update(
         status="failed",
@@ -688,7 +688,7 @@ async def _record_unknown(context: Mapping[str, Any], node_cls: Any, node_data: 
             from services.approvals.execution import tell_employee
 
             await tell_employee(database, row)
-    await _show_in_chat(database, context, row)
+    await show_in_chat(database, context, row)
 
 
 def _unknown_key(prefix: str, context: Mapping[str, Any]) -> str:
@@ -738,7 +738,7 @@ async def _graph_send(context: Mapping[str, Any], node_cls: Any, node_data: Mapp
     return kept if size <= MAX_KEPT_SEND else None
 
 
-def _effect_fields(context: Mapping[str, Any], node_cls: Any, node_data: Mapping[str, Any]) -> Dict[str, Any]:
+def effect_fields(context: Mapping[str, Any], node_cls: Any, node_data: Mapping[str, Any]) -> Dict[str, Any]:
     """An ``effect`` row: what was tried and what it ran with (no secrets),
     for a card the owner checks and dismisses."""
     node_type = getattr(node_cls, "type", None) or str(context.get("node_type") or "")
@@ -797,11 +797,13 @@ __all__ = [
     "check",
     "check_in_process",
     "claim_token",
+    "effect_fields",
     "hold",
     "is_agent_tool_call",
     "record_unknown",
     "redo_refusal",
     "repeatable_call",
     "retryable_call",
+    "show_in_chat",
     "unknown_answer",
 ]

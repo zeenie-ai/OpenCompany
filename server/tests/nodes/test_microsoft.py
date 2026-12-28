@@ -335,17 +335,21 @@ class TestEnsureFreshToken:
         assert getattr(exc.value, "provider", None) == "microsoft"
 
     async def test_a_disconnected_mailbox_fails_the_poll_cycle_without_retries(self):
-        # 1b.17: the poll activity turns this annotated error into NodeUserError,
-        # which the poll's retry policy does not retry.
+        # 1b.17: the poll activity turns this annotated error into a failure of
+        # type NodeUserError, which the poll's retry policy does not retry.
+        # Benign: it comes back at every check, and the SDK logs no traceback.
+        from temporalio.exceptions import ApplicationError, ApplicationErrorCategory
+
         from nodes.microsoft.mail_receive import MailReceiveNode
-        from services.plugin import NodeUserError
 
         auth = AsyncMock()
         auth.get_oauth_tokens = AsyncMock(return_value=None)
         poll = MailReceiveNode.as_poll_activity()
         with patch("services.plugin.deps.get_auth_service", return_value=auth):
-            with pytest.raises(NodeUserError):
+            with pytest.raises(ApplicationError, match="Microsoft Graph not connected") as failed:
                 await poll({"node_id": "n", "params": {}, "seen_ids": [], "baseline_only": True})
+        assert (failed.value.type, failed.value.non_retryable) == ("NodeUserError", True)
+        assert failed.value.category == ApplicationErrorCategory.BENIGN
 
     async def test_refresh_persists_new_token(self):
         from nodes.microsoft import _auth_helper

@@ -47,6 +47,7 @@ from fastapi import WebSocket
 
 from core.logging import get_logger
 from services.approvals import allows, decisions, execution, rules, store, waiter
+from services.approvals.connections import settle_if_connected
 from services.approvals.contract import APPROVAL_KINDS
 from services.approvals.listeners import change_of, notify_approval_changed
 from services.approvals.reconcile import reconcile_once
@@ -112,6 +113,8 @@ async def handle_list_approvals(data: Dict[str, Any], websocket: WebSocket) -> D
         elif status != "recent":
             filters["status"] = "pending"
         rows = await store.list_approvals(database, owner_id=owner, workflow_id=workflow_id, run_id=run_id, kind=kind, limit=limit, **filters)
+    # An app connected since shows as connected now, not at the next round.
+    rows = [await settle_if_connected(database, row) for row in rows]
     counts: Dict[str, int] = {}
     for row in rows:
         if row.status == "pending":
@@ -129,6 +132,7 @@ async def handle_get_approvals(data: Dict[str, Any], websocket: WebSocket) -> Di
     database = container.database()
     owner = execution_principal(data, websocket)
     rows = await store.list_approvals(database, owner_id=owner, ids=[str(item) for item in ids], limit=MAX_LIST)
+    rows = [await settle_if_connected(database, row) for row in rows]
     return {"success": True, "approvals": await _summaries(database, rows), "server_time": _now()}
 
 

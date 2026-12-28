@@ -117,10 +117,12 @@ class ChatRunWatchdog:
             # Drafts held for the owner end here once past their expiry, an
             # approved send that never started (or waited for Resume) starts
             # once its employee runs, and a turn's wait whose nudge was lost
-            # is nudged again (services/approvals/reconcile.py).
+            # is nudged again (services/approvals/reconcile.py). A card that
+            # asks for a connection turns connected once the app is.
+            from services.approvals.connections import settle_connected
             from services.approvals.reconcile import expire_due, recover_sends, renudge_turns
 
-            for step in (expire_due, recover_sends, renudge_turns):
+            for step in (settle_connected, expire_due, recover_sends, renudge_turns):
                 try:
                     await step(self.database)
                 except asyncio.CancelledError:

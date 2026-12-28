@@ -144,17 +144,43 @@ class TestAsPollActivity:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("hook", ["setup_error", "fetch_ids_error"])
     async def test_an_annotated_credential_failure_is_not_retried(self, hook):
-        # 1b.17: reconnecting fixes it; a retry cannot.
-        from services.plugin import NodeUserError
+        # 1b.17: reconnecting fixes it; a retry cannot. It is met again at
+        # every check until then, so it is benign: no traceback per check.
+        from temporalio.exceptions import ApplicationError, ApplicationErrorCategory
+
         from services.temporal._retry_policies import DEFAULT_ACTIVITY_RETRY
 
         original = self._credential_error()
         cls = _make_fake_polling_class("test.credential", current_ids={"a"}, **{hook: original})
         inner = self._underlying(cls.as_poll_activity())
-        with pytest.raises(NodeUserError) as raised:
+        with pytest.raises(ApplicationError) as raised:
             await inner({"node_id": "n1", "params": {}, "seen_ids": [], "baseline_only": True})
         assert raised.value.__cause__ is original
-        assert type(raised.value).__name__ in DEFAULT_ACTIVITY_RETRY.non_retryable_error_types
+        assert raised.value.type in DEFAULT_ACTIVITY_RETRY.non_retryable_error_types
+        assert raised.value.non_retryable is True and raised.value.category is ApplicationErrorCategory.BENIGN
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("reason", "asked"), [("invalid", ["microsoft"]), ("missing", [])])
+    async def test_only_a_refused_sign_in_asks_the_owner(self, monkeypatch, reason, asked):
+        # Never connected is shown on the employee's page; mail that stopped
+        # arriving is not, and no call would tell the owner.
+        from temporalio.exceptions import ApplicationError
+
+        from services.approvals import connections
+
+        calls = []
+
+        async def ask_for_trigger(context, node_cls, provider_id):
+            calls.append((context["workflow_id"], context["generation"], node_cls, provider_id))
+
+        monkeypatch.setattr(connections, "ask_for_trigger", ask_for_trigger)
+        error = self._credential_error()
+        error.reason = reason
+        cls = _make_fake_polling_class("test.refused", current_ids=set(), fetch_ids_error=error)
+        payload = {"node_id": "n1", "params": {}, "seen_ids": [], "baseline_only": False, "workflow_id": "wf", "generation": 2, "user_id": "owner"}
+        with pytest.raises(ApplicationError):
+            await self._underlying(cls.as_poll_activity())(payload)
+        assert calls == [("wf", 2, cls, provider) for provider in asked]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("hook", ["setup_error", "fetch_ids_error"])

@@ -10,7 +10,7 @@ from temporalio import workflow
 from temporalio.common import SearchAttributeKey, SearchAttributePair
 from temporalio.exceptions import ApplicationError, WorkflowAlreadyStartedError
 
-from services.temporal._exits import is_workflow_bug
+from services.temporal._exits import expected_failure, is_workflow_bug
 from services.temporal._retry_policies import DEFAULT_ACTIVITY_RETRY, QUEUE_PAGING_RETRY
 from services.temporal.execution_control import ExecutionControl
 from services.task_trigger_routing import accepts_task_owner, hierarchical_team, task_trigger_binding, task_trigger_issues
@@ -52,6 +52,11 @@ _SPAWN_RETRY_DELAYS = (timedelta(seconds=5), timedelta(seconds=30), timedelta(mi
 # a history recorded without the marker holds neither, and replays on the old
 # paths.
 _SPAWN_FIELDS = ("_spawn_attempts", "_spawn_retry_at")
+
+
+def _log_failed_poll(exc: BaseException) -> None:
+    if not expected_failure(exc):
+        workflow.logger.error(f"Controlled polling trigger failed: {exc}")
 
 
 class _AdmissionDeferred(Exception):
@@ -946,6 +951,7 @@ class WorkflowControlWorkflow:
             PollingTriggerWorkflow,
             _ACTIVITY_TIMEOUT_MULT,
             _DEFAULT_POLL_INTERVAL_S,
+            poll_owner,
         )
         from services.temporal.trigger_listener_workflow import (
             event_workflow_search_attributes,
@@ -983,7 +989,7 @@ class WorkflowControlWorkflow:
             waits = True
             payload = {
                 "node_id": listener_data["trigger_node_id"], "params": params,
-                "seen_ids": list(seen_ids), "baseline_only": not baselined,
+                "seen_ids": list(seen_ids), "baseline_only": not baselined, **poll_owner(listener_data),
             }
             if self._execution_control.enabled:
                 try:
@@ -1009,7 +1015,7 @@ class WorkflowControlWorkflow:
                 except Exception as exc:  # per-poll isolation
                     # A bug in workflow code is swallowed here too: the poll
                     # task's arms stay unguarded (1b.13, _exits).
-                    workflow.logger.error(f"Controlled polling trigger failed: {exc}")
+                    _log_failed_poll(exc)
                 self._maybe_request_rollover()
                 continue
             try:
@@ -1021,7 +1027,7 @@ class WorkflowControlWorkflow:
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 — per-poll isolation; swallows a workflow bug too
-                workflow.logger.error(f"Controlled polling trigger failed: {exc}")
+                _log_failed_poll(exc)
                 self._maybe_request_rollover()
                 continue
             baselined = True

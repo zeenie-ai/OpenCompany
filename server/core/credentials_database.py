@@ -17,9 +17,9 @@ from contextlib import asynccontextmanager
 
 from core.session_teardown import teardown_session
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
-from sqlalchemy import Column, JSON
+from sqlalchemy import Column, JSON, func
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 from sqlmodel import Field, SQLModel, select
@@ -528,6 +528,16 @@ class CredentialsDatabase:
                 logger.debug(f"Deleted OAuth tokens for provider: {provider}")
                 return True
             return False
+
+    async def last_changed(self, providers: Sequence[str]) -> Optional[datetime]:
+        """The newest ``updated_at`` among the API keys and OAuth tokens
+        stored under ``providers``, or None when there are none."""
+        async with self.get_session() as session:
+            found = [
+                (await session.execute(select(func.max(table.updated_at)).where(table.provider.in_(tuple(providers))))).scalar_one_or_none()
+                for table in (EncryptedAPIKey, EncryptedOAuthToken)
+            ]
+        return max((moment for moment in found if moment is not None), default=None)
 
     async def list_oauth_providers(self, customer_id: str = "owner") -> List[str]:
         """

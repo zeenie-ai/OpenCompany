@@ -28,7 +28,7 @@ import hashlib
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, Sequence
 
 from core.config import Settings
 from core.database import Database
@@ -619,6 +619,11 @@ class AuthService:
         if not tokens:
             return None
         return {key: tokens.get(key) for key in ("access_token", "refresh_token", "token_expiry", "scopes")}
+
+    async def credential_changed_at(self, providers: Sequence[str]) -> Optional[datetime]:
+        """When a key or token stored under any of ``providers`` last
+        changed: saved, signed in again or renewed. None when nothing is."""
+        return await self.credentials_db.last_changed(providers)
 
     async def refresh_oauth_tokens_with_breaker(
         self,
