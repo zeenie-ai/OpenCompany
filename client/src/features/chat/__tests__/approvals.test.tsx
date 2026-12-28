@@ -6,7 +6,7 @@
  * asks before turning off; where the employee asks by mode, the Ask first
  * menu and its list of what is allowed without asking. The card's copy
  * says what really happened; a call that broke off midway offers Dismiss,
- * never Send again.
+ * never Send again. An app the work needs offers Connect, then Continue.
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -23,6 +23,7 @@ vi.mock('@/contexts/WebSocketContext', async (importOriginal) => ({
 
 import { normalizeWorkflowControlStatus } from '@/contexts/WebSocketContext';
 import { resetChatRunStore } from '@/stores/chatRunStore';
+import { useShellDialogsStore } from '@/stores/shellDialogsStore';
 import { useWorkflowControlStore } from '@/stores/workflowControlStore';
 import { approvalView } from '../approval/view';
 import { ChatPane } from '../ChatPane';
@@ -55,6 +56,21 @@ function summary(patch: Wire = {}): Wire {
     tool_call_id: 'call_1',
     ...patch,
   };
+}
+
+/** An app the work needs, as the server lists it. */
+function connection(patch: Wire = {}): Wire {
+  return summary({
+    kind: 'connection',
+    channel: 'Telegram',
+    action: null,
+    recipient: '',
+    recipient_label: '',
+    body: '',
+    editable: false,
+    connection: { provider_id: 'telegram', reason: 'missing' },
+    ...patch,
+  });
 }
 
 function approval(patch: Wire = {}): ChatApproval {
@@ -125,6 +141,26 @@ describe('the card says what happened', () => {
     expect(optimistic(approval(effect), 'dismiss', NOW, 0)).toMatchObject({ status: 'cancelled' });
   });
 
+  it('an app the work needs asks to be connected, then to go on', () => {
+    const missing = view(connection());
+    expect(missing.title).toBe('Telegram isn’t connected');
+    expect(missing.sub).toMatch(/^Maya needs it · at .+$/);
+    expect(missing.pill).toEqual({ label: 'Needs you', tone: 'waiting', pulse: true });
+    expect([missing.preview, missing.footer.kind]).toEqual(['none', 'connect']);
+    const refused = { connection: { provider_id: 'telegram', reason: 'invalid' } };
+    expect(approval(connection(refused)).connection).toEqual({ providerId: 'telegram', refused: true });
+    expect(view(connection(refused)).title).toBe('Telegram needs you to sign in again');
+
+    // Connected: open until the owner says go on, or dismisses it.
+    const ready = connection({ status: 'approved', approved_by: 'owner' });
+    expect(isOpenApproval(approval(ready), NOW)).toBe(true);
+    expect([view(ready).title, view(ready).pill.label, view(ready).footer.kind]).toEqual(['Telegram is connected', 'Connected', 'continue']);
+
+    expect(view({ ...ready, status: 'cancelled' }).title).toBe('Telegram is connected');
+    expect(view(connection({ status: 'cancelled' })).pill.label).toBe('Dismissed');
+    expect(view(connection({ status: 'expired' })).pill.label).toBe('Expired');
+  });
+
   it('a declined draft can come back while its window lasts', () => {
     const gate = view({ kind: 'gate', status: 'discarded', restore_until: '2026-10-04T09:00:03Z' });
     expect(gate.footer).toEqual({ kind: 'discarded', text: 'Declined. Maya won’t send this.', note: null, restoreSeconds: 3, canRestore: true });
@@ -183,6 +219,8 @@ let server: {
   rule: Wire[];
   allows: Wire[];
   money: Wire[];
+  /** What send_chat_message answers. */
+  sent: Wire;
 };
 let client: QueryClient;
 
@@ -230,6 +268,8 @@ beforeEach(() => {
     rule: [],
     allows: [],
     money: [],
+    // While the run waits on a card, a message answers it (RFC-0007 D3).
+    sent: { success: true, message_id: null, run_id: null, declined: { run_id: 'r1', approval_ids: ['ap1'] }, delivery: 'now' },
   };
   sendRequest.mockReset().mockImplementation(async (kind: string, data: Wire) => {
     switch (kind) {
@@ -251,8 +291,7 @@ beforeEach(() => {
         server.revision += 1;
         return { success: true, ask_first: server.askFirst, mode: server.mode, revision: server.revision, replies_gated: true, needs_apply: false };
       case 'send_chat_message':
-        // While the run waits on a card, a message answers it (RFC-0007 D3).
-        return { success: true, message_id: null, run_id: null, declined: { run_id: 'r1', approval_ids: ['ap1'] }, delivery: 'now' };
+        return server.sent;
       case 'list_approval_allows':
         return { success: true, workflow_id: 'w1', allows: server.allows, money: server.money };
       case 'add_approval_allow': {
@@ -410,16 +449,68 @@ describe('a draft in the chat', () => {
   it('shows the employee’s own drafts after the conversation', async () => {
     server.approvals = [summary({ approval_id: 'g1', kind: 'gate', run_id: null, tool_call_id: null, action: null, body: 'Yes, Saturday at 10 works.' })];
     renderPane();
-    const own = await screen.findByRole('region', { name: 'Drafts waiting for you' });
+    const own = await screen.findByRole('region', { name: 'Waiting for you' });
     expect(within(own).getByText('Maya wants to send a message')).toBeInTheDocument();
     expect(within(own).getByText('Yes, Saturday at 10 works.')).toBeInTheDocument();
+  });
+
+  it('an app the work needs opens its own page, and Ctrl+Enter leaves it alone', async () => {
+    server.approvals = [connection({ approval_id: 'n1', run_id: null, tool_call_id: null })];
+    renderPane();
+    const own = await screen.findByRole('region', { name: 'Waiting for you' });
+    expect(within(own).getByText('Telegram isn’t connected')).toBeInTheDocument();
+    fireEvent.click(within(own).getByRole('button', { name: 'Connect' }));
+    expect(useShellDialogsStore.getState()).toMatchObject({ credentialsOpen: true, credentialsOptions: { providerId: 'telegram', intent: 'connect' } });
+
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Message Maya' }), { key: 'Enter', ctrlKey: true });
+    await act(async () => {});
+    expect(server.decisions).toEqual([]);
+    fireEvent.click(within(own).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(server.decisions).toHaveLength(1));
+    expect(server.decisions[0]).toMatchObject({ approval_id: 'n1', decision: 'dismiss' });
+  });
+
+  it('a refused sign-in opens the page that stays open', async () => {
+    server.approvals = [connection({ connection: { provider_id: 'telegram', reason: 'invalid' } })];
+    renderPane();
+    // The app still reads as connected, and the connect page closes on that.
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in again' }));
+    expect(useShellDialogsStore.getState().credentialsOptions).toEqual({ providerId: 'telegram', intent: 'manage' });
+  });
+
+  it('Continue tells the employee the app is connected, then closes the card', async () => {
+    server.approvals = [connection({ status: 'approved', approved_by: 'owner' })];
+    server.sent = { success: true, message_id: 'm2', run_id: null, delivery: 'now' };
+    renderPane();
+    const go = await screen.findByRole('button', { name: 'Continue' });
+    await waitFor(() => expect(go).toBeEnabled());
+    fireEvent.click(go);
+    await waitFor(() => expect(server.decisions).toHaveLength(1));
+    expect(server.decisions[0]).toMatchObject({ approval_id: 'ap1', decision: 'dismiss' });
+    expect(sendRequest).toHaveBeenCalledWith('send_chat_message', expect.objectContaining({ message: 'Telegram is connected now. Please go on.' }));
+  });
+
+  it('keeps a connected app’s card when the message did not go, and while they answer', async () => {
+    server.approvals = [connection({ status: 'approved', approved_by: 'owner' })];
+    server.sent = { success: false, error: 'not_running' };
+    const { unmount } = renderPane();
+    const go = await screen.findByRole('button', { name: 'Continue' });
+    await waitFor(() => expect(go).toBeEnabled());
+    fireEvent.click(go);
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message Maya' })).toHaveValue('Telegram is connected now. Please go on.'));
+    expect(server.decisions).toEqual([]);
+    unmount();
+
+    server.activeRuns = [{ run_id: 'r9', session_id: 'w1', state: 'running', generation: 1, created_at: '2026-10-04T09:00:00Z' }];
+    renderPane();
+    expect(await screen.findByRole('button', { name: 'Continue' })).toBeDisabled();
   });
 
   it('announces a declined draft once, not its Restore countdown', async () => {
     const restore = new Date(Date.now() + 60_000).toISOString();
     server.approvals = [summary({ approval_id: 'g1', kind: 'gate', run_id: null, tool_call_id: null, status: 'discarded', restore_until: restore })];
     renderPane();
-    const own = await screen.findByRole('region', { name: 'Drafts waiting for you' });
+    const own = await screen.findByRole('region', { name: 'Waiting for you' });
     expect(within(own).getByRole('status')).toHaveTextContent('Declined. Maya won’t send this.');
     expect(within(own).getByRole('button', { name: /^Restore/ })).toHaveAttribute('aria-live', 'off');
   });
@@ -492,7 +583,7 @@ describe('a call its turn waits on', () => {
     const card = (await screen.findByText('Maya wants to send a WhatsApp message')).closest('[data-approval]') as HTMLElement;
     const turn = card.closest('[data-turn="assistant"]') as HTMLElement;
     expect(turn).toHaveAttribute('data-run', 'r1');
-    expect(screen.queryByRole('region', { name: 'Drafts waiting for you' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Waiting for you' })).not.toBeInTheDocument();
     expect(within(turn).getAllByRole('status').some((node) => node.textContent === 'Waiting for your OK')).toBe(true);
     expect(turn.querySelector('[data-thinking]')).toBeNull();
     // Its step waits too, until the card is decided.
@@ -542,7 +633,7 @@ describe('a call its turn waits on', () => {
     server.approvals = [];
     server.older = [summary({ approval_id: 'g1', kind: 'gate', run_id: null, tool_call_id: null, action: null, body: 'Yes, Saturday at 10 works.' })];
     renderPane();
-    const own = await screen.findByRole('region', { name: 'Drafts waiting for you' });
+    const own = await screen.findByRole('region', { name: 'Waiting for you' });
     expect(within(own).getByText('Yes, Saturday at 10 works.')).toBeInTheDocument();
     expect(sendRequest).toHaveBeenCalledWith('list_approvals', { workflow_id: 'w1', status: 'open', limit: 100 });
   });

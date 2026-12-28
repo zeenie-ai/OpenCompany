@@ -3,7 +3,8 @@
  * the draft stands, the waiting frame and the status pill with its dot. The
  * buttons are neutral outlines; Send / Allow, and a confirming Decline or Send
  * again, is the one invert. A card on its way or sent is neutral but for its
- * pill, and one held for Resume reads as paused.
+ * pill, and one held for Resume reads as paused. Connect, and Continue once
+ * the app is connected, are the invert of theirs.
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -44,7 +45,7 @@ function inSeconds(seconds: number): string {
 function renderCard(patch: Wire = {}): HTMLElement {
   const approvals = readApprovals({ success: true, approvals: [summary(patch)], server_time: new Date().toISOString() }, Date.now());
   const { container } = render(
-    <ApprovalsContext.Provider value={{ approvals, name: 'Maya', compact: false, decide: vi.fn(), deciding: new Set<string>(), byMode: false }}>
+    <ApprovalsContext.Provider value={{ approvals, name: 'Maya', compact: false, decide: vi.fn(), deciding: new Set<string>(), byMode: false, goOn: null }}>
       <ApprovalCard approvalId="ap1" />
     </ApprovalsContext.Provider>,
   );
@@ -135,6 +136,27 @@ describe('a card on its way', () => {
     expect(within(card).getByText('Waiting')).toHaveClass('bg-bg-active', 'border-border-default', 'text-fg-muted');
     expect(within(card).getByRole('button', { name: 'Undo' })).toHaveClass('bg-bg-panel', 'border-border-default');
     expect(tinted(card)).toHaveLength(0);
+  });
+});
+
+describe('a card for an app the work needs', () => {
+  const app: Wire = { kind: 'connection', channel: 'Telegram', action: null, body: '', editable: false, connection: { provider_id: 'telegram', reason: 'missing' } };
+
+  it('connects with the one invert button, in the frame of a card that waits', () => {
+    const card = renderCard(app);
+    expect(within(card).getByRole('button', { name: 'Connect' })).toHaveAttribute('data-variant', 'invert');
+    const dismiss = within(card).getByRole('button', { name: 'Dismiss' });
+    expect(dismiss).toHaveAttribute('data-variant', 'quiet');
+    expect(dismiss).toHaveClass('border-border-default', 'text-fg-default');
+    expect(card.querySelector('.lucide-plug')!.parentElement).toHaveClass('border-action-config-border');
+    expect(tinted(card)).toHaveLength(0);
+  });
+
+  it('goes on with the invert button; only its pill is green', () => {
+    const card = renderCard({ ...app, status: 'approved', approved_by: 'owner' });
+    expect(within(card).getByRole('button', { name: 'Continue' })).toHaveAttribute('data-variant', 'invert');
+    expect(within(card).queryByRole('button', { name: 'Connect' })).not.toBeInTheDocument();
+    expect(tinted(card)).toHaveLength(2);
   });
 });
 

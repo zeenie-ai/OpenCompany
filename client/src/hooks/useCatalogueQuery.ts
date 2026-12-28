@@ -26,7 +26,9 @@ import { useQuery, useQueryClient, type QueryClient, type UseQueryResult } from 
 import { get as idbGet, set as idbSet } from 'idb-keyval';
 
 import { useWebSocket } from '../contexts/WebSocketContext';
+import { EMPLOYEES_QUERY_KEY } from '../features/home/data/employeeCache';
 import { makeDebouncedInvalidator } from '../lib/debouncedInvalidate';
+import { queryKeys } from '../lib/queryConfig';
 
 // ============================================================================
 // Server-side shape (what the registry JSON actually contains)
@@ -234,14 +236,21 @@ export const CATALOGUE_QUERY_KEY = ['credentialCatalogue'] as const;
 
 const CATALOGUE_INVALIDATE_DEBOUNCE_MS = 300;
 
+const invalidateProviders = makeDebouncedInvalidator(CATALOGUE_QUERY_KEY, CATALOGUE_INVALIDATE_DEBOUNCE_MS);
+const invalidateApprovals = makeDebouncedInvalidator(queryKeys.chatApprovals._def, CATALOGUE_INVALIDATE_DEBOUNCE_MS);
+const invalidateTeam = makeDebouncedInvalidator(EMPLOYEES_QUERY_KEY, CATALOGUE_INVALIDATE_DEBOUNCE_MS);
+
 /**
  * Request a catalogue refetch, coalesced across rapid bursts of broadcasts.
  * Replaces direct `queryClient.invalidateQueries({ queryKey: CATALOGUE_QUERY_KEY })`.
+ * What else says which apps are connected goes with it: the cards that ask
+ * for one, and the employees. Only the ones on screen are read.
  */
-export const invalidateCatalogue: (queryClient: QueryClient) => void = makeDebouncedInvalidator(
-  CATALOGUE_QUERY_KEY,
-  CATALOGUE_INVALIDATE_DEBOUNCE_MS,
-);
+export function invalidateCatalogue(queryClient: QueryClient): void {
+  invalidateProviders(queryClient);
+  invalidateApprovals(queryClient);
+  invalidateTeam(queryClient);
+}
 
 /** IDB key — we only store the current version, overwritten on each update. */
 const IDB_STORAGE_KEY = 'credentials:catalogue:current';

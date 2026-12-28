@@ -5,7 +5,7 @@
  */
 
 import { createContext } from 'react';
-import type { ChatApprovals, DecideInput } from '../data/approvals';
+import type { ChatApproval, ChatApprovals, DecideInput } from '../data/approvals';
 
 export interface ApprovalsValue {
   approvals: ChatApprovals;
@@ -18,6 +18,9 @@ export interface ApprovalsValue {
   /** The employee asks by mode (RFC-0007 §4.2): its Ask first menu lists
    *  what it does without asking. */
   byMode: boolean;
+  /** Tell the employee an app they needed is connected, which closes its
+   *  card; null while no message can go. */
+  goOn: ((approval: ChatApproval) => void) | null;
 }
 
 export const ApprovalsContext = createContext<ApprovalsValue | null>(null);

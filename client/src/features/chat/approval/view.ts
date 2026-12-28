@@ -17,7 +17,10 @@
  * - expired, cancelled: why it never went;
  * - an `effect` row (a call that broke off midway, not a send): "{name}
  *   tried to …", May have happened, with Dismiss only; Dismissed once
- *   dismissed.
+ *   dismissed;
+ * - a `connection` row (an app the work needs): "{app} isn’t connected",
+ *   Needs you, with Connect; then "{app} is connected", with Continue, which
+ *   tells the employee to go on.
  *
  * A card with no message to show (a tool with no spec, or a call that sends
  * no message) previews nothing and says "done" or "run" where a message
@@ -42,6 +45,10 @@ export type CardFooter =
   | { kind: 'failed'; text: string; unknown: boolean }
   /** It broke off midway: the owner checks, then dismisses it. */
   | { kind: 'effect'; text: string }
+  /** The app isn't connected, or no longer takes the saved sign-in. */
+  | { kind: 'connect'; text: string }
+  /** It is connected now: the owner says go on. */
+  | { kind: 'continue'; text: string }
   | { kind: 'ended'; text: string };
 
 export interface CardView {
@@ -76,6 +83,7 @@ export function approvalView(approval: ChatApproval, { name, nowMs, offsetMs, ed
   const to = approval.recipientLabel || approval.recipient || 'them';
   const channel = approval.channel || 'the app';
   if (approval.kind === 'effect') return effectView(approval, name, channel, now);
+  if (approval.kind === 'connection') return connectionView(approval, name, channel, now);
   const drafted = timeLabel(approval.createdAt, now);
   const sub = drafted ? `${channel} · drafted ${/\d/.test(drafted.charAt(0)) ? 'at ' : ''}${drafted}` : channel;
   const noun = approval.outcomeLabels;
@@ -224,6 +232,37 @@ function effectView(approval: ChatApproval, name: string, channel: string, now: 
     when: '',
     footer: { kind: 'effect', text: `It broke off midway${error ? ` (${error})` : ''}, so it may have happened.` },
   };
+}
+
+/** An app the work needs the owner to connect, or to sign in to again.
+ *  Connecting resumes nothing by itself: the card then offers to go on. */
+function connectionView(approval: ChatApproval, name: string, app: string, now: Date): CardView {
+  const at = timeLabel(approval.createdAt, now);
+  const sub = `${name} needs it${at ? ` · ${/\d/.test(at.charAt(0)) ? 'at ' : ''}${at}` : ''}`;
+  const refused = approval.connection?.refused === true;
+  const missing = refused ? `${app} needs you to sign in again` : `${app} isn’t connected`;
+  const base = { sub, preview: 'none', bubble: 'draft', when: '' } as const;
+  if (approval.status === 'pending') {
+    return {
+      ...base,
+      title: missing,
+      pill: { label: 'Needs you', tone: 'waiting', pulse: true },
+      tone: 'waiting',
+      footer: { kind: 'connect', text: refused ? 'It no longer takes the saved sign-in.' : `${name} can’t use it until you connect it.` },
+    };
+  }
+  if (approval.status === 'approved') {
+    return {
+      ...base,
+      title: `${app} is connected`,
+      pill: { label: 'Connected', tone: 'sent', pulse: false },
+      tone: 'sent',
+      footer: { kind: 'continue', text: `Tell ${name} to go on when you’re ready.` },
+    };
+  }
+  if (approval.status === 'expired') return endedView(missing, 'Expired', sub, 'It waited too long.', 'none');
+  if (approval.approvedBy === 'owner') return endedView(`${app} is connected`, 'Connected', sub, 'You connected it.', 'none');
+  return endedView(missing, 'Dismissed', sub, 'Dismissed.', 'none');
 }
 
 function endedView(title: string, label: string, sub: string, text: string, preview: CardView['preview']): CardView {

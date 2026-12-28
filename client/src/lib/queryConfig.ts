@@ -93,6 +93,15 @@ const chatContext = createQueryKeys('chatContext', {
 });
 
 /**
+ * One workflow's cards waiting for the owner, and its recent ones
+ * (`list_approvals`). A card can ask for an app to be connected, so a
+ * change of connection invalidates it (hooks/useCatalogueQuery.ts).
+ */
+const chatApprovals = createQueryKeys('chatApprovals', {
+  byWorkflow: (workflowId: string) => [workflowId],
+});
+
+/**
  * What each chat run of one session cost (`get_chat_run_costs`; session id
  * = the workflow id). The reply bar reads it (hooks/useUsageQueries.ts);
  * WebSocketContext invalidates it on `chat.updated`, which the server sends
@@ -109,4 +118,4 @@ const chatRunCosts = createQueryKeys('chatRunCosts', {
  *   queryKeys.credentialValues._def
  * for partial-match invalidation across the namespace.
  */
-export const queryKeys = mergeQueryKeys(credentialValues, compactionStats, chatThread, chatContext, chatRunCosts);
+export const queryKeys = mergeQueryKeys(credentialValues, compactionStats, chatThread, chatContext, chatApprovals, chatRunCosts);

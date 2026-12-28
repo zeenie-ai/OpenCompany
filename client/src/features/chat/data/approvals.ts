@@ -25,10 +25,11 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tansta
 import { z } from 'zod';
 import { useWebSocketActions } from '@/contexts/WebSocketContext';
 import type { RunSnapshot } from '@/lib/agui/reduceRun';
+import { queryKeys } from '@/lib/queryConfig';
 import { liveApprovalIds, savedApprovalIds } from './parts';
 import type { ChatMessage } from './schemas';
 
-export const chatApprovalsKey = (workflowId: string) => ['chatApprovals', workflowId] as const;
+export const chatApprovalsKey = (workflowId: string) => queryKeys.chatApprovals.byWorkflow(workflowId).queryKey;
 export const askFirstKey = (workflowId: string) => ['askFirst', workflowId] as const;
 
 export type ApprovalStatus = 'pending' | 'approved' | 'sending' | 'sent' | 'failed' | 'discarded' | 'expired' | 'cancelled';
@@ -47,8 +48,9 @@ const summarySchema = z
     approval_id: z.string().min(1),
     workflow_id: z.string().catch(''),
     // gate: an app reply an Approval node holds; tool_call: an employee's
-    // held call; effect: a call that broke off midway and may have happened.
-    kind: z.enum(['gate', 'tool_call', 'effect']).catch('gate'),
+    // held call; effect: a call that broke off midway and may have happened;
+    // connection: an app the work needs the owner to connect.
+    kind: z.enum(['gate', 'tool_call', 'effect', 'connection']).catch('gate'),
     status: z.enum(STATUSES as [ApprovalStatus, ...ApprovalStatus[]]).catch('pending'),
     channel: z.string().catch(''),
     action: optionalText,
@@ -91,6 +93,8 @@ const summarySchema = z
     // The always-allow rule the card offers, or null.
     always: z.object({ label: z.string(), scope: z.string() }).nullable().optional().catch(null),
     note: optionalText,
+    // Which connector, and whether it is missing or its sign-in was refused.
+    connection: z.object({ provider_id: z.string().min(1), reason: z.string().catch('') }).nullable().optional().catch(null),
   })
   .transform((raw) => ({
     id: raw.approval_id,
@@ -128,6 +132,8 @@ const summarySchema = z
     always: raw.always ?? null,
     /** What the owner told the employee on declining. */
     note: raw.note,
+    /** The connector a `connection` card asks for. */
+    connection: raw.connection ? { providerId: raw.connection.provider_id, refused: raw.connection.reason === 'invalid' } : null,
   }));
 
 export type ChatApproval = z.output<typeof summarySchema>;

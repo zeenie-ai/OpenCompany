@@ -8,7 +8,9 @@
  * window lasts. Ctrl/Cmd+Enter in the edit box sends it. A call with no
  * message to show (a tool with no spec) shows what it runs with and offers
  * Allow; a call that broke off midway (an `effect` row) says what was tried,
- * and offers Dismiss only.
+ * and offers Dismiss only. An app the work needs (a `connection` row) offers
+ * Connect, which opens the app's own page in the credentials dialog, and once
+ * it is connected Continue, which tells the employee to go on.
  *
  * The draft itself lives on the server (data/approvals.ts); the card holds
  * only the edit in progress. `chat-approval` is the theme hook.
@@ -16,15 +18,16 @@
  * Colour marks only where it stands (chat V2 colour pass): the waiting frame
  * and header, the status pill and its dot, a failure's bar. The buttons are
  * neutral; each step's one primary (Send / Allow, a confirming Decline or
- * Send again) is the invert.
+ * Send again, Connect, Continue) is the invert.
  */
 
-import { Check, CheckCheck, Link2, MessageCircle, Pause, Pencil, RotateCcw, Send, Undo2, X } from 'lucide-react';
+import { Check, CheckCheck, Link2, MessageCircle, Pause, Pencil, Plug, RotateCcw, Send, Undo2, X } from 'lucide-react';
 import { useContext, useEffect, useId, useLayoutEffect, useState, type KeyboardEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { RingSpinner } from '@/components/ui/ring-spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
+import { useShellDialogsStore } from '@/stores/shellDialogsStore';
 import type { ChatApproval } from '../data/approvals';
 import { ApprovalsContext } from './context';
 import { approvalView, classLabel, needsTicks, type CardTone, type CardView } from './view';
@@ -155,6 +158,7 @@ function Card({ approval, className }: { approval: ChatApproval; className?: str
   // off midway): no recipient line and no bubble; its lines say what it runs.
   const message = view.preview === 'message';
   const kind = approval.status === 'pending' ? classLabel(approval) : null;
+  const TileIcon = approval.kind === 'connection' ? Plug : MessageCircle;
 
   return (
     <div
@@ -174,7 +178,7 @@ function Card({ approval, className }: { approval: ChatApproval; className?: str
             view.tone === 'waiting' ? 'border-action-config-border bg-bg-panel text-action-config-ink' : 'border-border-default bg-bg-active text-fg-default',
           )}
         >
-          <MessageCircle className="size-3.75" strokeWidth={1.9} />
+          <TileIcon className="size-3.75" strokeWidth={1.9} />
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="text-sm font-semibold text-fg-default">{view.title}</span>
@@ -294,7 +298,7 @@ function Footer({
   onSend: (always?: boolean) => void;
   onToggleEdit: () => void;
 }) {
-  const { decide } = useContext(ApprovalsContext)!;
+  const { decide, goOn } = useContext(ApprovalsContext)!;
   const footer = view.footer;
   const bar = 'flex flex-wrap items-center gap-2 border-t border-border-default px-3.5 py-2.5';
 
@@ -391,6 +395,37 @@ function Footer({
           <X aria-hidden className="size-3.25" />
           Dismiss
         </Button>
+      </div>
+    );
+  }
+  if (footer.kind === 'connect' || footer.kind === 'continue') {
+    const connection = approval.connection;
+    return (
+      <div className={cn(bar, 'bg-bg-app')}>
+        <span className="min-w-0 flex-1 text-xs text-fg-muted" role="status">
+          {footer.text}
+        </span>
+        <Button variant="quiet" size="sm" disabled={busy} onClick={() => decide({ approval, decision: 'dismiss' })} className={cn(DECIDE_BUTTON, 'border-border-default text-fg-default')}>
+          Dismiss
+        </Button>
+        {footer.kind === 'continue' ? (
+          <Button variant="invert" size="sm" disabled={busy || !goOn} onClick={() => goOn?.(approval)} className={DECIDE_BUTTON}>
+            Continue
+          </Button>
+        ) : (
+          connection && (
+            // The dialog's connect page closes once the app turns connected;
+            // one whose sign-in was refused already reads as connected.
+            <Button
+              variant="invert"
+              size="sm"
+              onClick={() => useShellDialogsStore.getState().openCredentials({ providerId: connection.providerId, intent: connection.refused ? 'manage' : 'connect' })}
+              className={DECIDE_BUTTON}
+            >
+              {connection.refused ? 'Sign in again' : 'Connect'}
+            </Button>
+          )
+        )}
       </div>
     );
   }

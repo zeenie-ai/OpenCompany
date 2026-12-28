@@ -89,7 +89,7 @@ describe('LiveWork', () => {
     const approval = parseApproval({ approval_id: 'ap1', status: 'pending', waits: true, run_id: 'r1', tool_call_id: 'call_1' })!;
     const approvals: ChatApprovals = { byId: new Map([['ap1', approval]]), order: ['ap1'], offsetMs: 0, receivedAt: 0 };
     render(
-      <ApprovalsContext.Provider value={{ approvals, name: 'Maya', compact: false, decide: vi.fn(), deciding: new Set(), byMode: false }}>
+      <ApprovalsContext.Provider value={{ approvals, name: 'Maya', compact: false, decide: vi.fn(), deciding: new Set(), byMode: false, goOn: null }}>
         {pill(run({ steps: [step('call_1', 'done', 'Send a WhatsApp message')] }))}
       </ApprovalsContext.Provider>,
     );

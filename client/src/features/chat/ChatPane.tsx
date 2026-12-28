@@ -18,7 +18,9 @@
  * chip beside the box changes the rule for everything they send, or, where
  * the employee's generation asks by mode (RFC-0007 §4.2), the Ask first
  * menu picks the mode (composer/AskModeMenu.tsx). While the answer waits on
- * a card, a message goes as the owner's answer to it instead (D3).
+ * a card, a message goes as the owner's answer to it instead (D3). An app
+ * the work needs connected is a card too; its Continue sends a message
+ * saying it is connected.
  *
  * Files go with a message where the chat allows them: Attach, a paste, or
  * a drop anywhere on the chat (DropOverlay), all through one
@@ -73,6 +75,7 @@ import {
   useSetAskFirst,
   waitsOnOwner,
   type AskMode,
+  type ChatApproval,
   type DecideInput,
   type SetAskFirstResult,
 } from './data/approvals';
@@ -156,9 +159,9 @@ export function ChatPane({ host, ref }: { host: ChatHost; ref?: Ref<ChatPaneHand
   const uiState = useUiStateSync(sessionId);
   const sendMutate = send.mutate;
   const sendMessage = useCallback(
-    (message: Parameters<typeof sendMutate>[0]) => {
+    (...[message, then]: Parameters<typeof sendMutate>) => {
       uiState.flush();
-      sendMutate(message);
+      sendMutate(message, then);
     },
     [uiState, sendMutate],
   );
@@ -356,15 +359,27 @@ export function ChatPane({ host, ref }: { host: ChatHost; ref?: Ref<ChatPaneHand
       .reverse()
       .filter((id) => !linked.has(id) && isOpenApproval(approvals.byId.get(id)!, now));
   }, [approvals, linked]);
+  // Continue on a connected app's card: an ordinary message, and the card
+  // closes once it went.
+  const goOn = useCallback(
+    (approval: ChatApproval) =>
+      sendMessage(
+        { text: `${approval.channel} is connected now. Please go on.`, clientMessageId: newClientMessageId(), options: optionsRef.current },
+        { onSuccess: () => decide({ approval, decision: 'dismiss' }) },
+      ),
+    [sendMessage, decide],
+  );
+  const canGoOn = !busy && ready && (composer === 'send' || composer === 'queue');
   const approvalsValue = useMemo<ApprovalsValue>(
-    () => ({ approvals, name: persona.name, compact, decide, deciding, byMode }),
-    [approvals, persona.name, compact, decide, deciding, byMode],
+    () => ({ approvals, name: persona.name, compact, decide, deciding, byMode, goOn: canGoOn ? goOn : null }),
+    [approvals, persona.name, compact, decide, deciding, byMode, canGoOn, goOn],
   );
 
   // Ctrl/Cmd+Enter sends the newest draft still waiting for the owner, never
-  // one that spends money or deletes.
+  // one that spends money or deletes, and never an app to connect.
   const sendNewestDraft = () => {
-    const id = approvals.order.find((candidate) => approvals.byId.get(candidate)?.status === 'pending');
+    const waiting = (candidate: ChatApproval | undefined) => candidate?.status === 'pending' && candidate.kind !== 'connection';
+    const id = approvals.order.find((candidate) => waiting(approvals.byId.get(candidate)));
     const approval = id ? approvals.byId.get(id) : undefined;
     if (!approval || deciding.has(approval.id) || approval.approvalClass === 'money') return false;
     decide({ approval, decision: 'send' });
