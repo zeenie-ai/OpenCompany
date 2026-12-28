@@ -3,7 +3,18 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
+
 from services.workflow_migrations import normalize_legacy_python_nodes, normalize_workflow_graph
+
+# The sentence the Python skill carried while the node could not import, in a
+# made-up copy of that text.
+RETIRED_SKILL_TEXT = (
+    "## Available modules\n\nAll modules below are pre-injected as names. "
+    "**Do not use `import` statements** - they will fail. Reference each name directly."
+)
 
 
 def _node(node_id: str, node_type: str):
@@ -130,6 +141,100 @@ def test_the_python_skill_stays_off_when_both_were():
     _, _, params, _ = normalize_legacy_python_nodes(nodes, [], saved)
 
     assert params["skills"]["skills_config"] == {"python-skill": python_skill}
+
+
+def test_a_saved_copy_of_the_skill_from_before_imports_worked_is_emptied():
+    nodes = [_node("skills", "masterSkill")]
+    saved = {
+        "skills": {
+            "skill_folder": "assistant",
+            "skills_config": {
+                "python-skill": {"enabled": True, "instructions": RETIRED_SKILL_TEXT, "isCustomized": False},
+                "shell-skill": {"enabled": True, "instructions": "", "isCustomized": False},
+            },
+        }
+    }
+
+    first = normalize_workflow_graph("7", nodes, [], saved)
+    second = normalize_workflow_graph("7", first.nodes, first.edges, first.node_parameters)
+
+    assert first.node_parameters["7:masterSkill:1"] == {
+        "skill_folder": "assistant",
+        "skills_config": {
+            # Still on. An empty copy reads the skill as it ships.
+            "python-skill": {"enabled": True, "instructions": "", "isCustomized": False},
+            "shell-skill": {"enabled": True, "instructions": "", "isCustomized": False},
+        },
+    }
+    assert second.node_parameters == first.node_parameters
+    assert first.warnings == []
+    assert saved["skills"]["skills_config"]["python-skill"]["instructions"] == RETIRED_SKILL_TEXT
+
+
+@pytest.mark.parametrize(
+    "python_skill",
+    [
+        {"enabled": True, "instructions": RETIRED_SKILL_TEXT + "\n\nAnd round every total.", "isCustomized": True},
+        {"enabled": True, "instructions": RETIRED_SKILL_TEXT},
+        {"enabled": True, "instructions": "Use the Python tool for sums.", "isCustomized": False},
+        {"enabled": False, "instructions": "", "isCustomized": False},
+    ],
+    ids=["edited by its owner", "saved without the flag", "another text", "already empty"],
+)
+def test_any_other_saved_copy_of_the_skill_is_left_as_it_is(python_skill):
+    nodes = [_node("skills", "masterSkill")]
+    saved = {"skills": {"skills_config": {"python-skill": python_skill}}}
+
+    _, _, params, warnings = normalize_legacy_python_nodes(nodes, [], saved)
+
+    assert params == saved
+    assert warnings == []
+
+
+def test_only_the_python_skill_is_looked_at():
+    # Another skill may quote the sentence, and a node of another type may hold a field of that name.
+    nodes = [_node("skills", "masterSkill"), _node("agent", "aiAgent")]
+    saved = {
+        "skills": {"skills_config": {"my-notes": {"enabled": True, "instructions": RETIRED_SKILL_TEXT, "isCustomized": False}}},
+        "agent": {"skills_config": {"python-skill": {"enabled": True, "instructions": RETIRED_SKILL_TEXT, "isCustomized": False}}},
+    }
+
+    _, _, params, _ = normalize_legacy_python_nodes(nodes, [], saved)
+
+    assert params == saved
+
+
+def test_the_retired_skill_and_a_stale_copy_together_leave_the_shipped_skill_on():
+    nodes = [_node("skills", "masterSkill")]
+    saved = {
+        "skills": {
+            "skills_config": {
+                "monty-skill": {"enabled": True, "instructions": "call sandboxed_python", "isCustomized": False},
+                "python-skill": {"enabled": False, "instructions": RETIRED_SKILL_TEXT, "isCustomized": False},
+            }
+        }
+    }
+
+    _, _, params, _ = normalize_legacy_python_nodes(nodes, [], saved)
+
+    assert params["skills"]["skills_config"] == {"python-skill": {"enabled": True, "instructions": "", "isCustomized": False}}
+
+
+def test_an_empty_saved_copy_reads_the_skill_as_it_ships():
+    from services.skill_runtime import _load_authoritative
+
+    text, _ = _load_authoritative({"skill_name": "python-skill", "parameters": {"instructions": ""}})
+
+    assert "These modules import" in text
+    assert "Do not use `import` statements" not in text
+
+
+def test_the_shipped_example_workflows_do_not_carry_the_retired_advice():
+    examples = Path(__file__).resolve().parents[2] / ".opencompany" / "workflows"
+    files = sorted(examples.glob("*.json"))
+    assert files, "the example workflows moved"
+    for path in files:
+        assert "Do not use `import` statements" not in path.read_text(encoding="utf-8"), path.name
 
 
 def test_a_graph_without_the_retired_node_is_left_alone():

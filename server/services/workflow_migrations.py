@@ -312,6 +312,11 @@ _RETIRED_PYTHON_CAPABILITY = "workspace_read"
 _RETIRED_PYTHON_SKILL = "monty-skill"
 _PYTHON_SKILL = "python-skill"
 
+#: What the Python skill told a model while the node could not import. A
+#: Master Skill keeps a copy of a skill's text and reads the copy, so a copy
+#: with this sentence still says it after the node changed.
+_RETIRED_PYTHON_SKILL_ADVICE = "Do not use `import` statements"
+
 
 def normalize_legacy_python_nodes(
     nodes: List[Dict[str, Any]],
@@ -327,6 +332,10 @@ def normalize_legacy_python_nodes(
     names; now they would share the name ``python_code``, so the migrated
     node's tool edge is dropped (with a warning) when that agent already has
     a Python Executor tool.
+
+    A Master Skill's saved copy of the Python skill from the time the node
+    could not import is emptied, so the skill as it ships is read. Only a
+    copy marked as not customized is touched: text its owner edited stays.
     Pure and idempotent.
     """
     params = {str(k): dict(v or {}) for k, v in (node_parameters or {}).items()}
@@ -353,19 +362,30 @@ def normalize_legacy_python_nodes(
         )
 
     for node in out_nodes:
-        skills = params.get(str(node.get("id") or ""), {}).get("skills_config")
-        if node.get("type") != "masterSkill" or not isinstance(skills, dict) or _RETIRED_PYTHON_SKILL not in skills:
+        node_id = str(node.get("id") or "")
+        skills = params.get(node_id, {}).get("skills_config")
+        if node.get("type") != "masterSkill" or not isinstance(skills, dict):
             continue
-        retired = skills[_RETIRED_PYTHON_SKILL]
-        turned_on = isinstance(retired, dict) and bool(retired.get("enabled"))
-        kept = {name: value for name, value in skills.items() if name != _RETIRED_PYTHON_SKILL}
+        kept = dict(skills)
+        if _RETIRED_PYTHON_SKILL in kept:
+            retired = kept.pop(_RETIRED_PYTHON_SKILL)
+            turned_on = isinstance(retired, dict) and bool(retired.get("enabled"))
+            python = kept.get(_PYTHON_SKILL)
+            if not isinstance(python, dict):
+                # The shipped text of the Python skill, not a copy of the retired one's.
+                python = {"enabled": False, "instructions": "", "isCustomized": False}
+            # On when either was: the tool the retired skill described is this one now.
+            kept[_PYTHON_SKILL] = {**python, "enabled": bool(python.get("enabled")) or turned_on}
         python = kept.get(_PYTHON_SKILL)
-        if not isinstance(python, dict):
-            # The shipped text of the Python skill, not a copy of the retired one's.
-            python = {"enabled": False, "instructions": "", "isCustomized": False}
-        # On when either was: the tool the retired skill described is this one now.
-        kept[_PYTHON_SKILL] = {**python, "enabled": bool(python.get("enabled")) or turned_on}
-        params[str(node["id"])]["skills_config"] = kept
+        if (
+            isinstance(python, dict)
+            and python.get("isCustomized") is False
+            and _RETIRED_PYTHON_SKILL_ADVICE in str(python.get("instructions") or "")
+        ):
+            # An empty copy is how a skill is saved before anyone opens it: the shipped text is read.
+            kept[_PYTHON_SKILL] = {**python, "instructions": ""}
+        if kept != skills:
+            params[node_id]["skills_config"] = kept
 
     if not migrated_ids:
         return out_nodes, list(edges), params, warnings
