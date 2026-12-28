@@ -13,7 +13,8 @@
  *   paused, and cannot be sent otherwise. Above it, what to act on: Resume or
  *   Start (or connect an AI model), Apply while saved changes wait for a
  *   restart, Help in browser while they wait for the owner there, Connect
- *   for an app that starts them, and why a run of failures paused them. An
+ *   for an app that starts them (once they are started), and why a run of
+ *   failures paused them. An
  *   app only their tools use is not named here: a card in the chat asks for
  *   it when a tool needs it (features/chat/approval).
  * - Without a talk line, Turn on Talk offers to add one; an employee whose
@@ -140,11 +141,11 @@ function Notices({
       <GiveTeam workflowId={employee.workflow_id} available={employee.can_give_team} />
       <EmployeeAccess workflowId={employee.workflow_id} name={name} pendingOnly />
       {employee.browser_request && <BrowserNotice employee={employee} />}
-      {employee.missing_apps
-        .filter((app) => app.starts)
-        .map((app) => (
-          <StartingAppNotice key={app.app_id} app={app} name={name} onConnect={onConnect} />
-        ))}
+      {/* While they can't take messages, Start is the one thing to act on. */}
+      {mode !== 'start' &&
+        employee.missing_apps
+          .filter((app) => app.starts)
+          .map((app) => <StartingAppNotice key={app.app_id} app={app} name={name} onConnect={onConnect} />)}
       {employee.talk.state === 'off' && <TurnOnTalk employee={employee} />}
       {employee.talk.state === 'unsupported' && (
         <p className="m-0 w-full rounded-card border border-border-default bg-bg-panel px-4 py-3 text-center text-sm text-fg-muted">

@@ -121,6 +121,13 @@ describe('EmployeeView', () => {
     expect(onConnect).toHaveBeenCalledWith('whatsapp');
   });
 
+  it('leaves the app that starts them for after Start', () => {
+    const whatsapp = { app_id: 'whatsapp', provider_id: 'whatsapp', name: 'WhatsApp', connected: false, supported: true, starts: true };
+    renderPage(summary({ status: 'ready', talk: TALK_ON, apps: [whatsapp], missing_apps: [whatsapp] }, { state: 'never_started' }));
+    expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Connect WhatsApp' })).not.toBeInTheDocument();
+  });
+
   it('does not name an app only their tools use, and starts them without it', async () => {
     const stripe = { app_id: 'stripe', provider_id: 'stripe', name: 'Stripe', connected: false, supported: true, starts: false };
     actions.startEmployee.mockResolvedValue(normalizeWorkflowControlStatus({ state: 'running', revision: 1, generation: 1 }, 'w1'));
