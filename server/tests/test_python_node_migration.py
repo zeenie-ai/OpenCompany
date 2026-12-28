@@ -100,10 +100,32 @@ def test_a_master_skill_gets_the_python_skill_for_the_retired_one():
     assert warnings == []
 
 
-def test_a_python_skill_that_is_already_set_is_kept():
+def test_a_python_skill_that_is_already_set_keeps_its_text():
+    nodes = [_node("skills", "masterSkill")]
+    python_skill = {"enabled": True, "instructions": "my own text", "isCustomized": True}
+    saved = {"skills": {"skills_config": {"monty-skill": {"enabled": False}, "python-skill": python_skill}}}
+
+    _, _, params, _ = normalize_legacy_python_nodes(nodes, [], saved)
+
+    assert params["skills"]["skills_config"] == {"python-skill": python_skill}
+
+
+def test_the_python_skill_is_on_when_the_retired_one_was():
+    # A Master Skill lists every skill of its folder, so both are usually there.
     nodes = [_node("skills", "masterSkill")]
     python_skill = {"enabled": False, "instructions": "my own text", "isCustomized": True}
     saved = {"skills": {"skills_config": {"monty-skill": {"enabled": True}, "python-skill": python_skill}}}
+
+    _, _, params, _ = normalize_legacy_python_nodes(nodes, [], saved)
+
+    assert params["skills"]["skills_config"] == {"python-skill": {**python_skill, "enabled": True}}
+    assert python_skill["enabled"] is False
+
+
+def test_the_python_skill_stays_off_when_both_were():
+    nodes = [_node("skills", "masterSkill")]
+    python_skill = {"enabled": False, "instructions": "", "isCustomized": False}
+    saved = {"skills": {"skills_config": {"monty-skill": {"enabled": False}, "python-skill": python_skill}}}
 
     _, _, params, _ = normalize_legacy_python_nodes(nodes, [], saved)
 

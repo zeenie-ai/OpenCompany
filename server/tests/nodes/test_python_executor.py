@@ -22,7 +22,7 @@ import pytest
 import respx
 
 from nodes.code import python_executor
-from nodes.code.python_executor import MODULES, NO_PACKAGES, NOT_PLAIN_DATA, PythonExecutorNode, _make_http_get
+from nodes.code.python_executor import MODULES, NO_PACKAGES, NOT_PLAIN_DATA, RESULT_TOO_LARGE, PythonExecutorNode, _make_http_get
 
 
 pytestmark = pytest.mark.node_contract
@@ -31,6 +31,20 @@ SERVER_DIR = Path(__file__).resolve().parents[2]
 
 # An error the script itself caused, as the node words it.
 SCRIPT_ERROR = re.compile(r"^\w+Error at line \d+: ")
+
+
+class Drip(httpx.SyncByteStream):
+    """A body that arrives in pieces, with a pause before each. It ends, so a
+    fetch that is not cut off finishes and fails its test instead of hanging it."""
+
+    def __init__(self, pieces: int, pause: float = 0.0):
+        self.pieces = pieces
+        self.pause = pause
+
+    def __iter__(self):
+        for _ in range(self.pieces):
+            time.sleep(self.pause)
+            yield b"x" * 1024
 
 
 async def run(harness, code, *, workspace=None, **params):
@@ -72,6 +86,9 @@ class TestImports:
         assert listed in NO_PACKAGES
         skill = (SERVER_DIR / "skills" / "coding_agent" / "python-skill" / "SKILL.md").read_text(encoding="utf-8")
         assert ", ".join(f"`{module}`" for module in MODULES) in skill
+        # The skill gives the limit on host calls as a number, and the error a script gets at it.
+        assert f"{python_executor.MAX_HOST_CALLS:,} file operations" in skill
+        assert f"`suspension limit {python_executor.MAX_HOST_CALLS} exceeded`" in skill
 
     async def test_a_pip_package_is_refused_with_the_modules_that_import(self, harness):
         error = error_of(harness, await run(harness, "import requests"))
@@ -203,10 +220,18 @@ class TestResults:
         error = error_of(harness, await run(harness, code))
         assert error == f"{NOT_PLAIN_DATA}\n\nstdout before error:\nhashing\n"
 
+    async def test_a_result_that_names_one_list_many_times_over_is_refused(self, harness):
+        # A few hundred bytes in the sandbox, about six million values written out.
+        code = "print('built')\nshared = [1]\nfor _ in range(21):\n    shared = [shared, shared]\noutput = shared"
+        error = error_of(harness, await run(harness, code))
+        assert error == f"{RESULT_TOO_LARGE}\n\nstdout before error:\nbuilt\n"
+
 
 class TestLimits:
     async def test_a_loop_is_stopped_at_the_timeout(self, harness):
-        error = error_of(harness, await run(harness, "while True:\n    pass", timeout=1))
+        # A long loop and not an endless one: a limit that is not applied fails this test and cannot hang it.
+        code = "for _ in range(2000000000):\n    pass\noutput = 'ran through the limit'"
+        error = error_of(harness, await run(harness, code, timeout=1))
         assert error.startswith("TimeoutError")
 
     async def test_sleeping_is_stopped_at_the_timeout(self, harness):
@@ -215,6 +240,13 @@ class TestLimits:
         error = error_of(harness, await run(harness, code, timeout=1))
         assert error.startswith("TimeoutError")
 
+    async def test_a_sleep_longer_than_the_timeout_fails_at_once(self, harness):
+        # Monty's own cap would cut this sleep to ten seconds and return as if it had slept in full.
+        started = time.monotonic()
+        error = error_of(harness, await run(harness, "import time\ntime.sleep(30)\noutput = 'slept'", timeout=11))
+        assert error.startswith("TimeoutError at line 2: ")
+        assert time.monotonic() - started < 8
+
     def test_a_fetch_after_the_scripts_time_is_refused(self):
         with respx.mock:
             page = respx.get("https://public.example/data").mock(return_value=httpx.Response(200, text="late"))
@@ -222,10 +254,49 @@ class TestLimits:
                 _make_http_get(time.monotonic() - 1)("https://public.example/data")
         assert not page.called
 
+    def test_an_answer_that_keeps_coming_is_cut_off_at_the_scripts_time(self, public_host):
+        with respx.mock:
+            respx.get("https://public.example/slow").mock(return_value=httpx.Response(200, stream=Drip(pieces=500, pause=0.01)))
+            started = time.monotonic()
+            with pytest.raises(TimeoutError, match="time limit is used up"):
+                _make_http_get(time.monotonic() + 0.3)("https://public.example/slow")
+        assert time.monotonic() - started < 4
+
+    async def test_a_slow_fetch_ends_with_the_scripts_timeout(self, harness, public_host):
+        with respx.mock:
+            respx.get("https://public.example/slow").mock(return_value=httpx.Response(200, stream=Drip(pieces=500, pause=0.01)))
+            code = "output = len(http_get('https://public.example/slow'))"
+            error = error_of(harness, await run(harness, code, capabilities=["http_get"], timeout=1))
+        assert error.startswith("TimeoutError at line 1: http_get: the script's time limit is used up")
+
+    def test_an_answer_over_the_size_limit_is_refused(self, public_host, monkeypatch):
+        monkeypatch.setattr(python_executor, "MEDIA_MAX_READ_BYTES", 4096)
+        with respx.mock:
+            respx.get("https://public.example/big").mock(return_value=httpx.Response(200, stream=Drip(pieces=64)))
+            with pytest.raises(ValueError, match="http_get: the answer is larger than"):
+                _make_http_get(time.monotonic() + 30)("https://public.example/big")
+
     async def test_memory_is_capped(self, harness):
         code = "blocks = []\nwhile True:\n    blocks.append('a' * 100000)"
         error = error_of(harness, await run(harness, code, max_memory_mb=16))
         assert error.startswith("MemoryError")
+
+    async def test_file_operations_are_counted_and_capped(self, harness, tmp_path, monkeypatch):
+        monkeypatch.setattr(python_executor, "MAX_HOST_CALLS", 50)
+        code = "import os\nfor _ in range(200):\n    os.path.exists('note.txt')\noutput = 'ran through the limit'"
+        error = error_of(harness, await run(harness, code, workspace=tmp_path))
+        assert error.startswith("RuntimeError")
+        assert "suspension limit 50 exceeded" in error
+
+    async def test_more_rows_than_montys_own_limit_can_be_written_one_by_one(self, harness, tmp_path):
+        code = (
+            "with open('rows.txt', 'w') as rows:\n"
+            "    for number in range(1500):\n"
+            "        rows.write(str(number) + '\\n')\n"
+            "output = len(open('rows.txt').read().splitlines())\n"
+        )
+        result = await run(harness, code, workspace=tmp_path, capabilities=["workspace_write"])
+        assert output_of(harness, result) == 1500
 
 
 class TestNothingElseIsReachable:
@@ -292,6 +363,13 @@ class TestGrants:
     async def test_http_get_refuses_a_private_address(self, harness, public_host):
         result = await run(harness, "output = http_get('http://127.0.0.1/admin')", capabilities=["http_get"])
         assert "http_get blocked" in error_of(harness, result)
+
+    async def test_an_error_answer_raises_in_the_script(self, harness, public_host):
+        code = "try:\n    http_get('https://public.example/missing')\nexcept Exception as error:\n    output = str(error)"
+        with respx.mock:
+            respx.get("https://public.example/missing").mock(return_value=httpx.Response(404))
+            result = await run(harness, code, capabilities=["http_get"])
+        assert "404" in output_of(harness, result)
 
     async def test_http_get_does_not_exist_without_the_grant(self, harness):
         error = error_of(harness, await run(harness, "http_get('https://public.example/data')"))

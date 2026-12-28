@@ -1,6 +1,6 @@
 ---
 name: python-skill
-description: Run Python in a sandbox for calculations, dates, parsing and data processing. Standard-library imports work, and the workflow's files can be read.
+description: Run Python in a sandbox for calculations, dates, parsing and data processing. Imports from part of the standard library work, and the workflow's files can be read.
 allowed-tools: "python_executor"
 metadata:
   author: opencompany
@@ -42,7 +42,7 @@ These names also work without an import: `math`, `json`, `datetime` (the module)
 
 | Variable | Description |
 |----------|-------------|
-| `input_data` | Data from connected workflow nodes (dict) |
+| `input_data` | Outputs of the nodes wired into this node's input, keyed by node type, such as `input_data['httpRequest']`. Empty when nothing is wired in |
 | `output` | Set this to return a result |
 | `workspace_dir` | `/workspace`, the folder the workflow's files are in |
 
@@ -51,13 +51,13 @@ These names also work without an import: `math`, `json`, `datetime` (the module)
 1. Set `output`, or end the script with an expression.
 2. Use `print()` for anything else worth reading. It is captured and returned.
 
-The result must be plain data: numbers, text, lists and dicts. Dates come back as ISO text.
+The result must be plain data: numbers, text, lists and dicts. Dates come back as ISO text. It can be 2 MB at most: write larger data to a file and return a summary.
 
 ### Files
 
 The workflow's workspace files are readable on every call, by the same relative paths the file tools show: `open('reports/data.json')`, `os.listdir('.')`, `pathlib.Path('reports').glob('*.json')`.
 
-Writing a file needs `"capabilities": ["workspace_write"]`.
+Writing a file needs `"capabilities": ["workspace_write"]`. Write many rows in one call: `csv.writer(f).writerows(rows)`, `json.dump(data, f)` or one `f.write(text)`. Each separate `write` or `writerow` counts against a limit (see Guidelines).
 
 ### Web
 
@@ -68,7 +68,7 @@ page = http_get('https://example.com')
 output = len(page)
 ```
 
-There is no other network access.
+An answer that is not 2xx raises an error, and so does a very large page. There is no other network access.
 
 ### Examples
 
@@ -93,10 +93,10 @@ There is no other network access.
 }
 ```
 
-**Process data from connected nodes:**
+**Totals and an average:**
 ```json
 {
-  "code": "data = input_data.get('numbers', [1, 2, 3, 4, 5])\ntotal = sum(data)\naverage = total / len(data)\nprint(f'Total: {total}, Average: {average}')\noutput = {'total': total, 'average': average}"
+  "code": "numbers = [4, 8, 15, 16, 23, 42]\ntotal = sum(numbers)\naverage = total / len(numbers)\nprint(f'Total: {total}, Average: {average}')\noutput = {'total': total, 'average': average}"
 }
 ```
 
@@ -171,7 +171,7 @@ There is no other network access.
 2. **Keep each call whole**: nothing is kept between calls, so define what the script needs in the script.
 3. **Read the error**: it gives the exception, the line and what was printed before it.
 4. **Ask only for what the task needs**: no capability for computing and reading files, `workspace_write` to save a file, `http_get` to read a web page.
-5. **Mind the limits**: a script is stopped when it has computed, or slept, for `timeout` seconds, or when it uses more than `max_memory_mb`. `http_get` stops fetching at the same time limit.
+5. **Mind the limits**: a script is stopped when it has computed, or slept, for `timeout` seconds, or when it uses more than `max_memory_mb`. `http_get` stops fetching at the same time limit. A script may make 10,000 file operations, sleeps and fetches in all; past that it fails with `suspension limit 10000 exceeded`.
 
 ## What the Sandbox Cannot Reach
 

@@ -357,9 +357,14 @@ def normalize_legacy_python_nodes(
         if node.get("type") != "masterSkill" or not isinstance(skills, dict) or _RETIRED_PYTHON_SKILL not in skills:
             continue
         retired = skills[_RETIRED_PYTHON_SKILL]
+        turned_on = isinstance(retired, dict) and bool(retired.get("enabled"))
         kept = {name: value for name, value in skills.items() if name != _RETIRED_PYTHON_SKILL}
-        # The shipped text of the Python skill, not a copy of the retired one's.
-        kept.setdefault(_PYTHON_SKILL, {"enabled": bool(retired.get("enabled")), "instructions": "", "isCustomized": False})
+        python = kept.get(_PYTHON_SKILL)
+        if not isinstance(python, dict):
+            # The shipped text of the Python skill, not a copy of the retired one's.
+            python = {"enabled": False, "instructions": "", "isCustomized": False}
+        # On when either was: the tool the retired skill described is this one now.
+        kept[_PYTHON_SKILL] = {**python, "enabled": bool(python.get("enabled")) or turned_on}
         params[str(node["id"])]["skills_config"] = kept
 
     if not migrated_ids:

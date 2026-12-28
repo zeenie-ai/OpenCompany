@@ -30,6 +30,7 @@ from typing import Any, Callable, Dict, Optional
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_core import to_jsonable_python
 
+from services.media.limits import MEDIA_MAX_READ_BYTES, TEMPORAL_PAYLOAD_ERROR_BYTES
 from services.net import is_public_url
 from services.plugin import NodeContext, NodeUserError, Operation
 
@@ -75,6 +76,13 @@ MODULES: tuple[str, ...] = (
 #: Where the workspace folder is mounted, and the script's working directory.
 WORKSPACE = "/workspace"
 
+#: How often one script may go to the host: each file operation in the
+#: workspace, each sleep and each http_get is one. Monty stops its clock for
+#: them, so this is what bounds a loop of them (about half a millisecond
+#: each on Windows). Its own default is 1000, which writing a few thousand
+#: rows one at a time exceeds.
+MAX_HOST_CALLS = 10_000
+
 #: Fed to the session before the script, as a feed of its own so the line
 #: numbers of an error are the script's.
 PRELUDE = (
@@ -96,35 +104,61 @@ NOT_PLAIN_DATA = (
 
 WORKER_TIMED_OUT = "TimeoutError: the script ran past its time limit and its worker was stopped"
 
+RESULT_TOO_LARGE = (
+    f"The result is larger than the {TEMPORAL_PAYLOAD_ERROR_BYTES // (1024 * 1024)} MB a node can return. "
+    "Return less of it, or write it to a workspace file and return a summary."
+)
+
+#: How much of an answer http_get takes at a time. The running total is what
+#: enforces the size limit, as in services/media/fetch.py.
+_CHUNK_BYTES = 64 * 1024
+
 
 def _make_http_get(deadline: float, request_timeout: float = 15.0) -> Callable[[str], str]:
     """Return the ``http_get(url) -> str`` a script calls when it was granted.
 
     Synchronous: Monty calls a host function on the thread that runs the
-    feed. A blocked URL or a non-2xx answer raises here, and the script sees
-    an ordinary exception.
+    feed. A blocked URL, a non-2xx answer and an answer over
+    ``MEDIA_MAX_READ_BYTES`` raise here, and the script sees an ordinary
+    exception.
 
     ``deadline`` is the script's own, on ``time.monotonic()``. Monty does not
-    count the time a script waits for the host, so a fetch gets what is left
-    of the script's time, and none once it has passed.
+    count the time a script waits for the host, so the fetch is held to the
+    deadline here: before every request, each redirect hop included, and
+    after every piece of the answer. httpx times each socket operation and
+    not the request, so a server that goes silent is given up on within
+    ``request_timeout`` seconds.
     """
     import httpx
 
+    def time_left() -> float:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("http_get: the script's time limit is used up")
+        return left
+
     def check(request: httpx.Request) -> None:
         # A request hook: httpx calls it before every request, each redirect hop included.
+        time_left()
         ok, reason = is_public_url(str(request.url))
         if not ok:
             raise ValueError(f"http_get blocked: {reason}")
 
     def http_get(url: str) -> str:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise TimeoutError("http_get: the script's time limit is used up")
-        timeout = min(request_timeout, remaining)
-        with httpx.Client(timeout=timeout, follow_redirects=True, event_hooks={"request": [check]}) as client:
-            resp = client.get(url)
-            resp.raise_for_status()
-            return resp.text
+        wait = min(request_timeout, time_left())
+        body = bytearray()
+        try:
+            with httpx.Client(timeout=wait, follow_redirects=True, event_hooks={"request": [check]}) as client:
+                with client.stream("GET", url) as resp:
+                    resp.raise_for_status()
+                    for chunk in resp.iter_bytes(_CHUNK_BYTES):
+                        body += chunk
+                        if len(body) > MEDIA_MAX_READ_BYTES:
+                            raise ValueError(f"http_get: the answer is larger than {MEDIA_MAX_READ_BYTES // (1024 * 1024)} MB")
+                        time_left()
+                    return body.decode(resp.encoding or "utf-8", errors="replace")
+        except httpx.TimeoutException as exc:
+            raise TimeoutError(f"http_get: no answer from the server within {wait:g} s") from exc
 
     return http_get
 
@@ -139,6 +173,29 @@ def _host_timezone() -> Dict[str, Any]:
 
 def _with_stdout(message: str, printed: str) -> str:
     return f"{message}\n\nstdout before error:\n{printed}" if printed else message
+
+
+def _holds_more_than(value: Any, limit: int) -> bool:
+    """Whether ``value``, written out, holds more than ``limit`` values.
+
+    Counted before anything is converted. A script can build a small
+    structure that names one list many times over, and written out it is
+    every copy: a few lines of script would otherwise grow without bound in
+    this process.
+    """
+    count = 0
+    pending = [value]
+    while pending:
+        item = pending.pop()
+        count += 1
+        if count > limit:
+            return True
+        if isinstance(item, dict):
+            pending.extend(item.keys())
+            pending.extend(item.values())
+        elif isinstance(item, (list, tuple, set, frozenset)):
+            pending.extend(item)
+    return False
 
 
 def _failure(monty: Any, exc: Exception, printed: str) -> str:
@@ -170,7 +227,12 @@ def _run(monty: Any, params: "PythonExecutorParams", input_data: Dict[str, Any],
         # Monty counts sleeping apart from computing, and without a limit.
         "max_total_sleep_secs": float(params.timeout),
         "max_memory": params.max_memory_mb * 1024 * 1024,
+        "max_suspensions": MAX_HOST_CALLS,
     }
+    # Monty cuts a single sleep to ten seconds and returns as if it had slept
+    # in full. Without that cap a sleep lasts as long as asked, and one that
+    # would pass the limit above fails at once.
+    os_policy = {"timezone": _host_timezone(), "sleep_system_max": float("inf")}
     deadline = time.monotonic() + params.timeout
     functions = {"http_get": _make_http_get(deadline)} if "http_get" in params.capabilities else None
     mode = "read-write" if "workspace_write" in params.capabilities else "read-only"
@@ -186,7 +248,7 @@ def _run(monty: Any, params: "PythonExecutorParams", input_data: Dict[str, Any],
             # Closed with the call: an open mount keeps the folder from being renamed on Windows.
             mount = stack.enter_context(monty.MountDir(host_path=workspace_dir, virtual_path=WORKSPACE, mode=mode))
         pool = stack.enter_context(monty.Monty())
-        session = stack.enter_context(pool.checkout(limits=limits, os_policy={"timezone": _host_timezone()}))
+        session = stack.enter_context(pool.checkout(limits=limits, os_policy=os_policy))
         session.feed_run(PRELUDE)
         try:
             last = session.feed_run(
@@ -200,9 +262,14 @@ def _run(monty: Any, params: "PythonExecutorParams", input_data: Dict[str, Any],
             output = session.feed_run("output")
         except script_errors as exc:
             raise NodeUserError(_failure(monty, exc, printed.output)) from exc
+    value = last if output is None else output
+    # Each value is at least a byte of the result, so more values than the
+    # bytes a result may have cannot be returned whatever they are.
+    if _holds_more_than(value, TEMPORAL_PAYLOAD_ERROR_BYTES):
+        raise NodeUserError(_with_stdout(RESULT_TOO_LARGE, printed.output))
     try:
         # Dates, sets and decimals become their JSON forms here.
-        result = to_jsonable_python(last if output is None else output)
+        result = to_jsonable_python(value)
     except ValueError as exc:
         raise NodeUserError(_with_stdout(NOT_PLAIN_DATA, printed.output)) from exc
     return {"output": result, "console_output": printed.output}
