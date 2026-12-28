@@ -86,7 +86,12 @@ On failure the operation raises `NodeUserError`. The message is
 `<ExceptionType> at line N: <message>`, followed by `stdout before error:`
 and what the script had printed. The line is left out when Monty reports
 none, as for a time or memory limit. A missing module adds the list of
-modules that do import. A worker that crashed reports its own message, and
+modules that do import. An undefined name adds a note (`NAME_NOT_DEFINED`):
+the sandbox has only some of Python's built-in functions, a module is loaded
+with an `import` statement, and `http_get` needs its capability. The
+exception Monty hands back does not carry the missing name, so a built-in
+the sandbox lacks cannot be told from a name the script never defined, and
+every plain `NameError` gets the note. A worker that crashed reports its own message, and
 one stopped for running over reports a `TimeoutError`. Any other Monty
 error is the sandbox failing, not the script, and is not turned into a
 `NodeUserError`.
@@ -189,6 +194,20 @@ declares no `approval` spec, which is what today's Ask first acts on.
 - **A subset of Python.** No pip packages. Some standard modules and some
   statements are not supported by the installed Monty; which ones changes
   with its version, and the error names the one that was used.
+- **Some built-in functions are missing.** `import` statements work
+  anywhere in a script, but the function `__import__` does not exist, nor
+  `importlib`, `globals`, `vars`, `dir`, `input`, `compile`, `bytearray` and
+  `memoryview`. A script that uses one gets a `NameError` with the note
+  above. `eval` and `exec` do exist, inside the sandbox.
+- **Saved copies of the Python skill.** A Master Skill node reads its own
+  saved copy of a skill's text when it has one. A copy saved while the node
+  could not import still tells a model not to; `normalize_legacy_python_nodes`
+  empties it, unless its owner edited it, so the skill as it ships is read
+  ([errors.md](../../errors.md), entry 56).
+- **`Path.read_text()` keeps `\r\n`.** `open(path).read()` and a loop over
+  the file convert a Windows line ending to `\n` as Python does;
+  `Path.read_text()` in Monty does not. A script that reads a file saved on
+  Windows and matches `\n` misses.
 - **Not an operating-system sandbox.** Monty isolates at the language level.
   The worker has no environment variables, but it runs with the app's file
   permissions.

@@ -1201,4 +1201,20 @@ Most tool nodes hide the Run button (`ui_hints` `hideRunButton`), which is why t
 - A run that was open across the upgrade and had already run the node as a graph node stalls, since replay now picks another activity name for it. A run that had only called it as an agent's tool replays.
 - An employee whose graph holds the node answers Apply and Turn on Talk with `invalid_changes` until the workflow has been opened once in the editor, which saves the rewritten graph.
 
-A skill copy saved before the fix still says not to import; it stays correct, because the eight names remain.
+A Master Skill's saved copy of the Python skill from before the fix tells a model not to import. Entry 56 says what is done with it.
+
+## 56. A Python Executor script fails with `NameError: name '__import__' is not defined`
+
+**Status**: fixed (2026-12-28) as far as the node can: the error now says what to write instead. The interpreter still has no `__import__`.
+
+**Symptom**: `NameError at line N: name '__import__' is not defined` from the `python_code` tool, on a line such as `__import__('re').findall(...)`. The agent does not try again in Python and goes on with other tools. It looks like imports failing, but `import` statements work: on the day this was recorded, 13 of the agent's 16 Python calls used one and none failed on it.
+
+**Root cause**: the script called Python's built-in function `__import__`, and Monty does not have it (its documentation lists the name as undefined). About twenty built-in functions are missing there, `globals`, `vars`, `dir`, `input`, `compile`, `bytearray` and `memoryview` among them, and each ends in the same bare `NameError`; so does `http_get` in a call that did not ask for it. The error gave a model nothing to act on, because the node added a hint only to a missing module.
+
+**Fix**: a plain `NameError` now carries a note (`NAME_NOT_DEFINED` in `server/nodes/code/python_executor/__init__.py`): the sandbox has only some of Python's built-in functions, a module is loaded with an `import` statement, and `http_get` exists only when the call asks for it. The exception Monty hands back does not carry the missing name, so the note goes on every plain `NameError`, a script's own misspelt name included.
+
+**Found with it**: a Master Skill node reads its own saved copy of a skill's text whenever that copy is not empty, whether or not it was customized. Enabling a skill in the panel saves a copy, and nothing refreshes it. So a workflow that had the Python skill on before entry 55's fix, and the two example workflows, still told a model "Do not use `import` statements". `normalize_legacy_python_nodes` now empties such a copy, which makes the node read the skill as it ships; a copy its owner edited is left alone, and the example workflows ship with an empty one. This is done for the Python skill only. Any other shipped skill that is rewritten leaves its earlier copies as they were.
+
+**Still limited**: `Path.read_text()` in Monty keeps a Windows line ending (`\r\n`), while `open(path).read()` turns it into `\n` as Python does. A script that read a file saved on Windows with `read_text()` and matched `\n` failed its own check that day.
+
+**Recovery**: restart the backend. A workflow reads the current Python skill once it has been opened in the editor, saved or started. A running workflow keeps the copy its Start recorded until its next Start.
