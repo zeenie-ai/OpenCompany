@@ -131,7 +131,7 @@ class TestEmailSend:
         assert "text/html" in stdin_data
 
     async def test_missing_credentials_returns_error(self, harness):
-        # No email/password in params AND no stored keys -> ValueError -> envelope
+        # No email/password in params AND no stored keys -> envelope
         with _patch_ensure_binary(), patched_subprocess(), patched_container(auth_api_keys={}), patched_pricing():
             result = await harness.execute(
                 "emailSend",

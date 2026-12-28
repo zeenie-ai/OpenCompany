@@ -732,6 +732,15 @@ async def comes_back(address: str, **query: str) -> httpx.Response:
         return await browser.get("/api/mcp/oauth/callback", params={"code": "the-code", "state": state, **query})
 
 
+#: What the agent reads once only the owner can renew the sign-in.
+SIGN_IN_AGAIN = {
+    "success": False,
+    "error_type": "NodeUserError",
+    "error": "Orders needs you to sign in again: open it on the Connectors page and press Sign in again.",
+    "credential": {"provider": "mcp:orders", "reason": "invalid", "remediation": "reconnect"},
+}
+
+
 class TestOAuth:
     """Signing in on the server's own page (nodes/mcp/_oauth.py)."""
 
@@ -771,7 +780,7 @@ class TestOAuth:
             # A refresh the server refuses leaves only signing in again.
             gate.refresh.clear()
             auth.oauth["mcp:orders"]["token_expiry"] = datetime.now(timezone.utc) - timedelta(minutes=1)
-            assert await call() == {"success": False, "error_type": "NodeUserError", "error": "Orders needs you to sign in again: open it on the Connectors page and press Sign in again."}
+            assert await call() == SIGN_IN_AGAIN
             again = await _handlers.handle_mcp_connector_sign_in({"ref": "mcp:orders"}, SOCKET)
             assert "Orders is signed in again." in (await comes_back(again["sign_in_url"])).text
             assert (await call())["text"] == "Order A1: 2 books"
@@ -800,7 +809,7 @@ class TestOAuth:
             # When renewing is refused too, only signing in again is left.
             gate.access.clear()
             gate.refresh.clear()
-            assert await call() == {"success": False, "error_type": "NodeUserError", "error": "Orders needs you to sign in again: open it on the Connectors page and press Sign in again."}
+            assert await call() == SIGN_IN_AGAIN
 
     async def test_a_server_that_publishes_no_sign_in_metadata_still_refreshes(self, auth, monkeypatch):
         context = NodeContext(node_id="n1", node_type="mcpConnector", raw={})

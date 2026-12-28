@@ -20,6 +20,7 @@ import httpx
 
 from core.logging import get_logger
 from services.plugin import NodeUserError
+from services.plugin.credential import connection_error
 
 from ._auth_helper import ensure_fresh_microsoft_token
 
@@ -48,6 +49,15 @@ def mailbox_base(mailbox: Optional[str] = None) -> str:
     return f"/users/{addr}"
 
 
+def _graph_failure(response: httpx.Response) -> Exception:
+    """A refused Graph call in Graph's own words. A 401 that outlived the
+    token refresh is a sign-in only the owner can renew."""
+    message = _format_graph_error(response)
+    if response.status_code == 401:
+        return connection_error("microsoft", message, reason="invalid")
+    return NodeUserError(message)
+
+
 async def graph_request(
     ctx,
     method: str,
@@ -73,6 +83,7 @@ async def graph_request(
     Raises:
         NodeUserError: on a non-2xx Graph response, carrying Graph's own
             error message so the user/LLM can correct the input.
+        PermissionError: on a 401, annotated (``connection_error``).
     """
     # Guarantee the STORED access token is fresh before the Connection
     # facade resolves + injects it (get_oauth_tokens does not refresh).
@@ -84,7 +95,7 @@ async def graph_request(
         response = await conn.request(method, url, params=params, json=json)
 
     if response.status_code >= 400:
-        raise NodeUserError(_format_graph_error(response))
+        raise _graph_failure(response)
 
     if response.status_code == 204 or not response.content:
         return None
@@ -110,13 +121,14 @@ async def graph_get_raw(
 
     Raises:
         NodeUserError: on a non-2xx Graph response.
+        PermissionError: on a 401, annotated (``connection_error``).
     """
     token = await ensure_fresh_microsoft_token(user_id)
     url = path if path.startswith("http") else f"{GRAPH_BASE_URL}{path}"
     async with httpx.AsyncClient(timeout=30.0) as client:
         response = await client.get(url, params=params, headers={"Authorization": f"Bearer {token}"})
     if response.status_code >= 400:
-        raise NodeUserError(_format_graph_error(response))
+        raise _graph_failure(response)
     if not response.content:
         return {}
     try:

@@ -41,6 +41,20 @@ logger = logging.getLogger(__name__)
 CREDENTIAL_REGISTRY: Dict[str, type] = {}
 
 
+def connection_error(provider: str, message: str, *, reason: Literal["missing", "invalid"] = "missing", auth: str = "oauth2") -> PermissionError:
+    """The failure of a call whose app is not connected (``missing``) or
+    refused the stored sign-in (``invalid``).
+
+    ``provider`` is the credential catalogue's id. The annotations are what
+    ``BaseNode.execute`` reads to say which connection the call needs (its
+    ``credential`` block), and what stops a mail trigger from retrying."""
+    error = PermissionError(message)
+    error.provider = provider  # type: ignore[attr-defined]
+    error.reason = reason  # type: ignore[attr-defined]
+    error.auth = auth  # type: ignore[attr-defined]
+    return error
+
+
 @dataclass
 class ProbeResult:
     """Outcome of a per-provider validation probe.

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, List, Optional
 
 from core.logging import get_logger
+from services.plugin.credential import connection_error
 from services.plugin.singleton import ServiceSingleton
 
 logger = get_logger(__name__)
@@ -33,6 +34,10 @@ _TOML_ESCAPES = (
     ("\f", "\\f"),
     ("\r", "\\r"),
 )
+
+# The codes a mail server refuses a sign-in with: IMAP's response code
+# (RFC 5530) and SMTP's reply (RFC 4954).
+_REFUSED_SIGN_IN = re.compile(r"\bAUTHENTICATIONFAILED\b|\b535[ -]|\b5\.7\.8\b", re.IGNORECASE)
 
 _TOML_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0e-\x1f\x7f]")
 
@@ -242,6 +247,8 @@ class HimalayaService(ServiceSingleton):
                 # leaves this function rather than only before the log call.
                 error_msg = _scrub(error_msg, credentials.get("password", ""))
                 logger.warning(f"[Himalaya] Command failed: {error_msg}")
+                if _REFUSED_SIGN_IN.search(error_msg):
+                    raise connection_error("email_himalaya", f"The mail server refused the sign-in: {error_msg}", reason="invalid", auth="api_key")
                 raise RuntimeError(f"himalaya error: {error_msg}")
 
             stdout_str = envelope.get("stdout") or ""

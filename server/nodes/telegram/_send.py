@@ -19,6 +19,7 @@ from __future__ import annotations
 from typing import Any, Awaitable, Callable, Dict, Optional
 
 from services.plugin import NodeUserError
+from services.plugin.credential import connection_error
 
 from .telegram_send import TelegramSendParams
 
@@ -145,7 +146,12 @@ async def perform_send(
         disable_notification=params.silent,
         reply_to_message_id=reply_to,
     )
-    return await handler(service, params, common)
+    from telegram.error import InvalidToken
+
+    try:
+        return await handler(service, params, common)
+    except InvalidToken as exc:
+        raise connection_error("telegram", f"Telegram refused the bot token: {exc}", reason="invalid", auth="api_key") from exc
 
 
 __all__ = ["perform_send", "resolve_chat_id"]

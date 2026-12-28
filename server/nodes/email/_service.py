@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional, Set
 
 from core.logging import get_logger
+from services.plugin.credential import connection_error
 from services.plugin.singleton import ServiceSingleton
 
 logger = get_logger(__name__)
@@ -78,9 +79,9 @@ class EmailService(ServiceSingleton):
         password = await auth.get_api_key("email_password") or ""
 
         if not email:
-            raise ValueError("Email address not configured")
+            raise connection_error("email_himalaya", "Email address not configured", auth="api_key")
         if not password:
-            raise ValueError("Email password not configured")
+            raise connection_error("email_himalaya", "Email password not configured", auth="api_key")
 
         def _coerce_port(value: Any) -> Any:
             if value in (None, ""):

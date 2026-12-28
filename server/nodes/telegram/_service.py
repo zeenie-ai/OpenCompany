@@ -462,7 +462,11 @@ class TelegramService(ServiceSingleton):
             # Idempotent: avoid the disconnect-then-rebuild race that
             # caused intermittent ``send_message`` hangs against a closed
             # httpx transport when concurrent _refresh_telegram_status
-            # tasks fired on overlapping WebSocket connects.
+            # tasks fired on overlapping WebSocket connects. A different
+            # token is the owner replacing the bot, or a token Telegram
+            # stopped taking: the old connection goes first.
+            if self._connected and token != self._token:
+                await self._disconnect_internal()
             if self._connected:
                 logger.debug(
                     "[Telegram] connect() called while already connected to " f"@{self._bot_info.get('username')}, returning success",

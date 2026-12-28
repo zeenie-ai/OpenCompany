@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from services.plugin import ActionNode, NodeContext, Operation, TaskQueue
 
+from ._credentials import WhatsAppCredential
+
 
 class WhatsAppDbParams(BaseModel):
     """32-field schema matching main-branch baseline. Operation selector
@@ -409,6 +411,7 @@ class WhatsAppDbNode(ActionNode):
         {"name": "output-main", "kind": "output", "position": "right", "label": "Output", "role": "main"},
     )
     annotations = {"destructive": False, "readonly": True, "open_world": True}
+    credentials = (WhatsAppCredential,)
     task_queue = TaskQueue.MESSAGING
     usable_as_tool = True
 

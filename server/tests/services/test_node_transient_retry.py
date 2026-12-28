@@ -128,9 +128,11 @@ async def test_a_refused_key_is_not_reported(harness, monkeypatch):
 
     assert result["success"] is False and "401" in result["error"]
     assert reports == {}
-    # Not a refusal that clears by itself: it keeps its traceback.
-    logger.exception.assert_called_once()
-    logger.warning.assert_not_called()
+    # It does not clear by itself, so nothing retries it. It is the owner's
+    # key to renew, not a bug: one line, and the answer says which key.
+    logger.warning.assert_called_once()
+    logger.exception.assert_not_called()
+    assert result["credential"] == {"provider": "perplexity", "reason": "invalid", "remediation": "reconnect"}
 
 
 @pytest.mark.parametrize(

@@ -15,6 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from services.plugin import ActionNode, NodeContext, Operation, TaskQueue
 from services.plugin.approval import ApprovalSpec
 
+from ._credentials import WhatsAppCredential
+
 
 class WhatsAppSendParams(BaseModel):
     """Full 24-field schema matching main-branch baseline. Heavy
@@ -277,6 +279,7 @@ class WhatsAppSendNode(ActionNode):
         {"name": "output-main", "kind": "output", "position": "right", "label": "Output", "role": "main"},
     )
     annotations = {"destructive": False, "readonly": False, "open_world": True}
+    credentials = (WhatsAppCredential,)
     task_queue = TaskQueue.MESSAGING
     usable_as_tool = True
     # While the owner asks first, a message the employee sends as a tool

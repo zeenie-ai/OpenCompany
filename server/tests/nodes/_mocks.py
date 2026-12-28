@@ -79,6 +79,10 @@ def patched_container(
     auth_service.resolve_api_key = AsyncMock(side_effect=lambda provider, *a, **kw: api_keys.get(provider))
     auth_service.has_valid_key = AsyncMock(side_effect=lambda provider, *a, **kw: bool(api_keys.get(provider)))
     auth_service.get_oauth_tokens = AsyncMock(side_effect=lambda provider, *a, **kw: oauth_tokens.get(provider))
+    # The refresh token comes from the store alone, as in AuthService.
+    auth_service.get_oauth_refresh_token = AsyncMock(
+        side_effect=lambda provider, *a, **kw: (oauth_tokens.get(provider) or {}).get("refresh_token")
+    )
     auth_service.get_stored_models = AsyncMock(return_value=[])
     # Awaitable async writes (handlers like Twitter call these in refresh paths)
     auth_service.store_api_key = AsyncMock(return_value=True)

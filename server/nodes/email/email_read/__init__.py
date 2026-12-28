@@ -8,6 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from services.plugin import ActionNode, NodeContext, Operation, TaskQueue
 
+from .._credentials import EmailCredential
+
 
 class EmailReadParams(BaseModel):
     provider: Literal[
@@ -111,6 +113,7 @@ class EmailReadNode(ActionNode):
         {"name": "output-main", "kind": "output", "position": "right", "label": "Output", "role": "main"},
     )
     annotations = {"destructive": False, "readonly": False, "open_world": True}
+    credentials = (EmailCredential,)
     task_queue = TaskQueue.MESSAGING
     usable_as_tool = True
 

@@ -198,6 +198,31 @@ def _transient_failure(node_type: str, exc: BaseException) -> Optional[Dict[str,
     return {"error_type": type(exc).__name__, "retry_after": error.retry_after}
 
 
+def _refused_connection(node_cls: Any, exc: BaseException) -> Optional[Dict[str, Any]]:
+    """The ``credential`` block of a failure that says which connection it
+    needs, or None.
+
+    Either the plugin says so (``provider`` and ``reason`` on the exception,
+    see ``connection_error``), or the app refused the node's one declared
+    credential: an HTTP 401 on the exception or the one it was raised from,
+    read by the classifier :func:`_transient_failure` uses. A status is
+    required, since words alone do not tell a refused key from a bad
+    argument. A 403 is a permission, which signing in again does not give.
+    """
+    from services.llm.protocol import LLMError, LLMErrorCategory
+
+    provider, reason = getattr(exc, "provider", None), getattr(exc, "reason", None)
+    if not (isinstance(provider, str) and provider and isinstance(reason, str) and reason):
+        declared = node_cls.credentials
+        if len(declared) != 1:
+            return None
+        errors = [LLMError.from_exception(node_cls.type, error) for error in (exc, exc.__cause__) if error is not None]
+        if not any(error.status_code is not None and error.category is LLMErrorCategory.AUTHENTICATION for error in errors):
+            return None
+        provider, reason = declared[0].id, "invalid"
+    return {"credential": {"provider": provider, "reason": reason, "remediation": "add_key" if reason == "missing" else "reconnect"}}
+
+
 async def _planned_retry(
     node_cls: Any,
     context: Mapping[str, Any],
@@ -867,7 +892,7 @@ class BaseNode:
             # retry with corrected input. The line carries an excerpt: the
             # message can hold a whole response body.
             logger.warning("[%s] %s op %s: %s", self.type, op_name, type(e).__name__, log_excerpt(e))
-            return self._wrap_error(start_time=start_time, error=str(e), extra=e.as_dict())
+            return self._wrap_error(start_time=start_time, error=str(e), extra={**e.as_dict(), **(_refused_connection(type(self), e) or {})})
         except NodeWaitInterrupted as e:
             # Not a failure: the process is going away mid-wait. The activity
             # wrapper turns this envelope into a retryable error.
@@ -881,17 +906,19 @@ class BaseNode:
             # A refusal that clears by itself (an HTTP 408, 429 or 5xx) is an
             # expected failure: one WARN line, reported to the activity
             # wrapper when it runs this node (TRANSIENT_FAILURES_KEY). The
-            # envelope is the same either way. Anything else is a bug and
-            # keeps its traceback.
+            # envelope is the same either way. A refused sign-in is the
+            # owner's to renew, not a bug. Anything else is one and keeps its
+            # traceback.
             transient = _transient_failure(self.type, e)
-            if transient is None:
+            refused = _refused_connection(type(self), e)
+            if transient is None and refused is None:
                 logger.exception("[%s] operation %s failed", self.type, op_name)
             else:
                 logger.warning("[%s] %s op %s: %s", self.type, op_name, type(e).__name__, log_excerpt(e))
                 reports = context.raw.get(TRANSIENT_FAILURES_KEY) if isinstance(context.raw, dict) else None
-                if isinstance(reports, dict):
+                if transient is not None and isinstance(reports, dict):
                     reports[node_id] = transient
-            return self._wrap_error(start_time=start_time, error=str(e), error_type=type(e).__name__)
+            return self._wrap_error(start_time=start_time, error=str(e), error_type=type(e).__name__, extra=refused)
 
         return self._wrap_success(start_time=start_time, result=result)
 
@@ -1022,9 +1049,10 @@ class BaseNode:
         return envelope
 
     def _tool_error_payload(self, envelope: Dict[str, Any]) -> Dict[str, Any]:
-        """Preserve failure semantics and only declared public metadata."""
+        """Preserve failure semantics, the connection the call needs, and
+        only declared public metadata."""
         result = {"success": False, "error": envelope.get("error", "tool execution failed")}
-        for name in self.tool_error_fields | {"error_type", "hint", "requires_user_action", "retryable"}:
+        for name in self.tool_error_fields | {"error_type", "hint", "requires_user_action", "retryable", "credential"}:
             if name != "error" and name in envelope and envelope[name] is not None:
                 result[name] = envelope[name]
         return result

@@ -27,7 +27,7 @@ from services.plugin.tool import ToolBinding, inline_schema_refs
 
 from ._client import ConnectorError, call_name, call_tool, check_arguments
 from ._credentials import TEMPLATE, McpConnectorCredential
-from ._oauth import connect
+from ._oauth import SignInNeeded, connect
 from ._store import get_connector, list_connectors, read_access, slug_of
 
 
@@ -141,6 +141,10 @@ class McpConnectorNode(ToolNode):
             result = await connect(
                 connector.ref, connector.name, url, sign_in, lambda auth: call_tool(url, sign_in, transport, tool["name"], arguments, auth=auth)
             )
+        except SignInNeeded as exc:
+            failure = NodeUserError(str(exc))
+            failure.provider, failure.reason = config.mcp_connector, "invalid"
+            raise failure from None
         except ConnectorError as exc:
             raise NodeUserError(str(exc)) from None
         if result.is_error:

@@ -317,6 +317,9 @@ class OAuth2PKCEClient(ABC):
             return {
                 "success": False,
                 "error": error_data.get("error_description", "Token refresh failed"),
+                # 400 or 401: the provider refused the refresh token (RFC
+                # 6749 section 5.2). Anything else is not about the sign-in.
+                "status_code": response.status_code,
             }
 
         data = response.json()

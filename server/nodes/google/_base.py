@@ -14,9 +14,11 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Dict
 
+from google.auth.exceptions import RefreshError
 from googleapiclient.discovery import build
 
 from core.logging import get_logger
+from services.plugin.credential import connection_error
 from ._credentials import GoogleCredential
 
 logger = get_logger(__name__)
@@ -72,6 +74,15 @@ async def track_google_usage(
 
 
 async def run_sync(fn):
-    """Run a blocking googleapiclient call in the default executor."""
+    """Run a blocking googleapiclient call in the default executor.
+
+    Google renews the access token inside the call. A renewal it refuses
+    (revoked, or expired after a week for an app still in testing) is the
+    owner's to fix by signing in again; one it could not answer is not."""
     loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(None, fn)
+    try:
+        return await loop.run_in_executor(None, fn)
+    except RefreshError as exc:
+        if exc.retryable:
+            raise
+        raise connection_error("google", f"Google refused the saved sign-in: {exc}", reason="invalid") from exc

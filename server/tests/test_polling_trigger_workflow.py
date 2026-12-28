@@ -160,8 +160,8 @@ class TestAsPollActivity:
     @pytest.mark.parametrize("hook", ["setup_error", "fetch_ids_error"])
     @pytest.mark.parametrize("error", [PermissionError("the OS refused a file"), ValueError("Google Workspace not connected")])
     async def test_other_failures_raise_unchanged(self, hook, error):
-        # A bare PermissionError, or an unannotated "not connected" (Gmail,
-        # IMAP), keeps the policy's retries.
+        # A bare PermissionError, or an unannotated "not connected", keeps
+        # the policy's retries.
         cls = _make_fake_polling_class("test.unchanged", current_ids={"a"}, **{hook: error})
         inner = self._underlying(cls.as_poll_activity())
         with pytest.raises(type(error)) as raised:

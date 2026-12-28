@@ -15,6 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from core.logging import get_logger
 from services.plugin import NodeContext, Operation, TaskQueue, TriggerNode
 
+from ._credentials import WhatsAppCredential
+
 logger = get_logger(__name__)
 
 # Strong references, so a scheduled bridge start is not garbage-collected
@@ -163,6 +165,7 @@ class WhatsAppReceiveNode(TriggerNode):
     description = "Trigger workflow when WhatsApp message is received"
     component_kind = "trigger"
     handles = ({"name": "output-main", "kind": "output", "position": "right", "label": "Output", "role": "main"},)
+    credentials = (WhatsAppCredential,)
     task_queue = TaskQueue.TRIGGERS_EVENT
     mode = "event"
     event_type = "whatsapp_message_received"

@@ -17,6 +17,8 @@ from services.plugin import (
     TaskQueue,
 )
 
+from .._credentials import EmailCredential
+
 
 class EmailReceiveParams(BaseModel):
     provider: Literal[
@@ -58,6 +60,7 @@ class EmailReceiveNode(PollingTriggerNode):
     event_type = "email_received"
     event_message = "New email:\n{raw}"
     handles = ({"name": "output-main", "kind": "output", "position": "right", "label": "Output", "role": "main"},)
+    credentials = (EmailCredential,)
     task_queue = TaskQueue.TRIGGERS_POLL
     # Email keeps its 30s lower bound (legacy floor in
     # config/email_providers.json). Gmail uses the default (10, 3600).

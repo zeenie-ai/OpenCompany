@@ -1121,6 +1121,7 @@ async def test_a_rejected_sign_in_points_at_credentials(node_cli, tmp_path):
     assert "invalid token" in str(raised.value)
     assert raised.value.requires_user_action is True
     assert "Credentials" in raised.value.hint
+    assert (raised.value.provider, raised.value.reason) == ("treg", "invalid")
 
 
 async def test_a_call_that_does_not_come_back_is_not_repeated(node_cli, api_usage, tmp_path):

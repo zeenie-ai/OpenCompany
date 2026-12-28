@@ -14,6 +14,7 @@ import asyncio
 from typing import Any, Dict, Optional
 
 from core.logging import get_logger
+from services.plugin.credential import connection_error
 
 logger = get_logger(__name__)
 
@@ -50,7 +51,7 @@ async def get_twitter_client():
     auth_service = get_auth_service()
     tokens = await auth_service.get_oauth_tokens("twitter", customer_id="owner")
     if not tokens or not tokens.get("access_token"):
-        raise RuntimeError("Twitter not connected. Please authenticate via Credentials.")
+        raise connection_error("twitter", "Twitter not connected. Please authenticate via Credentials.")
     return Client(access_token=tokens["access_token"])
 
 
@@ -61,10 +62,11 @@ async def refresh_and_get_client():
     from xdk import Client
 
     auth_service = get_auth_service()
-    tokens = await auth_service.get_oauth_tokens("twitter", customer_id="owner")
-    refresh_token = tokens.get("refresh_token", "") if tokens else ""
+    tokens = await auth_service.get_oauth_tokens("twitter", customer_id="owner") or {}
+    # Read from the store: get_oauth_tokens never carries it (RFC 9700).
+    refresh_token = await auth_service.get_oauth_refresh_token("twitter", customer_id="owner")
     if not refresh_token:
-        raise RuntimeError("Twitter token expired. Please re-authenticate.")
+        raise connection_error("twitter", "Twitter token expired. Please re-authenticate.", reason="invalid")
 
     client_id = await auth_service.get_api_key("twitter_client_id") or ""
     client_secret = await auth_service.get_api_key("twitter_client_secret")
@@ -72,7 +74,9 @@ async def refresh_and_get_client():
     oauth = TwitterOAuth(client_id=client_id, client_secret=client_secret, redirect_uri="")
     result = await oauth.refresh_access_token(refresh_token)
     if not result.get("success"):
-        raise RuntimeError("Twitter token refresh failed. Please re-authenticate.")
+        if result.get("status_code") in (400, 401):
+            raise connection_error("twitter", "Twitter token refresh failed. Please re-authenticate.", reason="invalid")
+        raise RuntimeError(f"Twitter could not renew the sign-in: {result.get('error') or 'no answer'}. Try again.")
 
     new_access = result["access_token"]
     new_refresh = result.get("refresh_token", refresh_token)

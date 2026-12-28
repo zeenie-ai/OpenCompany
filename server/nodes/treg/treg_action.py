@@ -319,11 +319,14 @@ def _call_failed(tool_id: str, status: Any, answer: Any, cost_usd: Optional[floa
             "(max_cost_usd, set by the owner). Nothing was charged. Choose a cheaper tool or ask for fewer results."
         )
     words = _treg_words(answer) or _excerpt(answer)
-    return NodeUserError(
+    failure = NodeUserError(
         f"{tool_id} answered HTTP {status}: {words}.{charged}",
         hint=_SIGN_IN_HINT if status == 401 else None,
         requires_user_action=status in (401, 402, 403),
     )
+    if status == 401:
+        failure.provider, failure.reason = TregCredential.id, "invalid"
+    return failure
 
 
 def _delivered(ctx: NodeContext, tool_id: str, answer: Any) -> Dict[str, Any]:

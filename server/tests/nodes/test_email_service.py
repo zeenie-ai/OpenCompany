@@ -405,13 +405,15 @@ class TestResolveCredentials:
 
     async def test_missing_email_raises(self):
         with patched_container(auth_api_keys={"email_password": "sekret"}):
-            with pytest.raises(ValueError, match="Email address not configured"):
+            with pytest.raises(PermissionError, match="Email address not configured") as raised:
                 await _service().resolve_credentials({})
+        assert (raised.value.provider, raised.value.reason) == ("email_himalaya", "missing")
 
     async def test_missing_password_raises(self):
         with patched_container(auth_api_keys={"email_address": "a@b.c"}):
-            with pytest.raises(ValueError, match="Email password not configured"):
+            with pytest.raises(PermissionError, match="Email password not configured") as raised:
                 await _service().resolve_credentials({})
+        assert (raised.value.provider, raised.value.reason) == ("email_himalaya", "missing")
 
     @pytest.mark.parametrize(
         "provider", ["gmail", "outlook", "yahoo", "icloud", "protonmail", "fastmail"]

@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from services.plugin import ActionNode, NodeContext, Operation, TaskQueue
 from services.plugin.approval import ApprovalSpec
 
+from .._credentials import EmailCredential
+
 
 class EmailSendParams(BaseModel):
     provider: Literal[
@@ -51,6 +53,7 @@ class EmailSendNode(ActionNode):
         {"name": "output-main", "kind": "output", "position": "right", "label": "Output", "role": "main"},
     )
     annotations = {"destructive": False, "readonly": False, "open_world": True}
+    credentials = (EmailCredential,)
     task_queue = TaskQueue.MESSAGING
     usable_as_tool = True
     # Which account sends is the node's setting, never the model's choice.

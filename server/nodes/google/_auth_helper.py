@@ -12,6 +12,7 @@ from typing import Any, Dict
 from google.oauth2.credentials import Credentials
 
 from core.logging import get_logger
+from services.plugin.credential import connection_error
 
 logger = get_logger(__name__)
 
@@ -65,7 +66,7 @@ async def get_google_credentials(
         tokens = await auth_service.get_oauth_tokens("google", customer_id="owner")
 
         if not tokens or not tokens.get("access_token"):
-            raise ValueError("Google Workspace not connected. Please authenticate via Credentials.")
+            raise connection_error("google", "Google Workspace not connected. Please authenticate via Credentials.")
 
         access_token = tokens["access_token"]
         # refresh_token is read from DB directly (RFC 9700; not cached).

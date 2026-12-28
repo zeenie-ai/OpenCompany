@@ -151,6 +151,9 @@ class DriveNode(ActionNode):
                     raise NodeUserError(f"Cannot download {params.file_url}: {reason}.")
                 async with httpx.AsyncClient() as client:
                     resp = await client.get(params.file_url, timeout=60.0)
+                    # The link's own refusal: a 401 here is not Google's.
+                    if resp.status_code in (401, 403):
+                        raise NodeUserError(f"Cannot download {params.file_url}: it answered HTTP {resp.status_code}.")
                     resp.raise_for_status()
                     file_bytes = resp.content
                     if mime_type == "application/octet-stream" and "content-type" in resp.headers:
