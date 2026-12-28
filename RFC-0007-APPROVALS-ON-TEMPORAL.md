@@ -191,8 +191,6 @@ The release-order requirement in §7 still applies.
 | D18 | D7's "Hire may give them" | **Asking only.** Hire's allowlist stays as it is (RFC-0006 §24.1); widening it is a later decision. |
 | D19 | Where "Allowed without asking" lives | **In the Ask-first menu,** as "Allowed without asking…", which opens that employee's list. |
 
-> **2026-12-28, after this RFC was accepted.** D16 as written describes the earlier Python executor, which ran in the backend process. `pythonExecutor` now runs in the Monty sandbox and `montyExecutor` was merged into it, so the table classes `pythonExecutor` by its `capabilities`: none is `read`, `workspace_write` is `write`, `http_get` is `send`. Where section 4 names `montyExecutor`, read `pythonExecutor`. The `workspace_read` capability no longer exists: every call can read the workspace. JavaScript and TypeScript stay `send`.
-
 ## 4. Design
 
 ### 4.1 Approval classes (`services/approvals/classes.py`, new)
