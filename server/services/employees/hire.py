@@ -16,9 +16,10 @@
    as a new workflow, attach it to the row with the apps the graph
    actually uses (one left out, such as a tool that sends while they ask
    first, never shows as an app to connect), and announce the hire.
-5. Start it in the background when nothing is missing (every app it uses
-   connected, an AI model set up); otherwise it waits, and its card names
-   what to connect.
+5. Start it in the background once an AI model is set up; until then it
+   waits, and its page says to connect one. An app that is not connected
+   does not hold it (``missing_apps`` only names it): the employee asks
+   for the app when a tool needs it.
 
 Response: ``{employee, started, missing_apps, needs_ai, unsupported_apps,
 node_count, warnings, idempotent, request_id, activation_state,
@@ -305,7 +306,7 @@ async def _build_and_save(
     await broadcast_employee_event("hired", workflow_id=workflow_id, revision=int(employee.get("revision") or 0), employee=employee)
     from services.employees.team_runtime import team_runtime_error
     readiness = team_runtime_error()
-    started = not employee["missing_apps"] and not employee["needs_ai"] and not readiness
+    started = not employee["needs_ai"] and not readiness
     if started:
         from services.employees.activation import activate_pending
         task = asyncio.ensure_future(activate_pending(database, workflow_id))

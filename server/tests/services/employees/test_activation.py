@@ -57,7 +57,7 @@ async def test_a_change_in_how_the_start_went_is_announced_once(real_database, m
     import services.employees.team_runtime as runtime
 
     monkeypatch.setattr(container_module, "container", SimpleNamespace(auth_service=lambda: SimpleNamespace()))
-    summary = {"missing_apps": [{"app_id": "whatsapp"}], "needs_ai": False}
+    summary = {"missing_apps": [], "needs_ai": True}
     monkeypatch.setattr(summaries, "get_employee_summary", AsyncMock(side_effect=lambda *_args, **_kwargs: summary))
     monkeypatch.setattr(start, "heal_agent_models", AsyncMock())
     monkeypatch.setattr(runtime, "team_runtime_error", lambda: None)
@@ -73,7 +73,9 @@ async def test_a_change_in_how_the_start_went_is_announced_once(real_database, m
     await activation.activate_pending(real_database)
     assert announced == ["7"]
 
-    summary = {"missing_apps": [], "needs_ai": False}
+    # An app that is not connected holds nothing, so a hire an earlier
+    # version held for one starts on the next pass.
+    summary = {"missing_apps": [{"app_id": "whatsapp"}], "needs_ai": False}
     await activation.activate_pending(real_database)
     assert announced == ["7", "7"]
     async with real_database.get_session() as session:

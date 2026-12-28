@@ -1,7 +1,7 @@
 /**
  * The button for an employee's main action (see useEmployeeControl): the
  * invert primary for starting them (Start, Start again, Resume), a neutral
- * one for everything else (connecting what they are missing, Stop, Retry
+ * one for everything else (connecting an AI model, Stop, Retry
  * reset). No green: on Home colour marks a state, never a button.
  * Normal mode omits the developer-workflow fallback. `className` sizes it
  * for a smaller host (the Workspace's row of tabs, a new hire's first-day

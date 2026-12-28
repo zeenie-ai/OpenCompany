@@ -116,7 +116,7 @@ export default function HomeShell() {
           </div>
         )}
       </main>
-      <WorkspaceDock onConnect={openConnect} />
+      <WorkspaceDock />
       <HomeSettings onConnect={openConnect} />
       <WelcomeGuide />
       <AiModelsDialog />

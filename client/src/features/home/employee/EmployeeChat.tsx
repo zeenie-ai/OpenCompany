@@ -11,9 +11,11 @@
  * - The message box follows their control state the way the server does: a
  *   message goes at once while they run, waits for Resume while they are
  *   paused, and cannot be sent otherwise. Above it, what to act on: Resume or
- *   Start (or connect what they are missing), Apply while saved changes wait
- *   for a restart, Help in browser while they wait for the owner there, and
- *   why a run of failures paused them.
+ *   Start (or connect an AI model), Apply while saved changes wait for a
+ *   restart, Help in browser while they wait for the owner there, Connect
+ *   for an app that starts them, and why a run of failures paused them. An
+ *   app only their tools use is not named here: a card in the chat asks for
+ *   it when a tool needs it (features/chat/approval).
  * - Without a talk line, Turn on Talk offers to add one; an employee whose
  *   setup cannot answer gets a note instead of the box.
  * - A new hire's page opens with their first-day strip (FirstDay) at the
@@ -37,7 +39,7 @@ import { ChatPane, useChatThread, useLaneRun, type ChatPaneHandle, type Composer
 import { invalidateEmployees } from '../data/employees';
 import { getDefaultEmployeeAvatar } from '../data/avatars';
 import { firstDayPhase, stateNoticeText, talkMode, talkNoticeText } from '../data/presentation';
-import type { EmployeeSummary } from '../data/schemas';
+import type { AppRef, EmployeeSummary } from '../data/schemas';
 import { useRetryNote } from '../data/talk';
 import { HireNotice } from '../hire/HireNotice';
 import { ENERGY, SPIKE, setEnergyTarget, spikeOrb } from '../orb/orb';
@@ -76,6 +78,25 @@ function BrowserNotice({ employee }: { employee: EmployeeSummary }) {
   );
 }
 
+/** An app whose events start them is not connected. They work and talk
+ *  without it; only what happens there does not reach them. */
+function StartingAppNotice({ app, name, onConnect }: { app: AppRef; name: string; onConnect: (providerId: string) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <p className="m-0 min-w-50 flex-1 text-sm text-fg-muted">
+        {app.name} isn’t connected, so nothing there reaches {name} yet.
+      </p>
+      <Button
+        variant="quiet"
+        onClick={() => onConnect(app.provider_id)}
+        className="h-9 rounded-row border-border-default px-3.5 font-semibold text-fg-default"
+      >
+        Connect {app.name}
+      </Button>
+    </div>
+  );
+}
+
 /** The pauses the owner has to act on before resuming: the failure that kept
  *  repeating (the circuit breaker), and the monthly budget. */
 const PAUSES_TO_FIX = ['failures', 'budget'];
@@ -91,10 +112,12 @@ function Notices({
   control,
   queued,
   firstDay,
+  onConnect,
 }: {
   employee: EmployeeSummary;
   control: EmployeeControl;
   queued: boolean;
+  onConnect: (providerId: string) => void;
   /** Their first-day strip says their state and offers their main action
    *  (until the conversation has a message). */
   firstDay: boolean;
@@ -117,6 +140,11 @@ function Notices({
       <GiveTeam workflowId={employee.workflow_id} available={employee.can_give_team} />
       <EmployeeAccess workflowId={employee.workflow_id} name={name} pendingOnly />
       {employee.browser_request && <BrowserNotice employee={employee} />}
+      {employee.missing_apps
+        .filter((app) => app.starts)
+        .map((app) => (
+          <StartingAppNotice key={app.app_id} app={app} name={name} onConnect={onConnect} />
+        ))}
       {employee.talk.state === 'off' && <TurnOnTalk employee={employee} />}
       {employee.talk.state === 'unsupported' && (
         <p className="m-0 w-full rounded-card border border-border-default bg-bg-panel px-4 py-3 text-center text-sm text-fg-muted">
@@ -136,10 +164,13 @@ function Notices({
 export function EmployeeChat({
   employee,
   control,
+  onConnect,
   onScrolledChange,
 }: {
   employee: EmployeeSummary;
   control: EmployeeControl;
+  /** Opens an app's connect dialog. */
+  onConnect: (providerId: string) => void;
   onScrolledChange?: (scrolled: boolean) => void;
 }) {
   const queryClient = useQueryClient();
@@ -215,7 +246,7 @@ export function EmployeeChat({
           persona: { name, colorRole: employee.color_role, photo: employee.photo_url, fallbackPhoto: getDefaultEmployeeAvatar(workflowId) },
           composer,
           placeholder: composer === 'wait' ? `${name} is starting…` : undefined,
-          notices: <Notices employee={employee} control={control} queued={lane?.state === 'queued'} firstDay={Boolean(firstDay) && !spoken} />,
+          notices: <Notices employee={employee} control={control} queued={lane?.state === 'queued'} firstDay={Boolean(firstDay) && !spoken} onConnect={onConnect} />,
           top: (
             <>
               {firstDay && phase && (

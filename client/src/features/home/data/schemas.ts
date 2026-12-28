@@ -24,7 +24,7 @@ export const TASK_LABELS = ['Now', 'Next', 'Paused', 'Waiting'] as const;
 export const TALK_STATES = ['on', 'off', 'unsupported'] as const;
 
 /** How a hire's own start went: `saved` until it is tried, then `blocked`
- *  (something to connect first), `running` or `failed`. Only the hire's
+ *  (no AI model connected), `running` or `failed`. Only the hire's
  *  own reply says `starting` (it has just started them). */
 export const ACTIVATION_STATES = ['saved', 'blocked', 'starting', 'running', 'failed'] as const;
 
@@ -35,6 +35,8 @@ export const appRefSchema = z.object({
   icon_ref: z.string().nullable().catch(null).optional(),
   connected: z.boolean().catch(false),
   supported: z.boolean().catch(true),
+  /** Its events start the employee, so until it is connected nothing there reaches them. */
+  starts: z.boolean().catch(false),
 });
 export type AppRef = z.infer<typeof appRefSchema>;
 
@@ -57,7 +59,10 @@ export const employeeSummarySchema = z.object({
     .catch(null),
   done_today: z.number().int().nonnegative().catch(0),
   pending_approvals: z.number().int().nonnegative().catch(0),
+  /** Cards in the chat asking for a connection their work needs. */
+  needed_connections: z.number().int().nonnegative().catch(0),
   apps: appList,
+  /** The apps not connected. They hold nothing back: the employee asks for one when a tool needs it. */
   missing_apps: appList,
   unsupported_apps: z.array(z.string()).catch([]),
   needs_ai: z.boolean().catch(false),

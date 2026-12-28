@@ -74,7 +74,7 @@ const ROWS = [
     color_role: 'workflow',
     derived: false,
     status: 'ready',
-    task: { label: 'Next', text: 'Connect Stripe to start' },
+    task: { label: 'Next', text: 'Ready to start' },
     done_today: 0,
     apps: [app('stripe', 'Stripe', 'stripe', false), app('gmail', 'Gmail', 'google', true)],
     missing_apps: [app('stripe', 'Stripe', 'stripe', false)],

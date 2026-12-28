@@ -7,7 +7,7 @@
  * Browser, Canvas and Mobile views, the floating status pill, Take over and
  * Hand back). This file is what Home adds: whose Workspace it is, their
  * main action at the end of the row (a round Stop or Resume, else a small
- * labelled Start, Start again, Connect or Retry reset; the page's own
+ * labelled Start, Start again, Connect an AI model or Retry reset; the page's own
  * header says who they are), their Canvas board, and the pill toast.
  *
  * Open, width and tab persist (state/homeStore); the left edge drags from
@@ -63,10 +63,10 @@ function HomeDockButtons() {
 
 /** Their main action (useEmployeeControl), named in its title: a round
  *  Stop, or a round Resume, the invert primary as starting them is; Start, Start again,
- *  Connect and Retry reset small and labelled (PrimaryActionButton, which
+ *  Connect an AI model and Retry reset small and labelled (PrimaryActionButton, which
  *  shows nothing where Home has no action for them). */
-function DockAction({ employee, onConnect }: { employee: EmployeeSummary; onConnect: (providerId: string) => void }) {
-  const control = useEmployeeControl(employee, onConnect);
+function DockAction({ employee }: { employee: EmployeeSummary }) {
+  const control = useEmployeeControl(employee);
   const { kind } = control.view.primary;
   if (kind === 'pause') {
     return (
@@ -128,7 +128,7 @@ function CanvasTab({ employee }: { employee: EmployeeSummary }) {
 }
 
 /** One employee's Workspace: the shared view, with what Home knows of them. */
-function EmployeeWorkspace({ employee, visible, onConnect }: { employee: EmployeeSummary; visible: boolean; onConnect: (providerId: string) => void }) {
+function EmployeeWorkspace({ employee, visible }: { employee: EmployeeSummary; visible: boolean }) {
   const tab = useHomeStore((s) => s.workspaceTab);
   const setTab = useHomeStore((s) => s.setWorkspaceTab);
   const wide = useHomeStore((s) => s.workspaceWide);
@@ -146,7 +146,7 @@ function EmployeeWorkspace({ employee, visible, onConnect }: { employee: Employe
       tab={tab}
       onTabChange={setTab}
       visible={visible}
-      action={<DockAction employee={employee} onConnect={onConnect} />}
+      action={<DockAction employee={employee} />}
       wide={wide}
       onToggleWide={toggleWide}
       onClose={close}
@@ -176,8 +176,7 @@ function NoEmployee({ status }: { status: 'pending' | 'error' | 'success' }) {
   );
 }
 
-/** `onConnect`: opens an app's connect dialog, for a main action that connects one. */
-export function WorkspaceDock({ onConnect }: { onConnect: (providerId: string) => void }) {
+export function WorkspaceDock() {
   const open = useHomeStore((s) => s.workspaceOpen);
   const width = useHomeDockWidth();
   const workspaceFor = useHomeStore((s) => s.workspaceFor);
@@ -189,7 +188,7 @@ export function WorkspaceDock({ onConnect }: { onConnect: (providerId: string) =
 
   return (
     <WorkspaceDockShell open={open} width={width} onWidth={setWidth} onResizing={setResizing}>
-      {employee ? <EmployeeWorkspace employee={employee} visible={open} onConnect={onConnect} /> : <NoEmployee status={team.status} />}
+      {employee ? <EmployeeWorkspace employee={employee} visible={open} /> : <NoEmployee status={team.status} />}
     </WorkspaceDockShell>
   );
 }

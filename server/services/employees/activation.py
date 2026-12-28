@@ -25,7 +25,7 @@ async def activate_pending(database: Any, workflow_id: str | None = None) -> Non
         from services.employees.store import get_by_workflow
         employee = await get_by_workflow(database, intent.workflow_id)
         team_issue = team_runtime_error() if employee and employee.team_plan else None
-        blocked = team_issue or ("missing_apps" if summary and summary.get("missing_apps") else None) or ("needs_ai" if not summary or summary.get("needs_ai") else None)
+        blocked = team_issue or ("needs_ai" if not summary or summary.get("needs_ai") else None)
         state, detail = "blocked", blocked
         if not blocked:
             from services.employees.start import heal_agent_models

@@ -1,9 +1,11 @@
 """``start_employee {workflow_id, expected_revision, idempotency_key}``.
 
 Starts an employee from its saved graph (the same Start the editor uses,
-through ``start_saved_workflow``), after two checks the editor does not
-make: every app it uses is connected (``missing_apps``), and an AI model
-is set up (``needs_ai``). Returns the start's control envelope.
+through ``start_saved_workflow``), after a check the editor does not make:
+an AI model is set up (``needs_ai``), since nothing can answer without one.
+An app that is not connected does not hold it: the employee asks for it
+when a tool needs it (services/approvals/connections.py). Returns the
+start's control envelope.
 
 An employee hired before any AI model existed, or whose model's provider
 has since been disconnected, is moved onto the model the owner has now,
@@ -98,8 +100,6 @@ async def handle_start_employee(data: Dict[str, Any], websocket: WebSocket) -> D
     summary = await get_employee_summary(database, workflow_id, auth_service=auth_service)
     if summary is None:
         return {"success": False, "error": "not_found", "workflow_id": workflow_id}
-    if summary["missing_apps"]:
-        return {"success": False, "error": "missing_apps", "missing_apps": summary["missing_apps"]}
     if summary["needs_ai"]:
         return {"success": False, "error": "needs_ai"}
     employee = await store.get_by_workflow(database, workflow_id)

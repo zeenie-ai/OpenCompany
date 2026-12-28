@@ -1,9 +1,9 @@
 """``hire_employee``: a setup becomes a saved, valid workflow with its
 employee row; a retry with the same key finds that employee; a changed
 payload under the same key is refused, and the same key while its first
-attempt is still building is busy; it starts on its own only when nothing
-is missing; and an app the graph leaves out never shows as one to
-connect."""
+attempt is still building is busy; it starts on its own once there is an AI
+model, whatever apps are not connected; and an app the graph leaves out
+never shows as one to connect."""
 
 from __future__ import annotations
 
@@ -319,13 +319,15 @@ async def test_scheduled_hire_with_disconnected_whatsapp_replies_to_each_transpo
         assert reply["request_id"] == request_id
         assert reply["operation_request_id"] == "hire-arjun"
         assert reply["employee"]["name"] == "Arjun"
-        assert reply["started"] is False
         assert any(app["app_id"] == "whatsapp" for app in reply["missing_apps"])
 
+    # WhatsApp holds nothing: they start, once.
+    assert replies[0]["started"] is True and replies[0]["activation_state"] == "starting"
     assert replies[1]["idempotent"] is True
     assert replies[0]["employee"]["workflow_id"] == replies[1]["employee"]["workflow_id"]
     assert len(await harness.database.get_all_workflows()) == 1
-    assert harness.starts == []
+    await asyncio.sleep(0)
+    assert [key for _workflow_id, _owner, key in harness.starts] == ["hire-arjun"]
 
 
 async def test_a_changed_payload_under_the_same_key_is_refused(harness):
@@ -462,5 +464,5 @@ async def test_an_app_that_spends_stays_while_they_ask_first(harness):
     assert not any("stays off" in warning for warning in result["warnings"])
     row = await store.get_by_workflow(harness.database, result["employee"]["workflow_id"])
     assert row.apps == ["stripe"]
-    # An app to connect first: they start once it is.
-    assert result["started"] is False
+    # Not connected yet: they start, and ask for it when a call needs it.
+    assert result["started"] is True

@@ -1,6 +1,6 @@
 /**
- * An employee's main action (Pause, Resume, Start, Retry reset, connect what
- * they are missing, or open them in Dev mode): the Workspace offers it at the
+ * An employee's main action (Pause, Resume, Start, Retry reset, connect an
+ * AI model, or open them in Dev mode): the Workspace offers it at the
  * end of its row of tabs, and their page's message box while they cannot
  * read messages.
  *
@@ -37,7 +37,6 @@ const SYNC_WAIT_MS = 4000;
 const CONTROL_ERRORS: Record<string, string> = {
   control_revision_conflict: 'That changed a moment ago. Try again.',
   monthly_budget_reached: 'They reached this month’s budget. Raise it in Settings > Billing, then resume.',
-  missing_apps: 'Connect the apps they use first.',
   needs_ai: 'Connect an AI model first.',
   team_temporal_required: 'Their team is saved, but team work is not ready on this installation. Ask your administrator to finish setup, then press Start again.',
   team_agent_workflow_required: 'Their team is saved, but team work is not ready on this installation. Ask your administrator to finish setup, then press Start again.',
@@ -65,7 +64,7 @@ export interface EmployeeControl {
   act: () => void;
 }
 
-export function useEmployeeControl(employee: EmployeeSummary, onConnect: (providerId: string) => void): EmployeeControl {
+export function useEmployeeControl(employee: EmployeeSummary): EmployeeControl {
   const pending = useWorkflowControlPending(employee.workflow_id);
   const view = presentEmployee(employee, pending);
   const actions = useWebSocketActions();
@@ -132,8 +131,7 @@ export function useEmployeeControl(employee: EmployeeSummary, onConnect: (provid
 
   const act = () => {
     const { primary } = view;
-    if (primary.kind === 'connect_app') onConnect(primary.app.provider_id);
-    else if (primary.kind === 'connect_ai') openConnectAI();
+    if (primary.kind === 'connect_ai') openConnectAI();
     else if (primary.kind === 'open_workflow') void enterDev({ workflowId: employee.workflow_id });
     else void control(primary.kind);
   };

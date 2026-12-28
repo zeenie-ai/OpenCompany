@@ -6,9 +6,10 @@
  *
  * What to act on lives above the message box, and only while there is
  * something to do: their main action while they cannot read messages
- * (Resume, Start, or connect what they are missing; useEmployeeControl),
- * Apply, and Help in browser while they wait for the owner there; the
- * drafts to check follow the conversation. Pausing them is the
+ * (Resume, Start, or connect an AI model; useEmployeeControl), Apply, Help
+ * in browser while they wait for the owner there, and Connect for an app
+ * that starts them; the drafts to check and the connections their work
+ * needs follow the conversation. Pausing them is the
  * Workspace's, which the header's Workspace button opens on the employee on
  * screen; the header's Dev switch opens their workflow.
  */
@@ -46,9 +47,9 @@ function EmployeePage({
   onConnect: (providerId: string) => void;
   onScrolledChange?: (scrolled: boolean) => void;
 }) {
-  const control = useEmployeeControl(employee, onConnect);
+  const control = useEmployeeControl(employee);
   useTaskSpike(employee);
-  return <EmployeeChat employee={employee} control={control} onScrolledChange={onScrolledChange} />;
+  return <EmployeeChat employee={employee} control={control} onConnect={onConnect} onScrolledChange={onScrolledChange} />;
 }
 
 export function EmployeeView({

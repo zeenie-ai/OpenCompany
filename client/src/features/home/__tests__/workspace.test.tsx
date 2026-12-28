@@ -142,7 +142,7 @@ function employee(patch: Record<string, unknown> = {}): EmployeeSummary {
   })!;
 }
 
-function renderWith(team: EmployeeSummary[], ui: ReactElement = <WorkspaceDock onConnect={vi.fn()} />) {
+function renderWith(team: EmployeeSummary[], ui: ReactElement = <WorkspaceDock />) {
   const sendOtherRequest = actions.sendRequest.getMockImplementation();
   actions.sendRequest.mockImplementation(async (type: string, data?: Record<string, unknown>) => {
     if (type === 'list_employees') return { success: true, employees: team };
@@ -489,7 +489,7 @@ describe('WorkspaceDock', () => {
     renderWith([employee({ control: running(4) })], (
       <>
         <input aria-label="Message Maya" />
-        <WorkspaceDock onConnect={vi.fn()} />
+        <WorkspaceDock />
       </>
     ));
     await userEvent.click(screen.getByRole('button', { name: 'Take over' }));

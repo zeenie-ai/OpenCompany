@@ -7,7 +7,7 @@
  *   and the hire glow once they run, then "{Name} · {Role}".
  * - How their start is going, on one line driven by what really happened,
  *   never by timers (firstDayLine). A start that did not go ahead says why,
- *   with their main action (connect what is missing, or Start) until the
+ *   with their main action (connect an AI model, or Start) until the
  *   conversation has a message; after that the line above the box offers it,
  *   since the strip scrolls away with the thread.
  * - Their status as the header says it, a dot and a label; Starting…

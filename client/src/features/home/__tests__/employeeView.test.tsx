@@ -110,13 +110,24 @@ describe('EmployeeView', () => {
     expect(screen.queryByText(/done today/)).not.toBeInTheDocument();
   });
 
-  it('connects the missing app through its provider', () => {
-    const whatsapp = { app_id: 'whatsapp', provider_id: 'whatsapp', name: 'WhatsApp', connected: false, supported: true };
+  it('says an app that starts them is not connected, and takes messages without it', () => {
+    const whatsapp = { app_id: 'whatsapp', provider_id: 'whatsapp', name: 'WhatsApp', connected: false, supported: true, starts: true };
     const { onConnect } = renderPage(
-      summary({ status: 'ready', talk: TALK_ON, apps: [whatsapp], missing_apps: [whatsapp] }, { state: 'never_started' }),
+      summary({ status: 'working', talk: TALK_ON, apps: [whatsapp], missing_apps: [whatsapp] }, { state: 'running' }),
     );
+    expect(screen.getByText('WhatsApp isn’t connected, so nothing there reaches Maya yet.')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Message Maya' })).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: 'Connect WhatsApp' }));
     expect(onConnect).toHaveBeenCalledWith('whatsapp');
+  });
+
+  it('does not name an app only their tools use, and starts them without it', async () => {
+    const stripe = { app_id: 'stripe', provider_id: 'stripe', name: 'Stripe', connected: false, supported: true, starts: false };
+    actions.startEmployee.mockResolvedValue(normalizeWorkflowControlStatus({ state: 'running', revision: 1, generation: 1 }, 'w1'));
+    renderPage(summary({ status: 'ready', talk: TALK_ON, apps: [stripe], missing_apps: [stripe] }, { state: 'never_started' }));
+    expect(screen.queryByText(/Stripe/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(actions.startEmployee).toHaveBeenCalledWith('w1', 0));
   });
 
   it('resumes with the summary’s revision and waits for the summary to catch up', async () => {

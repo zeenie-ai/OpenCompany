@@ -2,7 +2,7 @@
  * How an employee looks and what its main button does, from its summary.
  *
  * A table over server-decided fields: the server owns `status`, the task
- * text, `missing_apps`, `needs_ai` and the control capabilities; this only
+ * text, `needs_ai` and the control capabilities; this only
  * picks labels, colours and the primary action from them. It derives no new
  * rules. Two inputs are live: `answering`, one of the employee's nodes is
  * executing right now (data/liveTask `useAnswering`), and the Workspace's
@@ -12,7 +12,7 @@
  *
  * | State                                   | Pill (status tone)      |
  * |-----------------------------------------|-------------------------|
- * | pending_approvals > 0 or browser_request | Needs you (waiting)    |
+ * | waitingForOwner > 0 or browser_request  | Needs you (waiting)     |
  * | Start pressed, or control starting       | Starting… (ready)      |
  * | control resuming                         | Resuming… (ready)      |
  * | working and answering                    | Working (working, pulses) |
@@ -24,9 +24,12 @@
  * | Server state | Primary action                                       |
  * |--------------|------------------------------------------------------|
  * | working      | Pause                                                |
- * | ready        | Connect {App} / Connect AI / Start                   |
+ * | ready        | Connect AI / Start                                   |
  * | paused       | Resume                                               |
  * | attention    | Resume when possible; after a failure Start again (the server resets first); else Open in Dev mode |
+ *
+ * An app that is not connected never holds Start: the employee asks for it
+ * in the chat when a tool needs it (features/chat/approval).
  *
  * Whatever the status, a control still `resetting` (a Reset the server has
  * not finished, whose status reads `ready`) offers Retry reset first.
@@ -37,7 +40,7 @@
  * and cannot be sent otherwise.
  */
 
-import type { AppRef, EmployeeSummary } from './schemas';
+import type { EmployeeSummary } from './schemas';
 import type {
   WorkflowControlPendingMutation,
   WorkflowControlState,
@@ -54,7 +57,6 @@ export type PrimaryAction =
   | { kind: 'start'; again?: boolean }
   /** Retry reset: send a Reset the server has not finished again. */
   | { kind: 'reset' }
-  | { kind: 'connect_app'; app: AppRef }
   | { kind: 'connect_ai' }
   | { kind: 'open_workflow' };
 
@@ -74,13 +76,19 @@ const BUSY: Record<WorkflowControlPendingMutation['action'], string> = {
   reset: 'Resetting…',
 };
 
+/** What waits for the owner in the chat: drafts to check, and connections
+ *  their work needs. */
+export function waitingForOwner(employee: EmployeeSummary): number {
+  return employee.pending_approvals + employee.needed_connections;
+}
+
 /** The pill: the first row of the table above that matches. */
 function pillOf(
   employee: EmployeeSummary,
   pending: WorkflowControlPendingMutation | undefined,
   answering: boolean,
 ): { label: string; tone: StatusTone } {
-  if (employee.pending_approvals > 0 || employee.browser_request !== null) return { label: 'Needs you', tone: 'waiting' };
+  if (waitingForOwner(employee) > 0 || employee.browser_request !== null) return { label: 'Needs you', tone: 'waiting' };
   const { state } = employee.control;
   if (pending?.action === 'start' || state === 'starting') return { label: BUSY.start, tone: 'ready' };
   if (state === 'resuming') return { label: BUSY.resume, tone: 'ready' };
@@ -97,11 +105,9 @@ function pillOf(
   }
 }
 
-/** What starting needs first: an app to connect, or an AI model. */
+/** What starting needs first: an AI model, since nothing can answer without one. */
 function startBlocker(employee: EmployeeSummary): PrimaryAction | null {
-  if (employee.missing_apps.length > 0) return { kind: 'connect_app', app: employee.missing_apps[0] };
-  if (employee.needs_ai) return { kind: 'connect_ai' };
-  return null;
+  return employee.needs_ai ? { kind: 'connect_ai' } : null;
 }
 
 function primaryAction(employee: EmployeeSummary): PrimaryAction {
@@ -161,8 +167,6 @@ export function primaryActionLabel(action: PrimaryAction): string {
       return action.again ? 'Start again' : 'Start';
     case 'reset':
       return 'Retry reset';
-    case 'connect_app':
-      return `Connect ${action.app.name}`;
     case 'connect_ai':
       return 'Connect an AI model';
     case 'open_workflow':
@@ -245,8 +249,8 @@ export function stateNoticeText(mode: TalkMode, name: string): string | null {
 
 /** Where a new hire's start is (employee/FirstDay): `ready` once they run,
  *  `starting` while the start is under way (the hire started them, and
- *  their activation has not settled: held for something to connect,
- *  failed, or gone through), `stopped` when it did not go ahead. */
+ *  their activation has not settled: held for an AI model, failed, or
+ *  gone through), `stopped` when it did not go ahead. */
 export type FirstDayPhase = 'starting' | 'ready' | 'stopped';
 
 export function firstDayPhase(employee: EmployeeSummary, started: boolean): FirstDayPhase {
@@ -261,7 +265,6 @@ export function firstDayPhase(employee: EmployeeSummary, started: boolean): Firs
 
 /** Why a new hire is not running, beside their main action. */
 export function firstDayNote(employee: EmployeeSummary): string | null {
-  if (employee.missing_apps.length > 0) return `${employee.missing_apps[0].name} isn’t connected yet.`;
   if (employee.needs_ai) return 'Connect an AI model first.';
   // Only the hire's own start: one that failed after they ran gets the usual line.
   if (employee.activation_state === 'failed' || (employee.control.state === 'failed' && employee.activation_state !== 'running')) {

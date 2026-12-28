@@ -19,6 +19,7 @@ import {
   STATUS_PILL_CLASS,
   talkMode,
   talkNoticeText,
+  waitingForOwner,
   workspaceStatus,
 } from '../data/presentation';
 import { parseEmployee, type EmployeeSummary } from '../data/schemas';
@@ -75,31 +76,41 @@ describe('presentEmployee', () => {
     expect(primaryActionLabel(view.primary)).toBe('Start again');
   });
 
-  it('asks for what a failed employee is missing before starting it again', () => {
-    const view = presentEmployee(employee({ status: 'attention', missing_apps: [whatsapp] }, { state: 'failed', can_resume: false }));
-    expect(view.primary.kind).toBe('connect_app');
+  it('asks a failed employee for an AI model before starting it again', () => {
+    const view = presentEmployee(employee({ status: 'attention', needs_ai: true }, { state: 'failed', can_resume: false }));
+    expect(view.primary.kind).toBe('connect_ai');
   });
 
-  it('offers Retry reset while a Reset waits, before an app to connect', () => {
-    const view = presentEmployee(employee({ status: 'ready', missing_apps: [whatsapp] }, { state: 'resetting' }));
+  it('offers Retry reset while a Reset waits, before an AI model to connect', () => {
+    const view = presentEmployee(employee({ status: 'ready', needs_ai: true }, { state: 'resetting' }));
     expect(view.primary).toEqual({ kind: 'reset' });
     expect(primaryActionLabel(view.primary)).toBe('Retry reset');
   });
 
-  it('asks to connect the first missing app before anything else', () => {
-    const view = presentEmployee(employee({ status: 'ready', missing_apps: [whatsapp], needs_ai: true }));
-    expect(view.primary).toEqual({ kind: 'connect_app', app: expect.objectContaining({ name: 'WhatsApp' }) });
-    expect(primaryActionLabel(view.primary)).toBe('Connect WhatsApp');
+  it('starts them while an app is not connected', () => {
+    const ready = presentEmployee(employee({ status: 'ready', missing_apps: [{ ...whatsapp, starts: true }] }));
+    expect(ready.primary).toEqual({ kind: 'start' });
+    const failed = presentEmployee(employee({ status: 'attention', missing_apps: [whatsapp] }, { state: 'failed', can_resume: false }));
+    expect(failed.primary).toEqual({ kind: 'start', again: true });
   });
 
-  it('then asks for an AI model', () => {
-    const view = presentEmployee(employee({ status: 'ready', needs_ai: true }));
+  it('asks for an AI model first', () => {
+    const view = presentEmployee(employee({ status: 'ready', needs_ai: true, missing_apps: [whatsapp] }));
     expect(view.primary.kind).toBe('connect_ai');
     expect(primaryActionLabel(view.primary)).toBe('Connect an AI model');
   });
 
   it('says Needs you while drafts wait, whatever the status', () => {
     expect(presentEmployee(employee({ status: 'working', pending_approvals: 2 }, { state: 'running' })).pill).toEqual({
+      label: 'Needs you',
+      tone: 'waiting',
+    });
+  });
+
+  it('says Needs you while their work needs a connection, and counts it with the drafts', () => {
+    const waiting = employee({ status: 'working', pending_approvals: 1, needed_connections: 2 }, { state: 'running' });
+    expect(waitingForOwner(waiting)).toBe(3);
+    expect(presentEmployee(employee({ status: 'working', needed_connections: 1 }, { state: 'running' })).pill).toEqual({
       label: 'Needs you',
       tone: 'waiting',
     });
@@ -185,10 +196,10 @@ describe('a new hire’s first day', () => {
     [{ state: 'starting' }, {}, true, 'starting'],
     // Hired and started by the hire: no control row yet.
     [{ state: 'never_started' }, { activation_state: 'saved' }, true, 'starting'],
-    // The start was held for something to connect, or failed.
+    // The start was held for an AI model, or failed.
     [{ state: 'never_started' }, { activation_state: 'blocked' }, true, 'stopped'],
     [{ state: 'never_started' }, { activation_state: 'failed' }, true, 'stopped'],
-    // The hire did not start them (something was missing).
+    // The hire did not start them (there was no AI model).
     [{ state: 'never_started' }, { activation_state: 'saved' }, false, 'stopped'],
     [{ state: 'failed' }, {}, true, 'stopped'],
     // A Reset after the hire's start went through: nothing is under way.
@@ -198,7 +209,8 @@ describe('a new hire’s first day', () => {
   });
 
   it('says why they are not running', () => {
-    expect(firstDayNote(employee({ missing_apps: [whatsapp] }))).toBe('WhatsApp isn’t connected yet.');
+    // An app that is not connected is not why.
+    expect(firstDayNote(employee({ missing_apps: [whatsapp] }))).toBe('Maya isn’t running.');
     expect(firstDayNote(employee({ needs_ai: true }))).toBe('Connect an AI model first.');
     expect(firstDayNote(employee({ activation_state: 'failed' }))).toBe('Maya couldn’t start.');
     expect(firstDayNote(employee({}, { state: 'failed' }))).toBe('Maya couldn’t start.');
@@ -214,7 +226,7 @@ describe('a new hire’s first day', () => {
     expect(firstDayLine(employee(talking, { state: 'running' }), 'ready', null)).toBe('Ready to talk');
     // Without Talk they cannot be talked to, only run.
     expect(firstDayLine(employee({}, { state: 'running' }), 'ready', 6)).toBe('Maya is running · 6 blocks');
-    expect(firstDayLine(employee({ missing_apps: [whatsapp] }), 'stopped', 6)).toBe('WhatsApp isn’t connected yet.');
+    expect(firstDayLine(employee({ needs_ai: true }), 'stopped', 6)).toBe('Connect an AI model first.');
     expect(firstDayLine(employee({}, { state: 'paused' }), 'stopped', 6)).toBe('Maya is paused.');
   });
 });

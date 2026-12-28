@@ -30,7 +30,7 @@ import { cn } from '@/lib/utils';
 import { getDefaultEmployeeAvatar } from '../data/avatars';
 import { useEmployeesQuery } from '../data/employees';
 import { useAnswering } from '../data/liveTask';
-import { presentEmployee } from '../data/presentation';
+import { presentEmployee, waitingForOwner } from '../data/presentation';
 import { useOwnerSettings } from '../data/profile';
 import type { EmployeeSummary } from '../data/schemas';
 import { useHomeStore } from '../state/homeStore';
@@ -154,12 +154,12 @@ function EmployeeRow({
             )}
           </span>
         </span>
-        {employee.pending_approvals > 0 && (
+        {waitingForOwner(employee) > 0 && (
           <span
             className="grid h-5 min-w-5 shrink-0 place-items-center rounded-pill border border-status-waiting-border bg-status-waiting-fill px-1.5 font-mono text-2xs font-semibold text-status-waiting-ink"
-            aria-label={`${employee.pending_approvals} waiting for you`}
+            aria-label={`${waitingForOwner(employee)} waiting for you`}
           >
-            {employee.pending_approvals}
+            {waitingForOwner(employee)}
           </span>
         )}
       </button>

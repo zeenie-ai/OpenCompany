@@ -112,7 +112,7 @@ function renderChat({ strict = false }: { strict?: boolean } = {}) {
   const view = presentEmployee(summary);
   const chat = (
     <QueryClientProvider client={client}>
-      <EmployeeChat employee={summary} control={{ view, label: 'Start', busy: false, act: vi.fn() }} />
+      <EmployeeChat employee={summary} control={{ view, label: 'Start', busy: false, act: vi.fn() }} onConnect={vi.fn()} />
     </QueryClientProvider>
   );
   render(strict ? <StrictMode>{chat}</StrictMode> : chat);

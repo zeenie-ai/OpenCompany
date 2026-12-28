@@ -63,12 +63,12 @@ class GraphIndex:
     def has_agent(self) -> bool:
         return bool(self.agent_ids)
 
+    def trigger_apps(self) -> Tuple[AppSpec, ...]:
+        """The apps whose events start the employee, in graph order."""
+        return tuple(app for app in map(app_for_node_type, self.trigger_types) if app is not None)
+
     def primary_trigger_app(self) -> Optional[AppSpec]:
-        for trigger_type in self.trigger_types:
-            app = app_for_node_type(trigger_type)
-            if app is not None:
-                return app
-        return None
+        return next(iter(self.trigger_apps()), None)
 
 
 def index_graph(graph: Optional[Mapping[str, Any]]) -> GraphIndex:

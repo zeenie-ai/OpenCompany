@@ -73,7 +73,7 @@ function renderChat(summary: EmployeeSummary) {
   const view = (next: EmployeeSummary) => (
     <QueryClientProvider client={client}>
       <TeamSubscription />
-      <EmployeeChat employee={next} control={controlFor(next)} />
+      <EmployeeChat employee={next} control={controlFor(next)} onConnect={vi.fn()} />
     </QueryClientProvider>
   );
   const utils = render(view(summary));

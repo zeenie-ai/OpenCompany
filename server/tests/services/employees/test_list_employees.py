@@ -170,8 +170,10 @@ async def test_a_hired_employee_waiting_on_an_app(real_database):
     assert summary["derived"] is False
     assert summary["status"] == "ready"
     assert summary["needs_ai"] is False
-    assert [a["app_id"] for a in summary["missing_apps"]] == ["whatsapp"]
-    assert summary["task"] == {"label": "Next", "text": "Connect WhatsApp to start"}
+    # Not connected yet, which holds nothing back. Its messages start her,
+    # so the page says they do not reach her.
+    assert [(a["app_id"], a["starts"]) for a in summary["missing_apps"]] == [("whatsapp", True)]
+    assert summary["task"] == {"label": "Next", "text": "Ready to start"}
     assert summary["watch_node_ids"] == ["1:aiAgent:1", "1:writeTodos:1"]
     assert summary["control"]["state"] == "never_started"
     assert summary["control"]["can_start"] is True
@@ -220,9 +222,51 @@ async def test_status_follows_the_latest_control_generation(real_database):
     await control(real_database, "3", "running", generation=2)
     summary = await get_employee_summary(real_database, "3", auth_service=FakeAuth(keys={"openai"}))
     assert summary["status"] == "working"
-    assert summary["task"] == {"label": "Now", "text": "Waiting for new WhatsApp messages"}
     assert summary["control"]["can_pause"] is True
     assert summary["control"]["generation"] == 2
+
+
+async def test_a_running_employee_waits_for_an_app_only_once_it_is_connected(real_database):
+    telegram = node("3:telegramReceive:1", "telegramReceive")
+    agent = node("3:aiAgent:1", "aiAgent", "Maya")
+    await save(real_database, "3", "Maya", graph(telegram, agent))
+    await control(real_database, "3", "running")
+
+    async def task(*keys):
+        return (await get_employee_summary(real_database, "3", auth_service=FakeAuth(keys={"openai", *keys})))["task"]
+
+    assert await task("telegram") == {"label": "Now", "text": "Waiting for new Telegram messages"}
+    assert await task() == {"label": "Now", "text": "Waiting for you to connect Telegram"}
+    # The owner's messages reach them all the same.
+    await save(real_database, "3", "Maya", graph(telegram, node("3:chatTrigger:1", "chatTrigger"), agent))
+    assert await task() == {"label": "Now", "text": "Waiting for your messages"}
+
+
+async def test_a_connection_their_work_needs_is_the_task(real_database):
+    from services.approvals import store as approvals
+
+    async def needs(provider_id, workflow_id="3"):
+        await approvals.get_or_create(
+            real_database,
+            idempotency_key=f"n:{workflow_id}:1:{provider_id}:0",
+            fields={"owner_id": "owner", "workflow_id": workflow_id, "node_id": "3:aiAgent:1", "generation": 1, "kind": "connection",
+                    "channel": provider_id, "args": {"provider_id": provider_id, "reason": "missing"}},
+        )
+
+    await save(real_database, "3", "Maya", RECEPTIONIST)
+    await save(real_database, "4", "Ravi", RECEPTIONIST)
+    await control(real_database, "3", "running")
+    auth = FakeAuth(keys={"openai"})
+    await needs("gmail")
+    summary = await get_employee_summary(real_database, "3", auth_service=auth)
+    # Not a draft to check.
+    assert (summary["needed_connections"], summary["pending_approvals"]) == (1, 0)
+    assert summary["task"] == {"label": "Waiting", "text": "Needs an app connected"}
+
+    await needs("stripe")
+    listed = {row["workflow_id"]: row for row in await list_employee_summaries(real_database, auth_service=auth)}
+    assert listed["3"]["task"] == {"label": "Waiting", "text": "Needs 2 apps connected"}
+    assert (listed["3"]["needed_connections"], listed["4"]["needed_connections"]) == (2, 0)
 
 
 @pytest.mark.parametrize(
@@ -241,8 +285,8 @@ async def test_needs_ai_when_no_model_provider_is_usable(real_database):
     await save(real_database, "5", "Maya", RECEPTIONIST)
     summary = await get_employee_summary(real_database, "5", auth_service=FakeAuth(keys={"whatsapp"}))
     assert summary["needs_ai"] is True
-    # Apps are still reported; only then does the AI nudge show.
-    assert summary["task"]["text"] == "Connect WhatsApp to start"
+    # The one thing a start waits for, whatever apps are not connected.
+    assert summary["task"]["text"] == "Connect an AI model to start"
     summary = await get_employee_summary(real_database, "5", auth_service=FakeAuth(keys={"ollama"}))
     assert summary["needs_ai"] is False
 
@@ -425,8 +469,8 @@ async def test_asking_first(real_database):
 
 
 async def test_a_hired_employees_apps_are_the_ones_its_graph_uses(real_database):
-    # Hired naming Stripe, which asking first left out of the graph: no
-    # phantom "Connect Stripe to start".
+    # Hired naming Stripe, which asking first left out of the graph: it is
+    # not an app to connect.
     await save(real_database, "30", "Maya", RECEPTIONIST)
     await hire(real_database, "30", apps=["whatsapp", "stripe"])
     summary = await get_employee_summary(real_database, "30", auth_service=FakeAuth(keys={"openai"}))

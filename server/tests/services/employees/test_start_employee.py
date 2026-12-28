@@ -99,10 +99,14 @@ def summary(**patch):
     return {"workflow_id": "7", "missing_apps": [], "needs_ai": False, **patch}
 
 
-async def test_missing_apps_and_ai_are_refused(harness):
+async def test_an_app_that_is_not_connected_does_not_hold_the_start(harness):
     harness.summary = summary(missing_apps=[{"name": "WhatsApp"}])
     result = await start.handle_start_employee({"workflow_id": "7", "expected_revision": 0}, SOCKET)
-    assert result == {"success": False, "error": "missing_apps", "missing_apps": [{"name": "WhatsApp"}]}
+    assert result["success"] is True
+    assert [workflow_id for workflow_id, _ in harness.starts] == ["7"]
+
+
+async def test_no_ai_model_and_no_employee_are_refused(harness):
     harness.summary = summary(needs_ai=True)
     assert (await start.handle_start_employee({"workflow_id": "7"}, SOCKET))["error"] == "needs_ai"
     harness.summary = None

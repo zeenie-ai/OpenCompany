@@ -46,8 +46,6 @@ const PLAN = [
 
 const MORNING = { id: 1, role: 'user', message: 'Morning!', timestamp: new Date(2026, 9, 9, 9).toISOString(), run_key: 'g1' };
 
-const whatsapp = { app_id: 'whatsapp', provider_id: 'whatsapp', name: 'WhatsApp', connected: false, supported: true };
-
 function employee(state: string, patch: Wire = {}): EmployeeSummary {
   return parseEmployee({
     workflow_id: 'w1',
@@ -73,7 +71,7 @@ function renderPage(summary: EmployeeSummary) {
   client.setQueryData(EMPLOYEES_QUERY_KEY, [summary]);
   const view = (next: EmployeeSummary) => (
     <QueryClientProvider client={client}>
-      <EmployeeChat employee={next} control={controlFor(next)} />
+      <EmployeeChat employee={next} control={controlFor(next)} onConnect={vi.fn()} />
     </QueryClientProvider>
   );
   const utils = render(view(summary));
@@ -141,11 +139,11 @@ describe('a new hire’s first day', () => {
 
   it('says what to connect when the hire could not start them, and only once', async () => {
     useHomeStore.setState({ firstDays: { w1: { started: false, nodeCount: 9 } } });
-    renderPage(employee('never_started', { status: 'ready', missing_apps: [whatsapp], activation_state: 'blocked' }));
+    renderPage(employee('never_started', { status: 'ready', needs_ai: true, activation_state: 'blocked' }));
     const day = await strip();
-    expect(within(day).getByText('WhatsApp isn’t connected yet.')).toBeInTheDocument();
+    expect(within(day).getByText('Connect an AI model first.')).toBeInTheDocument();
     // Connecting is not starting them: a neutral button.
-    expect(within(day).getByRole('button', { name: 'Connect WhatsApp' })).not.toHaveClass('bg-action-run-soft');
+    expect(within(day).getByRole('button', { name: 'Connect an AI model' })).toHaveAttribute('data-variant', 'quiet');
     expect(within(day).getByText('Not started')).toBeInTheDocument();
     // The strip says it, so the line above the box does not.
     expect(screen.queryByText('Maya isn’t running.')).not.toBeInTheDocument();

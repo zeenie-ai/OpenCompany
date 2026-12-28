@@ -19,6 +19,12 @@ live node activity on the task line and maps status to a pill.
 Talking to the employee (``talk``: state and the agent that answers,
 talk.py) reads the running generation's graph while one is live, since its
 node ids are the ones that report status; otherwise the saved graph.
+``missing_apps`` are the apps the employee uses that are not connected.
+They hold nothing back: a tool that needs one asks for it in the chat,
+which ``needed_connections`` counts. An app whose ``starts`` is true has a
+trigger in the graph, so until it is connected nothing that happens there
+reaches the employee; the page says so.
+
 ``pending_changes`` says the saved graph would run differently from the
 live generation (a tool added in Talk, an edit in Dev mode), so a restart
 ("Apply") is waiting.
@@ -138,11 +144,14 @@ def _trigger_text(employee: Any, graph: GraphIndex) -> str:
 _WAITING_FOR_OWNER = "Waiting for your messages"
 
 
-def _waiting_text(employee: Any, graph: GraphIndex) -> str:
+def _waiting_text(employee: Any, graph: GraphIndex, missing: List[Dict[str, Any]]) -> str:
     trigger = getattr(employee, "trigger", None) or {}
     kind = trigger.get("kind") if isinstance(trigger, Mapping) else None
     app = get_app(str(trigger.get("app") or "")) if kind == "app_event" else None
     app = app or graph.primary_trigger_app()
+    if app is not None and any(ref["app_id"] == app.id for ref in missing):
+        # Nothing can come from there yet: they work on what the owner sends.
+        return _WAITING_FOR_OWNER if CHAT_TRIGGER_TYPE in graph.trigger_types else f"Waiting for you to connect {app.name}"
     if app is not None and app.phrase("waiting"):
         return app.phrase("waiting")
     if kind == "schedule":
@@ -209,6 +218,7 @@ def _task(
     *,
     control: Mapping[str, Any],
     pending: int,
+    needed: int,
     missing: List[Dict[str, Any]],
     needs_ai: bool,
     employee: Any,
@@ -223,15 +233,15 @@ def _task(
         return {"label": "Waiting", "text": _BROWSER_REQUEST_TEXT.get(browser_request["reason"], "Needs your help in the browser")}
     if pending > 0:
         return {"label": "Waiting", "text": f"{pending} {_plural(pending, 'draft is', 'drafts are')} waiting for you to check"}
+    if needed > 0:
+        return {"label": "Waiting", "text": f"Needs {_plural(needed, 'an app', f'{needed} apps')} connected"}
     if status == "working":
-        text = _waiting_text(employee, graph)
+        text = _waiting_text(employee, graph, missing)
         return None if talk_on and text == _WAITING_FOR_OWNER else {"label": "Now", "text": text}
     if status == "attention":
         return {"label": "Paused", "text": _attention_text(control)}
     if status == "paused":
         return {"label": "Paused", "text": "Paused. Resume to pick up where they left off."}
-    if missing:
-        return {"label": "Next", "text": f"Connect {missing[0]['name']} to start"}
     if needs_ai:
         return {"label": "Next", "text": "Connect an AI model to start"}
     return {"label": "Next", "text": "Ready to start"}
@@ -322,6 +332,7 @@ async def _summary(
     connections: Connections,
     needs_ai: bool,
     pending: int,
+    needed: int,
     done_today: int,
     activation_state: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -329,7 +340,8 @@ async def _summary(
 
     control = serialize_control(control_row)
     control.setdefault("workflow_id", workflow.id)
-    apps = [await connections.app_ref(app) for app in await _apps(graph, parameters, connections)]
+    starting = {app.id for app in graph.trigger_apps()}
+    apps = [{**await connections.app_ref(app), "starts": app.id in starting} for app in await _apps(graph, parameters, connections)]
     missing = [ref for ref in apps if not ref["connected"]]
     status = _status(control)
     roles = getattr(employee, "node_roles", None) or {}
@@ -358,6 +370,7 @@ async def _summary(
             status,
             control=control,
             pending=pending,
+            needed=needed,
             missing=missing,
             needs_ai=needs_ai,
             employee=employee,
@@ -367,6 +380,8 @@ async def _summary(
         ),
         "done_today": done_today,
         "pending_approvals": pending,
+        #: Cards in the chat asking for a connection their work needs.
+        "needed_connections": needed,
         "apps": apps,
         "missing_apps": missing,
         "unsupported_apps": list(getattr(employee, "unsupported_apps", None) or []),
@@ -406,6 +421,17 @@ async def _pending_counts(database: Any, workflow_ids: Iterable[str]) -> Dict[st
         return await pending_approvals_by_workflow(database, workflow_ids)
     except Exception:
         logger.warning("Could not count waiting drafts", exc_info=True)
+        return {}
+
+
+async def _needed_counts(database: Any, workflow_ids: Iterable[str]) -> Dict[str, int]:
+    """Connections their work needs, per workflow (the cards in the chat)."""
+    from services.approvals.queries import needed_connections_by_workflow
+
+    try:
+        return await needed_connections_by_workflow(database, workflow_ids)
+    except Exception:
+        logger.warning("Could not count needed connections", exc_info=True)
         return {}
 
 
@@ -503,6 +529,7 @@ async def list_employee_summaries(database: Any, *, auth_service: Any, owner_id:
         ids = [workflow.id for workflow in workflows]
     controls = await database.list_latest_workflow_controls(ids)
     pending = await _pending_counts(database, ids)
+    needed = await _needed_counts(database, ids)
     done = await _done_today(database, ids)
     activations = await _activation_states(database, ids)
     graphs = {workflow.id: index_graph(getattr(workflow, "data", None)) for workflow in workflows}
@@ -524,6 +551,7 @@ async def list_employee_summaries(database: Any, *, auth_service: Any, owner_id:
             connections=connections,
             needs_ai=needs_ai,
             pending=pending.get(workflow.id, 0),
+            needed=needed.get(workflow.id, 0),
             done_today=done.get(workflow.id, 0),
             activation_state=activations.get(workflow.id),
         ))
@@ -537,6 +565,7 @@ async def _load_one(database: Any, workflow_id: str, *, auth_service: Any) -> Op
     employee = await store.get_by_workflow(database, workflow_id)
     control = await database.get_latest_workflow_control(workflow_id)
     pending = await _pending_counts(database, [workflow_id])
+    needed = await _needed_counts(database, [workflow_id])
     done = await _done_today(database, [workflow_id])
     activations = await _activation_states(database, [workflow_id])
     connections = Connections(auth_service, principal=employee_owner(workflow, employee))
@@ -550,6 +579,7 @@ async def _load_one(database: Any, workflow_id: str, *, auth_service: Any) -> Op
         connections=connections,
         needs_ai=not await connections.has_ai(),
         pending=pending.get(workflow_id, 0),
+        needed=needed.get(workflow_id, 0),
         done_today=done.get(workflow_id, 0),
         activation_state=activations.get(workflow_id),
     )

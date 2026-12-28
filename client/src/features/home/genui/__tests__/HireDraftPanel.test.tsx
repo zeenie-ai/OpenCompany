@@ -271,7 +271,7 @@ describe('HireDraftPanel', () => {
     useDraftStore.setState({ job: 'Monitor Bangalore weather and send a daily forecast to WhatsApp' });
     sendRequest.mockImplementation((_type: string, payload: Record<string, unknown>) => Promise.resolve(hired({
       type: 'hire_employee_result', request_id: 'wire-hire-arjun', operation_request_id: payload.idempotency_key,
-      started: false, activation_state: 'blocked',
+      started: true, activation_state: 'starting',
       employee: { workflow_id: 'arjun-workflow', name: 'Arjun', role: 'Weather Reporter', status: 'ready', control: {}, revision: 1 },
       missing_apps: [{ app_id: 'whatsapp', name: 'WhatsApp', connected: false }],
     })));
@@ -280,8 +280,8 @@ describe('HireDraftPanel', () => {
     await act(async () => { fireEvent.click(hire); });
     await waitFor(() => expect(useHomeStore.getState().view).toEqual({ kind: 'employee', workflowId: 'arjun-workflow' }));
     expect(useDraftStore.getState()).toMatchObject({ status: 'idle', hiring: false });
-    // A hire held for WhatsApp did not start them; the first day says why.
-    expect(useHomeStore.getState().firstDays['arjun-workflow']).toEqual({ started: false, nodeCount: 14 });
+    // WhatsApp is not connected yet, and they start all the same.
+    expect(useHomeStore.getState().firstDays['arjun-workflow']).toEqual({ started: true, nodeCount: 14 });
     expect(sendRequest).toHaveBeenCalledWith('hire_employee', expect.objectContaining({
       name: 'Arjun', trigger: { kind: 'schedule', every: 'day', at: '08:00' }, rules: expect.objectContaining({ ask_first: true }),
     }), expect.any(Number));
