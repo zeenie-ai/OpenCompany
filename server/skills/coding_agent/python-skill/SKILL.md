@@ -1,58 +1,74 @@
 ---
 name: python-skill
-description: Execute Python code for calculations, data processing, and automation. Access to math, json, datetime, collections, and more.
+description: Run Python in a sandbox for calculations, dates, parsing and data processing. Standard-library imports work, and the workflow's files can be read.
 allowed-tools: "python_executor"
 metadata:
   author: opencompany
-  version: "1.0"
+  version: "2.0"
   category: code
 
 ---
 
 # Python Code Execution Tool
 
-Execute Python code for calculations, data processing, and automation tasks.
+Run Python for calculations, date work, parsing and data processing.
 
 ## How It Works
 
-This skill provides instructions for the **Python Executor** tool node. Connect the **Python Executor** node to Zeenie's `input-tools` handle to enable Python code execution.
+Connect the **Python Executor** node to an agent's `input-tools` handle. The agent then calls the `python_code` tool.
+
+The code runs in a sandbox, in a process of its own. It covers everyday Python, but it is a subset: when a statement or a module is not supported, the error names it, and that part has to be written another way.
 
 ## python_code Tool
 
-Execute Python code and return results.
-
 ### Schema Fields
 
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| code | string | Yes | Python code to execute |
+| Field | Type | Required | Default | Description |
+|-------|------|----------|---------|-------------|
+| code | string | Yes | - | Python code to run |
+| timeout | int | No | 30 | Seconds before the script is stopped (1 to 600) |
+| max_memory_mb | int | No | 256 | Memory the script may use, in MB (16 to 2048) |
+| capabilities | string[] | No | `[]` | Extra access: `workspace_write`, `http_get` |
 
-### Available Libraries
+### Imports
 
-All modules below are **pre-injected as names** in the sandbox. **Do not use `import` statements** — they will fail (`ImportError: __import__ not found`). Reference each name directly.
+Standard-library modules import as usual, among them `json`, `re`, `math`, `datetime`, `collections`, `itertools`, `functools`, `statistics`, `csv`, `base64`, `hashlib`, `random`, `time`, `decimal` and `pathlib`.
 
-| Name | Reference Style | Description |
-|------|-----------------|-------------|
-| `math` | `math.sqrt(2)` | Mathematical functions |
-| `json` | `json.loads(s)` / `json.dumps(d)` | JSON encoding/decoding |
-| `datetime` | `datetime.datetime.now()` (the **module**) | Date/time module |
-| `timedelta` | `timedelta(days=30)` | Duration class (already unwrapped) |
-| `re` | `re.findall(pat, text)` | Regular expressions |
-| `random` | `random.randint(1, 10)` | Random number generation |
-| `Counter` | `Counter(items)` | Count hashable objects (already unwrapped) |
-| `defaultdict` | `defaultdict(list)` | Dictionary with defaults (already unwrapped) |
+Pip packages such as `requests`, `pandas` and `numpy` do not exist here, and a few standard modules are missing. An import that is not available fails with `ModuleNotFoundError`.
 
-### Built-in Variables
+These names also work without an import: `math`, `json`, `datetime` (the module), `timedelta`, `re`, `random`, `Counter`, `defaultdict`.
+
+### Variables
 
 | Variable | Description |
 |----------|-------------|
 | `input_data` | Data from connected workflow nodes (dict) |
 | `output` | Set this to return a result |
+| `workspace_dir` | `/workspace`, the folder the workflow's files are in |
 
-### Output Methods
+### Returning a Result
 
-1. **Set `output` variable**: Returns structured data to the workflow
-2. **Use `print()`**: Captured as console output
+1. Set `output`, or end the script with an expression.
+2. Use `print()` for anything else worth reading. It is captured and returned.
+
+The result must be plain data: numbers, text, lists and dicts. Dates come back as ISO text.
+
+### Files
+
+The workflow's workspace files are readable on every call, by the same relative paths the file tools show: `open('reports/data.json')`, `os.listdir('.')`, `pathlib.Path('reports').glob('*.json')`.
+
+Writing a file needs `"capabilities": ["workspace_write"]`.
+
+### Web
+
+`"capabilities": ["http_get"]` adds one function, `http_get(url)`, which returns the text of a public web page:
+
+```python
+page = http_get('https://example.com')
+output = len(page)
+```
+
+There is no other network access.
 
 ### Examples
 
@@ -63,52 +79,60 @@ All modules below are **pre-injected as names** in the sandbox. **Do not use `im
 }
 ```
 
-**Calculate tip:**
-```json
-{
-  "code": "bill = 85.50\ntip_percent = 15\ntip = bill * (tip_percent / 100)\ntotal = bill + tip\nprint(f'Tip: ${tip:.2f}')\nprint(f'Total: ${total:.2f}')\noutput = {'tip': tip, 'total': total}"
-}
-```
-
-**Generate random numbers:**
-```json
-{
-  "code": "numbers = [random.randint(1, 100) for _ in range(5)]\nprint(f'Random numbers: {numbers}')\noutput = numbers"
-}
-```
-
 **Date calculations:**
 ```json
 {
-  "code": "today = datetime.datetime.now()\nfuture = today + timedelta(days=30)\nresult = f'{future.year:04d}-{future.month:02d}-{future.day:02d}'\nprint(f'30 days from now: {result}')\noutput = result"
+  "code": "import datetime\nday = datetime.date(2026, 3, 4)\nmonday = day - datetime.timedelta(days=day.weekday())\noutput = {'weekday': day.strftime('%A'), 'week_starts': monday.isoformat(), 'in_30_days': (day + datetime.timedelta(days=30)).strftime('%d %B %Y')}"
 }
 ```
 
-**Process data:**
+**Timestamps to dates:**
+```json
+{
+  "code": "import datetime\nstamps = [1700000000, 1700086400]\noutput = [datetime.datetime.fromtimestamp(stamp, datetime.timezone.utc).strftime('%Y-%m-%d %H:%M') for stamp in stamps]"
+}
+```
+
+**Process data from connected nodes:**
 ```json
 {
   "code": "data = input_data.get('numbers', [1, 2, 3, 4, 5])\ntotal = sum(data)\naverage = total / len(data)\nprint(f'Total: {total}, Average: {average}')\noutput = {'total': total, 'average': average}"
 }
 ```
 
-**Parse JSON:**
+**Statistics:**
 ```json
 {
-  "code": "json_str = '{\"name\": \"John\", \"age\": 30}'\ndata = json.loads(json_str)\nprint(f'Name: {data[\"name\"]}')\noutput = data"
+  "code": "import statistics\nscores = [23, 45, 67, 23, 89, 45, 23]\noutput = {'mean': round(statistics.mean(scores), 2), 'median': statistics.median(scores), 'mode': statistics.mode(scores)}"
 }
 ```
 
-**Count items:**
+**Parse JSON and count:**
 ```json
 {
-  "code": "items = ['apple', 'banana', 'apple', 'cherry', 'banana', 'apple']\ncounts = dict(Counter(items))\nprint(f'Counts: {counts}')\noutput = counts"
+  "code": "import json\nfrom collections import Counter\norders = json.loads('[{\"item\": \"apple\"}, {\"item\": \"pear\"}, {\"item\": \"apple\"}]')\noutput = dict(Counter(order['item'] for order in orders))"
 }
 ```
 
 **Text processing:**
 ```json
 {
-  "code": "text = 'Contact: john@example.com or jane@test.org'\nemails = re.findall(r'\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Z|a-z]{2,}\\b', text)\nprint(f'Found emails: {emails}')\noutput = emails"
+  "code": "import re\ntext = 'Contact: john@example.com or jane@test.org'\nemails = re.findall(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}', text)\noutput = emails"
+}
+```
+
+**Handle bad input:**
+```json
+{
+  "code": "values = ['12', 'x', '7']\nnumbers = []\nfor value in values:\n    try:\n        numbers.append(int(value))\n    except ValueError:\n        print(f'skipped {value}')\noutput = sum(numbers)"
+}
+```
+
+**Save a file and read it back:**
+```json
+{
+  "code": "import json\nrows = [{'name': 'a', 'total': 3}, {'name': 'b', 'total': 5}]\nwith open('totals.json', 'w') as handle:\n    handle.write(json.dumps(rows))\noutput = json.loads(open('totals.json').read())",
+  "capabilities": ["workspace_write"]
 }
 ```
 
@@ -118,15 +142,15 @@ All modules below are **pre-injected as names** in the sandbox. **Do not use `im
 ```json
 {
   "success": true,
-  "result": {"tip": 12.825, "total": 98.325},
-  "output": "Tip: $12.83\nTotal: $98.33"
+  "result": {"output": {"tip": 12.825, "total": 98.325}, "console_output": "Tip: $12.83\n"}
 }
 ```
 
 **Error:**
 ```json
 {
-  "error": "name 'undefined_var' is not defined"
+  "success": false,
+  "error": "NameError at line 2: name 'undefined_var' is not defined"
 }
 ```
 
@@ -134,35 +158,24 @@ All modules below are **pre-injected as names** in the sandbox. **Do not use `im
 
 | Use Case | Approach |
 |----------|----------|
-| Math calculations | Use `math` library functions |
-| Date/time operations | Use `datetime` and `timedelta` |
-| Data analysis | Use list comprehensions, sum, len |
-| Random generation | Use `random` library |
-| Text parsing | Use `re` regular expressions |
-| JSON manipulation | Use `json.loads()` and `json.dumps()` |
-| Counting | Use `Counter` from collections |
+| Math calculations | `math`, `statistics`, `decimal` |
+| Date and time work | `datetime` |
+| Data analysis | comprehensions, `sum`, `sorted`, `collections` |
+| Text parsing | `re`, string methods |
+| JSON and CSV | `json`, `csv` |
+| Work on saved result files | `open()` with a relative path |
 
 ## Guidelines
 
-1. **Always set `output`**: This returns data to the workflow
-2. **Use `print()` for debugging**: Output is captured and returned
-3. **Keep code focused**: One task per execution
-Some datetime formatting helpers such as `strftime` perform internal imports and can fail in this restricted namespace. Use direct fields or simple formatting, as in the date example.
+1. **Return the result**: set `output` or end with an expression.
+2. **Keep each call whole**: nothing is kept between calls, so define what the script needs in the script.
+3. **Read the error**: it gives the exception, the line and what was printed before it.
+4. **Ask only for what the task needs**: no capability for computing and reading files, `workspace_write` to save a file, `http_get` to read a web page.
+5. **Mind the limits**: a script that runs past `timeout` or uses more than `max_memory_mb` is stopped.
 
-4. **Handle expected invalid input**: Prefer explicit guards. Named exception classes are not injected into this executor's restricted builtins; the runtime reports uncaught failures with line information.
-5. **No network access**: Use http-skill for web requests
-6. **No file system access**: Restricted to safe operations
-7. **Timeout**: Default 30 seconds max execution time
+## What the Sandbox Cannot Reach
 
-## Security Restrictions
-
-- No network/socket operations
-- No file system access outside designated areas
-- No subprocess/shell commands
-- Limited execution time (30 seconds)
-- Sandboxed environment
-
-## Setup Requirements
-
-1. Connect the **Python Executor** node to Zeenie's `input-tools` handle
-2. Python must be installed on the server
+- The shell and other programs
+- Environment variables
+- Files outside the workflow's workspace
+- The network, except `http_get` when it is granted

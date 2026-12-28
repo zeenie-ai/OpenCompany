@@ -299,7 +299,7 @@ these first before writing new code:
 | `judgment/` | `_providers/` | The same shape with the service in core: `services/judgment` owns the protocol, the registry and `judgment_defaults.json`, so the employee runtime and the phone can judge without importing a plugin; the plugin only registers its providers |
 | `android/` | `_base.AndroidServiceBase` | The Android services inherit; payload translation + `SERVICE_ID_MAP` lives on this base |
 | `android/` | `_base.execute_android_service_tool` | Legacy AI-tool dispatcher. `services/handlers/tools.py` still has an `ANDROID_SERVICE_NODE_TYPES` branch that calls it, but the plugin fast path in `_dispatch_tool` runs first and sends every registered Android service through `BaseNode.execute_as_tool` (its `invoke` operation), so that branch is not reached today (the `androidTool` aggregator + `execute_android_toolkit` were retired) |
-| `code/` | `_base.CodeExecutorBase` + `_nodejs.NodeJSClient` | Python/JS/TS executors; `monty_executor/` is sandboxed Python via `pydantic-monty` (enforced limits + opt-in capabilities) |
+| `code/` | `_base.CodeExecutorBase` + `_nodejs.NodeJSClient` | Python/JS/TS executors; `python_executor/` runs sandboxed Python on `pydantic-monty` (enforced limits, the workspace read-only, opt-in capabilities) |
 | `google/` | `_base.build_google_service` / `track_google_usage` | The Google plugins (OAuth + API) |
 | `google/` | `_gmail.fetch_email_details` / `mark_email_as_read` | gmail + gmail_receive |
 | `twitter/` | `_base.call_with_retry` / `format_tweet` / `sync_search_recent` | The twitter plugins (XDK + refresh) |

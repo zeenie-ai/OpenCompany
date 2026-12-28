@@ -1,6 +1,6 @@
 {
   "source_commit": "56f0b397d0b313ec550791c1e2772525a9f7cf12",
-  "count": 167,
+  "count": 166,
   "nodes": [
     {
       "type": "agentBuilder",
@@ -2579,34 +2579,6 @@
       ],
       "source": "server/nodes/mobile/_node.py",
       "card": "docs-internal/node-logic-flows/mobile/mobile_use_agent.md"
-    },
-    {
-      "type": "montyExecutor",
-      "name": "Monty Executor",
-      "family": "code",
-      "groups": [
-        "code",
-        "tool"
-      ],
-      "plugin_bases": [
-        "CodeExecutorBase",
-        "ActionNode",
-        "BaseNode"
-      ],
-      "component_kind": "square",
-      "availability": "registered",
-      "availability_note": "Prerequisites and operation limits remain in the node card.",
-      "agent_tool_eligible": true,
-      "workspace_task_eligible": false,
-      "canvas_run_hint": "renderer-dependent",
-      "config_hint": true,
-      "task_queue": "code-exec",
-      "credentials": [],
-      "operations": [
-        "execute"
-      ],
-      "source": "server/nodes/code/monty_executor/__init__.py",
-      "card": "docs-internal/node-logic-flows/code_fs_process/montyExecutor.md"
     },
     {
       "type": "motionDetection",

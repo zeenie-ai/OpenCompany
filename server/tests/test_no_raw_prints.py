@@ -11,9 +11,7 @@ Sanctioned exemptions include, each documented in its own module:
 
 1. ``main._startup_log`` — pre-logger boot-progress markers.
 2. ``core.container._clog`` — same role for DI-container bootstrap.
-3. ``nodes.code.python_executor.captured_print`` — the sandboxed
-   ``print`` builtin we hand to user code (the user's print, not ours).
-4. ``services.employees.reconcile_jobs._run_cli`` — content-free NDJSON
+3. ``services.employees.reconcile_jobs._run_cli`` — content-free NDJSON
    command output consumed by maintenance scripts, rather than runtime logs.
 
 Anything else must go through ``logger = get_logger(__name__)``. This
@@ -46,7 +44,6 @@ _EXCLUDED_TOP_DIRS = (
 _SANCTIONED: List[Tuple[str, str]] = [
     ("main.py", "_startup_log"),
     ("core/container.py", "_clog"),
-    ("nodes/code/python_executor/__init__.py", "captured_print"),
     # Build-time Temporal installer — runs in its own one-shot subprocess
     # BEFORE the structlog pipeline is configured (same role as
     # ``_startup_log`` / ``_clog`` for the main process).

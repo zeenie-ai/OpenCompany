@@ -8,7 +8,7 @@ Declare every listener port in `ports`. On `PORT_IN_USE`, inspect the structured
 
 Stop or restart a named current-workflow process only when the task authorizes it. Never kill an unrelated PID. For another workflow's or unknown listener, select a different permitted port when the task allows, or ask the owner to resolve it.
 
-Use `get_output` and returned process details to verify startup. The actual shell tool chooses the installed Nushell or host shell and has its own workspace-rooted cwd; it is not a separate no-PATH sandbox. PythonExecutor runs inside the backend process.
+Use `get_output` and returned process details to verify startup. The actual shell tool chooses the installed Nushell or host shell and has its own workspace-rooted cwd; it is not a separate no-PATH sandbox. PythonExecutor runs in a sandbox of its own and cannot start programs.
 
 The browser's `localhost` is the browser-owner host. Confirm process/browser co-location before opening a loopback development URL; otherwise use an explicitly reachable URL.
 

@@ -4,64 +4,79 @@
 |------|-------|
 | **Category** | code_fs_process / code |
 | **Backend handler** | [`server/nodes/code/python_executor/__init__.py::PythonExecutorNode.execute_op`](../../../server/nodes/code/python_executor/__init__.py) (dispatched via `BaseNode.execute()` + the `@Operation("execute")` method; base in [`_base.py`](../../../server/nodes/code/_base.py)) |
-| **Tests** | [`server/tests/nodes/test_code_fs_process.py`](../../../server/tests/nodes/test_code_fs_process.py) |
+| **Tests** | [`server/tests/nodes/test_python_executor.py`](../../../server/tests/nodes/test_python_executor.py), [`server/tests/nodes/test_code_fs_process.py`](../../../server/tests/nodes/test_code_fs_process.py), [`server/tests/test_python_node_migration.py`](../../../server/tests/test_python_node_migration.py) |
 | **Skill (if any)** | [`server/skills/coding_agent/python-skill/SKILL.md`](../../../server/skills/coding_agent/python-skill/SKILL.md) |
 | **Dual-purpose tool** | yes - tool name `python_code` |
 
 ## Purpose
 
-Executes user-supplied Python code in the backend process using `exec()` with a
-curated `__builtins__` whitelist. Intended for quick data transforms inside a
-workflow; input from upstream nodes lands in a local `input_data` dict and the
-code must set a module-level `output` variable to emit a result. Heavy libraries
-are intentionally excluded - only `math`, `json`, `datetime`, `re`, `random`,
-`Counter`, `defaultdict` are preloaded by the skill guide. `print()` is
-redirected to an `io.StringIO` buffer so stdout becomes the `console_output`
-return field.
+Runs Python in a sandbox: Pydantic's Monty interpreter, in a worker process of
+its own. Standard-library imports work, the script's time and memory are
+capped, and it reaches nothing on the computer except what the call grants.
+It is meant for calculations, date work, parsing and data processing, and for
+work on the files of the workflow's workspace.
 
-The plugin reads upstream outputs from `ctx.raw["connected_outputs"]` (dict of
-upstream outputs keyed by source node id), which the executor injects for
-code-executor node types, and `ctx.workspace_dir` for the per-workflow scratch
-directory.
+Monty runs a subset of Python. Pip packages do not exist there, a few
+standard modules are missing, and some statements are not supported; the
+error names what is missing.
+
+The node replaced an in-process `exec()` with a list of allowed built-ins,
+and the separate `montyExecutor` node. A saved graph that holds a
+`montyExecutor` node is rewritten to this node when it is loaded
+(`normalize_legacy_python_nodes` in
+[`workflow_migrations.py`](../../../server/services/workflow_migrations.py)).
 
 ## Inputs (handles)
 
 | Handle | Connection type | Required | Purpose |
 |--------|-----------------|----------|---------|
-| `input-main` | main | no | Upstream outputs are exposed as `input_data` dict inside the exec namespace |
+| `input-main` | main | no | Upstream outputs are the `input_data` dict inside the script |
 
 ## Parameters
 
 | Name | Type | Default | Required | displayOptions.show | Description |
 |------|------|---------|----------|---------------------|-------------|
-| `code` | string (code editor) | (required, `min_length=1`) | yes | - | Python source. Must assign to the free variable `output` to emit a value |
-| `timeout` | number | `30` (ge=1, le=600) | no | - | Validated/clamped but **not enforced** - `exec()` is synchronous with no wall-clock guard. Use `montyExecutor` for an enforced limit |
+| `code` | string (code editor) | (required, `min_length=1`) | yes | - | Python source |
+| `timeout` | number | `30` (1 to 600) | no | - | Seconds the script may run. Enforced by the sandbox |
+| `max_memory_mb` | number | `256` (16 to 2048) | no | - | Memory the script may use. Enforced by the sandbox |
+| `capabilities` | list | `[]` | no | - | What the script may do besides computing and reading the workspace: `workspace_write`, `http_get` |
 
-`CodeExecutorParams` uses `extra="allow"`, so any extra params persist but are
-not read by the operation.
+## What a script has
+
+| Name | What it is |
+|------|------------|
+| `input_data` | The connected outputs of upstream nodes, as a copy |
+| `workspace_dir` | `/workspace`, where the workflow's workspace folder is mounted |
+| `output` | Set it to return a result |
+| `math`, `json`, `datetime`, `timedelta`, `re`, `random`, `Counter`, `defaultdict` | Usable without an import, as scripts written for the earlier executor expect |
+| `http_get(url)` | Only with the `http_get` capability: the text of a public http(s) page |
+
+The working directory is `/workspace`, so `open('reports/data.json')` reads the
+same file the file tools call `reports/data.json`. A script can also import a
+`.py` file from the workspace; it runs as sandbox code.
 
 ## Outputs (handles)
 
 | Handle | Shape | Description |
 |--------|-------|-------------|
-| `output-main` | object | Standard envelope payload (the node declares only `input-main` / `output-main`; `usable_as_tool=True` exposes the same payload as the `python_code` tool result) |
+| `output-main` | object | Standard envelope payload (`usable_as_tool=True` exposes the same payload as the `python_code` tool result) |
 
 ### Output payload
 
 ```ts
 {
-  output: any;              // Value assigned to `output` in the user code (None by default)
-  console_output: string;   // Captured stdout from redirected print()
+  output: any;              // the `output` variable, or the script's last expression when it sets none
+  console_output: string;   // what the script printed
 }
 ```
 
-On failure the operation raises `NodeUserError` (not an error envelope). The
-framework's `BaseNode.execute()` catches it and returns
-`{success: false, error_type: "NodeUserError", error, ...}` with a single WARN
-line (no traceback). The error message preserves any captured stdout via a
-`stdout before error:` suffix, so prints before the exception are NOT lost.
-`node_output_schemas.CodeExecutorOutput` declares only `output` (the
-`_OutputBase` base allows extra fields like `console_output`).
+`output` is plain data. Dates, sets, decimals and tuples come back in their
+JSON forms (ISO text, lists, text). An object of a class is refused.
+
+On failure the operation raises `NodeUserError`. The message is
+`<ExceptionType> at line N: <message>`, followed by `stdout before error:`
+and what the script had printed. A missing module adds one sentence saying
+that only part of the standard library and no pip package can be imported.
 
 ## Logic Flow
 
@@ -69,81 +84,82 @@ line (no traceback). The error message preserves any captured stdout via a
 flowchart TD
   A[execute_op] --> B{code strip empty?}
   B -- yes --> E[raise NodeUserError:<br/>No code provided]
-  B -- no --> C[timeout validated by Pydantic, unused at runtime]
-  C --> D[Build safe_builtins dict:<br/>abs..zip, math, json, captured_print]
-  D --> F[Build namespace:<br/>input_data=ctx.raw connected_outputs or {},<br/>workspace_dir=ctx.workspace_dir,<br/>output=None]
-  F --> G[exec code in namespace]
-  G -- ImportError __import__ --> H1[raise NodeUserError<br/>import not allowed, list sandbox names]
-  G -- other exception --> H2[raise NodeUserError<br/>ErrType at line N: msg + stdout before error]
-  G -- ok --> I[output = namespace.get output<br/>console_output = StringIO.getvalue]
-  I --> J[Return dict<br/>output, console_output]
+  B -- no --> C{capabilities known,<br/>workspace_write has a workspace?}
+  C -- no --> E2[raise NodeUserError]
+  C -- yes --> D[import pydantic_monty<br/>NodeUserError when no wheel]
+  D --> F[asyncio.to_thread _run]
+  F --> G[MountDir workspace at /workspace<br/>read-only, or read-write with workspace_write]
+  G --> H[Monty pool, checkout with<br/>time and memory limits, host UTC offset]
+  H --> I[feed PRELUDE]
+  I --> J[feed the script:<br/>inputs, http_get if granted, print collector, mount]
+  J -- MontyError --> K[raise NodeUserError<br/>type, line, message, stdout]
+  J -- ok --> L[feed 'output' to read the variable]
+  L --> M[to_jsonable_python<br/>NodeUserError for an object of a class]
+  M --> N[Return output, console_output]
 ```
 
 ## Decision Logic
 
-- **Validation**: `code.strip() == ""` -> `raise NodeUserError("No code provided")`.
-- **Namespace seeding**: `input_data` defaults to `{}` if `connected_outputs` is
-  None. `workspace_dir` is pulled from `ctx.workspace_dir` but never
-  validated; an empty string is fine.
-- **Print redirection**: `safe_builtins["print"]` is a wrapper that forces
-  `file=stdout_capture`, so any user-supplied `file=` kwarg is **overwritten**.
-- **Output extraction**: `namespace.get("output", None)` - the user writing
-  `output = <value>` is the only way to emit data. A top-level expression is
-  evaluated but not captured.
-- **No timeout enforcement**: the `timeout` parameter is Pydantic-validated
-  (1-600) but never passed to a watchdog. Long loops will block the async event
-  loop for the whole backend.
-- **Error path**: `except Exception` re-raises as `NodeUserError`. `import X`
-  (which hits the sandboxed builtins' missing `__import__`) gets a dedicated
-  message listing the pre-injected names; other exceptions are formatted as
-  `<ErrType> at line N: <msg>` (line walked from the `<string>` traceback frame)
-  with any captured stdout appended.
+- **One worker per call.** Each call opens its own Monty pool and session and
+  closes them. Nothing is shared between calls and nothing persists.
+- **Prelude.** The names the earlier executor injected are imported in a feed
+  of their own, before the script, so an error's line number is the script's.
+- **Result.** The script's last expression is its value; a second feed reads
+  `output`. `output` wins when the script set it.
+- **Workspace.** Mounted whenever the run has a workspace folder: read-only by
+  default, read-write with `workspace_write`. The mount is closed with the
+  call, because an open mount keeps the folder from being renamed on Windows.
+- **Clock.** The session's time zone is the host's current UTC offset, so a
+  naive `datetime.now()` is the machine's local time. Monty's default is UTC.
+- **`http_get`.** A host function. It fetches with httpx, follows redirects,
+  and checks every hop against `services.net.is_public_url`.
+- **Errors.** Read from the exception object (`exception()`, `traceback()`,
+  `display('msg')`), not from message text.
 
 ## Side Effects
 
 - **Database writes**: none.
-- **Broadcasts**: none (the handler itself is silent; the executor does the
-  status broadcast around it).
-- **External API calls**: none.
-- **File I/O**: user code can freely read/write via Python stdlib - it is NOT
-  sandboxed by the `safe_builtins` dict because `open`, `eval`, `exec`,
-  `__import__` are still reachable through attribute lookups on imported
-  modules. `exec()` runs in the server process with its full OS privileges.
-- **Subprocess**: none from the handler; user code could spawn.
-- **Event loop blocking**: `exec()` is synchronous. A tight loop blocks every
-  other request/workflow until it returns.
+- **Broadcasts**: none (the executor broadcasts status around the node).
+- **External API calls**: only `http_get`, when granted, to public addresses.
+- **File I/O**: reads inside the workspace folder; writes there only with
+  `workspace_write`.
+- **Subprocess**: one Monty worker per call, started with a cleared
+  environment and ended with the call.
+- **Event loop**: not blocked. The call waits in a thread while the worker
+  runs.
+
+## Approval class
+
+In [`services/approvals/classes.py`](../../../server/services/approvals/classes.py):
+a call with no capability is `read`, `workspace_write` is `write`, `http_get`
+is `send`. Under Ask first only a call that takes a capability can be held.
 
 ## External Dependencies
 
 - **Credentials**: none.
 - **Services**: none.
-- **Python packages**: stdlib only (`io`, `math`, `json`, `datetime`).
+- **Python packages**: `pydantic-monty`, imported inside the operation. The
+  server starts without it, and the node then reports that the sandbox is
+  unavailable.
 - **Environment variables**: none.
 
 ## Edge cases & known limits
 
-- **`timeout` is cosmetic**: accepted and coerced to int but never enforced. A
-  hanging script hangs the entire FastAPI worker.
-- **No real sandbox**: the `safe_builtins` dict is not a security boundary -
-  `math` and `json` are module objects, and user code can re-import anything via
-  `().__class__.__base__.__subclasses__()` or similar well-known escapes. Treat
-  this node as trusted-input only.
-- **`console_output` preserved on error**: the `NodeUserError` message appends a
-  `stdout before error:` block with whatever the StringIO captured before the
-  exception, so prints before a failure are surfaced (not lost) in the error.
-- **`output=None` is indistinguishable from a user explicitly returning
-  `None`**: both surface as `{"output": None}` in the envelope.
-- **`input_data` mutation is visible to later siblings**: the handler passes
-  the `connected_outputs` dict by reference, so user code mutating it mutates
-  the executor's cache. Downstream nodes in the same execution layer can see
-  the mutation.
-- **`print(..., file=...)`**: the captured_print wrapper unconditionally sets
-  `kwargs["file"] = stdout_capture`, overriding any user-provided file handle.
-- **No `await` support**: `exec()` cannot evaluate top-level `await`; the user
-  must wrap async code in `asyncio.run(...)` themselves.
+- **A subset of Python.** No pip packages. Some standard modules and some
+  statements are not supported by the installed Monty; which ones changes
+  with its version, and the error names the one that was used.
+- **Not an operating-system sandbox.** Monty isolates at the language level.
+  The worker has no environment variables, but it runs with the app's file
+  permissions.
+- **`workspace_write` writes real files.** Other tools can run what a script
+  wrote there, under their own approval rules.
+- **A stopped run.** Cancelling the node does not stop a script already
+  running; it ends at its `timeout`.
+- **Results that are not plain data** are refused, not converted.
+- **`input_data` is a copy.** A script cannot change what other nodes read.
 
 ## Related
 
 - **Skills using this as a tool**: [`python-skill/SKILL.md`](../../../server/skills/coding_agent/python-skill/SKILL.md)
-- **Sibling nodes**: [`montyExecutor`](./montyExecutor.md), [`javascriptExecutor`](./javascriptExecutor.md), [`typescriptExecutor`](./typescriptExecutor.md), [`shell`](./shell.md), [`processManager`](./processManager.md)
+- **Sibling nodes**: [`javascriptExecutor`](./javascriptExecutor.md), [`typescriptExecutor`](./typescriptExecutor.md), [`shell`](./shell.md), [`processManager`](./processManager.md)
 - **Architecture docs**: [DESIGN.md](../../DESIGN.md), [Plugin System](../../plugin_system.md)

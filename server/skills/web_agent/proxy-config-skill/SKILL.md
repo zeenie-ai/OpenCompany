@@ -136,7 +136,7 @@ For providers that don't encode params in credentials:
 ## If Provider Uses Unfamiliar Format
 
 Use `python_code` to reverse-engineer the template from the provider's example URL.
-The sandbox preinjects `json`; imports are unavailable:
+`json` is available there without an import:
 
 ```python
 

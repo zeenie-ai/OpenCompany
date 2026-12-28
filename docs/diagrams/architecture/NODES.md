@@ -1,6 +1,6 @@
 # Registered-node capability index
 
-Source-backed declaration snapshot: `56f0b397d0b313ec550791c1e2772525a9f7cf12`. **167 registered types**.
+Source-backed declaration snapshot: `56f0b397d0b313ec550791c1e2772525a9f7cf12`. **166 registered types**.
 
 Companion to views 06 and 07. Rows describe declarations, not successful provider/device execution.
 Agent-tool eligibility comes from `iter_tool_node_classes`; direct Workspace tasks require the explicit
@@ -88,12 +88,11 @@ Regenerate with the backend Python environment: `python scripts/architecture_dia
 | [`chatSend`](../../../docs-internal/node-logic-flows/chat_utility/chatSend.md) · [source](../../../server/nodes/chat/chat_send/__init__.py) | registered | ActionNode | — | — | renderer-dependent | `machina-default` |
 | [`chatUi`](../../../docs-internal/node-logic-flows/chat_utility/chatUi.md) · [source](../../../server/nodes/chat/chat_ui/__init__.py) | registered | ToolNode | eligible | — | hidden | `machina-default` |
 
-## code (4)
+## code (3)
 
 | Node / evidence | Status | Plugin base | Agent tool | Workspace task | Canvas hint | Queue |
 |---|---|---|---|---|---|---|
 | [`javascriptExecutor`](../../../docs-internal/node-logic-flows/code_fs_process/javascriptExecutor.md) · [source](../../../server/nodes/code/javascript_executor/__init__.py) | registered | CodeExecutorBase | eligible | — | renderer-dependent | `code-exec` |
-| [`montyExecutor`](../../../docs-internal/node-logic-flows/code_fs_process/montyExecutor.md) · [source](../../../server/nodes/code/monty_executor/__init__.py) | registered | CodeExecutorBase | eligible | — | renderer-dependent | `code-exec` |
 | [`pythonExecutor`](../../../docs-internal/node-logic-flows/code_fs_process/pythonExecutor.md) · [source](../../../server/nodes/code/python_executor/__init__.py) | registered | CodeExecutorBase | eligible | — | renderer-dependent | `code-exec` |
 | [`typescriptExecutor`](../../../docs-internal/node-logic-flows/code_fs_process/typescriptExecutor.md) · [source](../../../server/nodes/code/typescript_executor/__init__.py) | registered | CodeExecutorBase | eligible | — | renderer-dependent | `code-exec` |
 

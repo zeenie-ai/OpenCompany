@@ -61,7 +61,6 @@ REPEATABLE: FrozenSet[str] = frozenset(
         "location",
         "masterSkill",
         "mistralChatModel",
-        "montyExecutor",
         "motionDetection",
         "networkMonitor",
         "ollamaChatModel",

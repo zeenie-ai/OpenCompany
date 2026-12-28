@@ -23,7 +23,7 @@ server/skills/
 ├── aws/                      # aws-skill (AWS SDK: EC2, S3, any API operation)
 ├── cloudflare/               # cloudflare-skill (cf CLI)
 ├── coding_agent/             # Code execution skills
-│     python-skill, javascript-skill, monty-skill, file-read-skill,
+│     python-skill, javascript-skill, file-read-skill,
 │     file-modify-skill, fs-search-skill
 ├── employee/                 # Home Settings > Skills catalogue (see "The `employee` folder" below)
 ├── gcloud/                   # gcloud-skill (Google Cloud CLI)

@@ -302,6 +302,65 @@ def normalize_legacy_browser_nodes(
     return out_nodes, out_edges, params, warnings
 
 
+#: Python node types retired in favour of the single ``pythonExecutor`` node.
+LEGACY_PYTHON_NODE_TYPES = frozenset({"montyExecutor"})
+
+#: A grant the retired node took by name. Every call can read the workspace now.
+_RETIRED_PYTHON_CAPABILITY = "workspace_read"
+
+
+def normalize_legacy_python_nodes(
+    nodes: List[Dict[str, Any]],
+    edges: List[Dict[str, Any]],
+    node_parameters: Optional[Mapping[str, Dict[str, Any]]] = None,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Dict[str, Any]], List[str]]:
+    """Rewrite the retired ``montyExecutor`` node into ``pythonExecutor``.
+
+    Both run the same sandbox, so the saved code, limits and capabilities
+    carry over as they are, minus ``workspace_read``. The two nodes could
+    hang off one agent under different tool names; now they would share the
+    name ``python_code``, so the migrated node's tool edge is dropped (with a
+    warning) when that agent already has a Python Executor tool.
+    Pure and idempotent.
+    """
+    params = {str(k): dict(v or {}) for k, v in (node_parameters or {}).items()}
+    warnings: List[str] = []
+    migrated_ids: set = set()
+    out_nodes: List[Dict[str, Any]] = []
+    for node in nodes:
+        if node.get("type") not in LEGACY_PYTHON_NODE_TYPES:
+            out_nodes.append(node)
+            continue
+        node_id = str(node.get("id") or "")
+        migrated_ids.add(node_id)
+        node = {**node, "type": "pythonExecutor"}
+        data = node.get("data")
+        if isinstance(data, dict) and data.get("type") in LEGACY_PYTHON_NODE_TYPES:
+            node["data"] = {**data, "type": "pythonExecutor"}
+        out_nodes.append(node)
+        capabilities = params.get(node_id, {}).get("capabilities")
+        if isinstance(capabilities, list):
+            params[node_id]["capabilities"] = [name for name in capabilities if name != _RETIRED_PYTHON_CAPABILITY]
+
+    if not migrated_ids:
+        return out_nodes, list(edges), params, warnings
+
+    python_ids = {str(n.get("id")) for n in out_nodes if n.get("type") == "pythonExecutor"}
+    kept_by_agent: Dict[str, str] = {}
+    out_edges: List[Dict[str, Any]] = []
+    # Keep an agent's original Python edge first, then drop migrated duplicates.
+    ordered = sorted(edges, key=lambda e: str(e.get("source") or "") in migrated_ids)
+    for edge in ordered:
+        source, target = str(edge.get("source") or ""), str(edge.get("target") or "")
+        if source in python_ids and _target_handle(edge) == "input-tools":
+            if target in kept_by_agent and kept_by_agent[target] != source:
+                warnings.append(f"{source}: removed its tool connection to {target}, which already has a Python tool")
+                continue
+            kept_by_agent.setdefault(target, source)
+        out_edges.append(edge)
+    return out_nodes, out_edges, params, warnings
+
+
 def normalize_workflow_graph(
     workflow_id: str,
     nodes: List[Dict[str, Any]],
@@ -316,7 +375,8 @@ def normalize_workflow_graph(
     It performs the following ordered stages:
 
     1. canonicalize legacy handle field names;
-    2. migrate the retired Android toolkit;
+    2. migrate the retired Android toolkit, and rewrite retired browser and
+       Python nodes into the current ones;
     3. convert every legacy Memory continuity edge into an ordinary Memory
        tool edge plus a Context edge, adding a Context node for an agent
        that has none;
@@ -342,7 +402,12 @@ def normalize_workflow_graph(
         normalized_edges,
         params,
     )
-    warnings = [*warnings, *browser_warnings]
+    normalized_nodes, normalized_edges, params, python_warnings = normalize_legacy_python_nodes(
+        normalized_nodes,
+        normalized_edges,
+        params,
+    )
+    warnings = [*warnings, *browser_warnings, *python_warnings]
     normalized_nodes = [dict(node) for node in normalized_nodes]
     normalized_edges = [dict(edge) for edge in normalized_edges]
     params = {str(node_id): dict(value or {}) for node_id, value in params.items()}
@@ -488,11 +553,13 @@ def normalize_workflow_graph(
 
 __all__ = [
     "LEGACY_BROWSER_NODE_TYPES",
+    "LEGACY_PYTHON_NODE_TYPES",
     "WORKFLOW_GRAPH_VERSION",
     "WorkflowGraphNormalization",
     "migrate_legacy_browser_params",
     "normalize_edge_handles",
     "normalize_legacy_android_toolkit",
     "normalize_legacy_browser_nodes",
+    "normalize_legacy_python_nodes",
     "normalize_workflow_graph",
 ]

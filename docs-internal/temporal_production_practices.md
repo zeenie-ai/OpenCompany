@@ -145,7 +145,7 @@ does not require paid model evaluation.
 The owner decided these on 2026-11-11:
 - **Practices only.** The native LLM layer and the agent loop stay. OpenCompany takes no pydantic-ai dependency and builds no Code Mode feature, and every change below uses Temporal SDK features it already uses.
 - **Release.** Every fix in this note goes to v0.3.3. v0.3.2 ships as planned.
-- **Python code node.** User code runs in a worker thread with its declared timeout (item 2).
+- **Python code node.** User code runs in a worker thread with its declared timeout (item 2). This was not built. On 2026-12-28 the owner chose a different fix, which is in the code: the node runs scripts in a sandbox worker process with an enforced time and memory limit.
 - **Edge conditions.** They are evaluated in an activity, behind a dormant patch marker (item 9).
 - **Conversations.** Each firing is relieved before its first step, under `context_pressure_version` 2, for new generations only (item 17).
 
@@ -209,9 +209,9 @@ Items are grouped by the owner's four problem areas: runs that wedge or hang; re
 *Shape: Both, Dev mode only (the node is not on the hire allowlist). Marker: none.*
 - **How it happens.** `exec()` runs user and model code directly on the backend's event loop (`server/nodes/code/python_executor/__init__.py:101`). The node's own `timeout` (default 30 s, `server/nodes/code/_base.py:19`) is never read.
 - **What breaks.** While a script runs, every request, broadcast and activity heartbeat stops. A script that runs past the 2-minute heartbeat timeout fails every in-flight activity, and is itself retried up to three times.
-- **Change (decided).** Run the code with `asyncio.to_thread` under `asyncio.wait_for` and the declared timeout, about 6 lines.
+- **Change (decided 2026-11-11, not built).** Run the code with `asyncio.to_thread` under `asyncio.wait_for` and the declared timeout, about 6 lines.
   - Trade-off: a runaway loop keeps one thread busy until the process restarts, but the app stays responsive.
-  - The Monty executor in `server/nodes/code/monty_executor/` remains the option with hard time and memory limits.
+- **Fixed another way (2026-12-28).** The node no longer calls `exec()`. It runs each script in a worker process of Pydantic's Monty interpreter (`server/nodes/code/python_executor/__init__.py`), waits for it in a thread, and the sandbox stops a script at its `timeout` and at its memory limit. The separate Monty Executor node was merged into it.
 - **Guide rule.** An activity that can block the event loop must not depend on heartbeats.
 
 **3. An oversized input fails the workflow task forever.**

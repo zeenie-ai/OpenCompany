@@ -1,0 +1,310 @@
+"""The Python Executor runs scripts in Monty's sandbox.
+
+These tests drive the node through NodeExecutor against the real
+interpreter: what a script can import, what it can reach, what stops it, and
+what comes back.
+"""
+
+from __future__ import annotations
+
+import datetime
+import json
+import socket
+import subprocess
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+import pytest
+import respx
+
+from nodes.code.python_executor import COMMON_MODULES, NO_PACKAGES, NOT_PLAIN_DATA, PythonExecutorNode, _make_http_get
+
+
+pytestmark = pytest.mark.node_contract
+
+SERVER_DIR = Path(__file__).resolve().parents[2]
+
+
+async def run(harness, code, *, workspace=None, **params):
+    context = harness.build_context(workspace_dir=str(workspace)) if workspace else None
+    return await harness.execute("pythonExecutor", {"code": code, **params}, context=context)
+
+
+def output_of(harness, result):
+    harness.assert_envelope(result, success=True)
+    return result["result"]["output"]
+
+
+def error_of(harness, result):
+    harness.assert_envelope(result, success=False)
+    assert result.get("error_type") == "NodeUserError"
+    return result["error"]
+
+
+@pytest.fixture
+def public_host(monkeypatch):
+    """Make ``public.example`` resolve to a public address; an address stands for itself."""
+
+    def getaddrinfo(host, port, *args, **kwargs):
+        address = {"public.example": "93.184.216.34"}.get(host, host)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 0))]
+
+    monkeypatch.setattr("services.net.socket.getaddrinfo", getaddrinfo)
+
+
+class TestImports:
+    @pytest.mark.parametrize("module", COMMON_MODULES)
+    async def test_each_module_the_description_names_imports(self, harness, module):
+        assert module in PythonExecutorNode.tool_description
+        result = await run(harness, f"import {module}\noutput = 'imported'")
+        assert output_of(harness, result) == "imported"
+
+    async def test_a_pip_package_is_refused_with_the_reason(self, harness):
+        error = error_of(harness, await run(harness, "import requests"))
+        assert "ModuleNotFoundError at line 1" in error
+        assert "requests" in error
+        assert NO_PACKAGES in error
+
+
+class TestRecordedFailures:
+    """The shapes of script that failed on the earlier executor."""
+
+    async def test_weekday_and_strftime(self, harness):
+        code = (
+            "import datetime\n"
+            "day = datetime.date(2026, 3, 4)\n"
+            "monday = day - datetime.timedelta(days=day.weekday())\n"
+            "output = [day.strftime('%A'), monday.isoformat()]\n"
+        )
+        assert output_of(harness, await run(harness, code)) == ["Wednesday", "2026-03-02"]
+
+    async def test_timestamps_to_utc_strings(self, harness):
+        code = (
+            "import datetime\n"
+            "rows = []\n"
+            "for stamp in [1700003600, 1700000000]:\n"
+            "    moment = datetime.datetime.fromtimestamp(stamp, datetime.timezone.utc)\n"
+            "    rows.append(moment.strftime('%Y-%m-%d %H:%M'))\n"
+            "output = sorted(rows)\n"
+        )
+        assert output_of(harness, await run(harness, code)) == ["2023-11-14 22:13", "2023-11-14 23:13"]
+
+    async def test_reads_a_saved_json_file_and_walks_it(self, harness, tmp_path):
+        (tmp_path / "saved").mkdir()
+        (tmp_path / "saved" / "result.json").write_text(json.dumps({"data": {"items": [{"id": 1}, {"id": 2}]}}), encoding="utf-8")
+        code = (
+            "import json\n"
+            "from pathlib import Path\n"
+            "lists = []\n"
+            "def walk(value, path=''):\n"
+            "    if isinstance(value, dict):\n"
+            "        for key, item in value.items():\n"
+            "            walk(item, path + '/' + key)\n"
+            "    elif isinstance(value, list):\n"
+            "        lists.append([path, len(value)])\n"
+            "for name in sorted(Path('saved').glob('*.json')):\n"
+            "    walk(json.load(open(name, encoding='utf-8')))\n"
+            "output = lists\n"
+        )
+        assert output_of(harness, await run(harness, code, workspace=tmp_path)) == [["/data/items", 2]]
+
+
+class TestEarlierScripts:
+    """Scripts written for the in-process executor: its names need no import
+    and the result is the ``output`` variable."""
+
+    async def test_the_injected_names_need_no_import(self, harness):
+        code = (
+            "random.seed(7)\n"
+            "output = {\n"
+            "    'root': math.sqrt(16),\n"
+            "    'parsed': json.loads('[1, 2]'),\n"
+            "    'year': datetime.date(2026, 1, 2).year,\n"
+            "    'days': timedelta(days=3).days,\n"
+            "    'words': re.findall(r'[a-z]+', 'ab cd'),\n"
+            "    'pick': random.randint(1, 1),\n"
+            "    'counts': dict(Counter('aab')),\n"
+            "    'groups': dict(defaultdict(list, a=[1])),\n"
+            "}\n"
+        )
+        assert output_of(harness, await run(harness, code)) == {
+            "root": 4.0,
+            "parsed": [1, 2],
+            "year": 2026,
+            "days": 3,
+            "words": ["ab", "cd"],
+            "pick": 1,
+            "counts": {"a": 2, "b": 1},
+            "groups": {"a": [1]},
+        }
+
+    async def test_the_last_expression_is_returned_when_output_is_not_set(self, harness):
+        result = await run(harness, "print('working')\ntotal = 40\ntotal + 2")
+        assert output_of(harness, result) == 42
+        assert result["result"]["console_output"] == "working\n"
+
+    async def test_output_wins_over_the_last_expression(self, harness):
+        assert output_of(harness, await run(harness, "output = 'variable'\n'expression'")) == "variable"
+
+    async def test_a_script_cannot_change_what_other_nodes_read(self, harness):
+        upstream = {"source::output_main": {"items": [1]}}
+        nodes = [{"id": "py", "type": "pythonExecutor"}, {"id": "source", "type": "start"}]
+        edges = [{"source": "source", "target": "py", "sourceHandle": "output-main"}]
+        result = await harness.execute(
+            "pythonExecutor",
+            {"code": "input_data['start']['items'].append(2)\noutput = input_data['start']['items']"},
+            node_id="py",
+            upstream_outputs=upstream,
+            nodes=nodes,
+            edges=edges,
+        )
+        assert output_of(harness, result) == [1, 2]
+        assert upstream["source::output_main"] == {"items": [1]}
+
+
+class TestResults:
+    async def test_dates_sets_and_decimals_come_back_as_json(self, harness):
+        code = (
+            "import decimal\n"
+            "output = {\n"
+            "    'when': datetime.datetime(2026, 1, 2, 3, 4),\n"
+            "    'ids': {7},\n"
+            "    'price': decimal.Decimal('1.5'),\n"
+            "    'pair': (1, 2),\n"
+            "}\n"
+        )
+        assert output_of(harness, await run(harness, code)) == {
+            "when": "2026-01-02T03:04:00",
+            "ids": [7],
+            "price": "1.5",
+            "pair": [1, 2],
+        }
+
+    async def test_an_object_of_a_class_is_not_a_result(self, harness):
+        code = "class Point:\n    def __init__(self):\n        self.x = 1\noutput = {'point': Point()}"
+        assert error_of(harness, await run(harness, code)) == NOT_PLAIN_DATA
+
+
+class TestLimits:
+    async def test_a_loop_is_stopped_at_the_timeout(self, harness):
+        error = error_of(harness, await run(harness, "while True:\n    pass", timeout=1))
+        assert error.startswith("TimeoutError")
+
+    async def test_memory_is_capped(self, harness):
+        code = "blocks = []\nwhile True:\n    blocks.append('a' * 100000)"
+        error = error_of(harness, await run(harness, code, max_memory_mb=16))
+        assert error.startswith("MemoryError")
+
+
+class TestNothingElseIsReachable:
+    @pytest.mark.parametrize(
+        "code",
+        [
+            "import subprocess",
+            "import socket",
+            "import os\nos.system('echo reached')",
+            "import os\noutput = os.environ['PATH']",
+            "import os\noutput = os.getenv('PATH')",
+            f"output = open({sys.executable!r}, 'rb').read(4)",
+        ],
+        ids=["subprocess", "socket", "os.system", "os.environ", "os.getenv", "host file"],
+    )
+    async def test_the_host_is_out_of_reach(self, harness, tmp_path, code):
+        error_of(harness, await run(harness, code, workspace=tmp_path))
+
+    async def test_the_workspace_is_read_only_without_the_grant(self, harness, tmp_path):
+        error = error_of(harness, await run(harness, "open('note.txt', 'w').write('x')", workspace=tmp_path))
+        assert "Read-only file system" in error
+        assert not (tmp_path / "note.txt").exists()
+
+    async def test_no_workspace_means_no_files(self, harness):
+        error = error_of(harness, await run(harness, "open('note.txt').read()"))
+        assert error.startswith("PermissionError")
+
+
+class TestGrants:
+    async def test_workspace_files_are_read_by_relative_path(self, harness, tmp_path):
+        (tmp_path / "note.txt").write_text("hello", encoding="utf-8")
+        code = "import os\noutput = [open('note.txt').read(), os.listdir('.'), workspace_dir]"
+        assert output_of(harness, await run(harness, code, workspace=tmp_path)) == ["hello", ["note.txt"], "/workspace"]
+
+    async def test_workspace_write_leaves_the_file_on_disk(self, harness, tmp_path):
+        result = await run(harness, "open('note.txt', 'w').write('saved')", workspace=tmp_path, capabilities=["workspace_write"])
+        harness.assert_envelope(result, success=True)
+        assert (tmp_path / "note.txt").read_text(encoding="utf-8") == "saved"
+
+    async def test_workspace_write_needs_a_workspace(self, harness):
+        error = error_of(harness, await run(harness, "1", capabilities=["workspace_write"]))
+        assert "no workspace folder" in error
+
+    async def test_an_unknown_capability_is_rejected(self, harness):
+        error = error_of(harness, await run(harness, "1", capabilities=["shell"]))
+        assert "Unknown capability ['shell']" in error
+        assert "http_get" in error
+
+    async def test_http_get_fetches_a_public_page(self, harness, public_host):
+        with respx.mock:
+            respx.get("https://public.example/data").mock(return_value=httpx.Response(200, text="page body"))
+            result = await run(harness, "output = http_get('https://public.example/data')", capabilities=["http_get"])
+        assert output_of(harness, result) == "page body"
+
+    async def test_http_get_refuses_a_private_address(self, harness, public_host):
+        result = await run(harness, "output = http_get('http://127.0.0.1/admin')", capabilities=["http_get"])
+        assert "http_get blocked" in error_of(harness, result)
+
+    async def test_http_get_does_not_exist_without_the_grant(self, harness):
+        error = error_of(harness, await run(harness, "http_get('https://public.example/data')"))
+        assert error.startswith("NameError")
+
+    def test_a_redirect_to_cloud_metadata_is_refused(self, public_host):
+        location = "http://169.254.169.254/latest/meta-data/"
+        with respx.mock:
+            respx.get("https://public.example/data").mock(return_value=httpx.Response(302, headers={"location": location}))
+            metadata = respx.get(location).mock(return_value=httpx.Response(200, text="secret"))
+
+            with pytest.raises(ValueError, match="http_get blocked: blocked non-public address 169.254.169.254"):
+                _make_http_get()("https://public.example/data")
+
+        assert not metadata.called
+
+
+class TestErrors:
+    async def test_the_error_names_the_line_and_keeps_what_was_printed(self, harness):
+        error = error_of(harness, await run(harness, "print('before')\nvalue = 1\nint('boom')"))
+        assert error.startswith("ValueError at line 3: ")
+        assert "boom" in error
+        assert error.endswith("stdout before error:\nbefore\n")
+
+    async def test_a_syntax_error_names_its_line(self, harness):
+        error = error_of(harness, await run(harness, "value = (1,\nother = 2"))
+        assert error.startswith("SyntaxError at line 2: ")
+
+    async def test_an_unsupported_statement_says_so(self, harness):
+        error = error_of(harness, await run(harness, "def numbers():\n    yield 1\n"))
+        assert error.startswith("NotImplementedError")
+        assert "yield" in error
+
+
+class TestClock:
+    async def test_now_is_the_hosts_local_time(self, harness):
+        result = await run(harness, "output = datetime.datetime.now().isoformat()")
+        sandbox_now = datetime.datetime.fromisoformat(output_of(harness, result))
+        assert abs(datetime.datetime.now() - sandbox_now) < datetime.timedelta(minutes=2)
+
+
+class TestWithoutTheWheel:
+    """A platform with no pydantic-monty wheel still starts the server."""
+
+    async def test_the_node_says_the_sandbox_is_unavailable(self, harness):
+        # sys.modules[name] = None makes `import name` raise ImportError.
+        with patch.dict(sys.modules, {"pydantic_monty": None}):
+            error = error_of(harness, await run(harness, "1 + 1"))
+        assert "pydantic-monty" in error
+
+    def test_importing_the_plugin_does_not_load_monty(self):
+        code = "import sys\nimport nodes.code.python_executor\nprint('LOADED=' + str('pydantic_monty' in sys.modules))\n"
+        probe = subprocess.run([sys.executable, "-c", code], cwd=SERVER_DIR, capture_output=True, text=True, timeout=180)
+        assert probe.returncode == 0, probe.stderr
+        assert "LOADED=False" in probe.stdout

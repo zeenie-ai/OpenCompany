@@ -28,7 +28,7 @@ def _values(annotation) -> set:
 
 def _accepted(node_type: str, field: str) -> set:
     """The values the field accepts: its Literal values, or the
-    ``enum_values`` its schema lists (montyExecutor's capabilities)."""
+    ``enum_values`` its schema lists (pythonExecutor's capabilities)."""
     cls = get_node_class(node_type)
     models = [cls.Params] + ([cls.tool_input_model()] if hasattr(cls, "tool_input_model") else [])
     accepted: set = set()
@@ -122,10 +122,10 @@ def test_what_a_spec_holds_today_asks():
         ("twitterSend", {"action": "delete"}, False, "money"),
         ("emailRead", {"operation": "flag"}, False, "money"),  # "Deleted" deletes
         ("whatsappBusinessMedia", {"operation": "delete"}, True, "money"),
-        ("montyExecutor", {"code": "1"}, True, "read"),
-        ("montyExecutor", {"capabilities": ["workspace_read", "workspace_write"]}, True, "write"),
-        ("montyExecutor", {"capabilities": ["workspace_read", "http_get"]}, True, "send"),  # it may fetch a URL
-        ("pythonExecutor", {"code": "1"}, True, "send"),  # D16
+        ("pythonExecutor", {"code": "1"}, True, "read"),  # sandboxed: it computes and reads the workspace
+        ("pythonExecutor", {"capabilities": ["workspace_write"]}, True, "write"),
+        ("pythonExecutor", {"capabilities": ["workspace_write", "http_get"]}, True, "send"),  # it may fetch a URL
+        ("javascriptExecutor", {"code": "1"}, True, "send"),  # D16
         ("simpleMemory", {"operation": "recall"}, True, "read"),
         ("simpleMemory", {"operation": "remember", "content": "x"}, True, "write"),
         ("agentBuilder", {}, True, "read"),  # inspect_canvas

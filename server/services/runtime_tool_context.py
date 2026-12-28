@@ -77,12 +77,12 @@ def runtime_facts(workspace: str, node_id: str, command: str = "", *, kind: str 
     except ValueError:
         argv = []
     executable = shutil.which(argv[0].strip('"')) if argv else None
-    effective = process_cwd(workspace, node_id) if kind == "processManager" else os.getcwd() if kind == "pythonExecutor" else workspace
+    effective = process_cwd(workspace, node_id) if kind == "processManager" else workspace
     return {
         "platform": platform.system(), "execution_host": socket.gethostname(),
         "workflow_root": workspace or None,
         "default_cwd": effective, "effective_cwd": effective,
-        "relative_cwd_base": os.getcwd() if kind == "pythonExecutor" else workspace or None,
+        "relative_cwd_base": workspace or None,
         "backend_python": sys.executable,
         "path_python": shutil.which("python"), "resolved_command_executable": executable,
         "shell": shutil.which("nu") or (os.environ.get("COMSPEC") if os.name == "nt" else "/bin/sh"),
@@ -110,7 +110,9 @@ def enrich_runtime_tools(built: list, info: dict) -> list:
         config["runtime_behavior_version"] = 1
         kind = info.get("node_type")
         suffix = ""
-        if kind in {"processManager", "shell", "pythonExecutor"}:
+        # Host facts for the tools that run on the host. The Python tool runs
+        # in a sandbox, so none of them describes it.
+        if kind in {"processManager", "shell"}:
             facts = runtime_facts(str(runtime.get("workspace_dir") or ""), str(info.get("node_id") or ""),
                                   str((info.get("parameters") or {}).get("command") or ""), kind=kind)
             facts["binding_host"] = facts.pop("execution_host")
@@ -127,8 +129,6 @@ def enrich_runtime_tools(built: list, info: dict) -> list:
                     "explicit relative cwd is workflow-root relative. Commands are argv, not a shell expression. "
                     "An empty list does not mean a port is free. Stop/restart only authorized named managed processes; "
                     "never terminate an unrelated PID. For an unknown listener choose another permitted port or ask the owner.")
-            elif kind == "pythonExecutor":
-                suffix += " Python execution is in-process; there is no child interpreter or per-tool chdir."
             else:
                 suffix += " Shell cwd is the workflow workspace; use the reported shell/platform rather than assume Bash."
         elif kind == "browser":

@@ -180,7 +180,6 @@ that a retired node remains registered.
 - [FS Search (`fsSearch`)](./code_fs_process/fsSearch.md)
 - [Gallery (`gallery`)](./code_fs_process/gallery.md)
 - [JavaScript Executor (`javascriptExecutor`)](./code_fs_process/javascriptExecutor.md)
-- [Monty Executor (`montyExecutor`)](./code_fs_process/montyExecutor.md)
 - [Pi Bash (`piBash`)](./code_fs_process/piBash.md)
 - [Pi Edit File (`piEdit`)](./code_fs_process/piEdit.md)
 - [Pi Find Files (`piFind`)](./code_fs_process/piFind.md)

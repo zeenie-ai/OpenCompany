@@ -133,21 +133,22 @@ def test_proxy_skill_wrapped_call_examples_match_actual_schema():
 
 
 @pytest.mark.asyncio
-async def test_python_skill_examples_execute_in_the_actual_restricted_sandbox():
-    from nodes.code._base import CodeExecutorParams
-    from nodes.code.python_executor import PythonExecutorNode
+async def test_python_skill_examples_execute_in_the_actual_sandbox(tmp_path):
+    """Each python-skill example runs as the tool call it shows, in a
+    workspace of its own; the other skills' Python snippets run as code."""
+    from nodes.code.python_executor import PythonExecutorNode, PythonExecutorParams
     from services.plugin import NodeContext
 
-    examples = [json.loads(code)["code"] for code in _fences(SKILLS / "coding_agent/python-skill/SKILL.md", "json")
-                if isinstance(json.loads(code), dict) and "code" in json.loads(code)]
-    examples.extend(_fences(SKILLS / "autonomous/code-mode-skill/SKILL.md", "python"))
-    examples.extend(_fences(SKILLS / "web_agent/proxy-config-skill/SKILL.md", "python"))
-    assert examples
+    calls = [json.loads(fence) for fence in _fences(SKILLS / "coding_agent/python-skill/SKILL.md", "json")]
+    calls = [call for call in calls if isinstance(call, dict) and "code" in call]
+    calls.extend({"code": code} for code in _fences(SKILLS / "autonomous/code-mode-skill/SKILL.md", "python"))
+    calls.extend({"code": code} for code in _fences(SKILLS / "web_agent/proxy-config-skill/SKILL.md", "python"))
+    assert calls
     node = PythonExecutorNode()
-    context = NodeContext(node_id="skill-doc-test", node_type="pythonExecutor")
-    for index, code in enumerate(examples, 1):
+    context = NodeContext(node_id="skill-doc-test", node_type="pythonExecutor", workspace_dir=str(tmp_path))
+    for index, call in enumerate(calls, 1):
         try:
-            result = await node.execute_op(context, CodeExecutorParams(code=code))
+            result = await node.execute_op(context, PythonExecutorParams(**call))
         except Exception as error:
-            pytest.fail(f"Python skill example {index} failed in the real sandbox:\n{code}\n{error}")
+            pytest.fail(f"Python skill example {index} failed in the real sandbox:\n{call['code']}\n{error}")
         assert isinstance(result, dict) and "output" in result

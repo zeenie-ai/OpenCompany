@@ -166,13 +166,13 @@ CLASSES: Dict[str, str] = {
     "socialSend": SEND,
     "telegramSend": SEND,
     "whatsappSend": SEND,
-    # Commands on the computer (the code tools' sandboxes are weak, D16),
-    # tools that drive apps, CLI agents, custom connectors.
+    # Commands on the computer (the JavaScript and TypeScript tools'
+    # sandboxes are weak, D16), tools that drive apps, CLI agents, custom
+    # connectors.
     "shell": SEND,
     "piBash": SEND,
     "piPowerShell": SEND,
     "javascriptExecutor": SEND,
-    "pythonExecutor": SEND,
     "typescriptExecutor": SEND,
     "android_tool": SEND,
     "mobile_use_agent": SEND,
@@ -376,8 +376,6 @@ CLASSES_WHEN: Dict[str, Tuple[str, Dict[str, str]]] = {
     ),
     # A URL fetch whatever the method (D11); DELETE deletes.
     "httpRequest": ("method", {"GET": SEND, "POST": SEND, "PUT": SEND, "PATCH": SEND, "DELETE": MONEY}),
-    # Pure computation, unless the call takes a capability.
-    "montyExecutor": ("capabilities", {"workspace_read": READ, "workspace_write": WRITE, "http_get": SEND}),
     "msCalendar": ("operation", {"list": READ, "create": SEND, "update": SEND, "delete": MONEY}),
     "msMail": (
         "operation",
@@ -412,6 +410,9 @@ CLASSES_WHEN: Dict[str, Tuple[str, Dict[str, str]]] = {
         },
     ),
     "proxyRequest": ("method", {"GET": SEND, "POST": SEND, "PUT": SEND, "PATCH": SEND, "DELETE": MONEY}),
+    # Sandboxed Python: computing and reading the workspace, unless the call
+    # takes a capability.
+    "pythonExecutor": ("capabilities", {"workspace_write": WRITE, "http_get": SEND}),
     "simpleMemory": (
         "operation",
         {"recall": READ, "list": READ, "get": READ, "remember": WRITE, "update": WRITE, "forget": WRITE},

@@ -1,6 +1,6 @@
 ---
 name: code-mode-skill
-description: Batch calculations and data transformations into one Python Executor call using its preinjected modules.
+description: Batch calculations and data transformations into one Python Executor call.
 allowed-tools: "python_executor javascript_executor"
 metadata:
   author: opencompany
@@ -21,14 +21,15 @@ Batching suitable calculations can reduce tool-call round trips; savings depend 
 
 ## Available Libraries
 
-Python Executor already injects `math`, `json`, `datetime`, `re`, `random`,
-`Counter`, and `defaultdict`. Refer to them directly. Its restricted builtins
-do not include `__import__`, so `import` and `from ... import ...` fail.
-`datetime` is the module: use `datetime.datetime` or `datetime.timedelta`.
+Python Executor runs code in a sandbox. Standard-library modules import as
+usual (`json`, `re`, `math`, `datetime`, `collections`, `itertools`,
+`statistics`, `csv` and others); pip packages such as `requests` or `pandas`
+do not exist there. `math`, `json`, `datetime`, `re`, `random`, `Counter` and
+`defaultdict` also work without an import, and `datetime` is the module: use
+`datetime.datetime` or `datetime.timedelta`.
 There is no persistent namespace between calls. Put values to return in
-`output`; `print` is also captured as console output. For additional packages
-or a complete Python runtime, use a connected Process Manager to run a script
-with the required environment instead.
+`output`; `print` is also captured as console output. The sandbox is a subset
+of Python: when a statement or a module is not supported, the error names it.
 
 ## Core Pattern
 
@@ -147,15 +148,15 @@ print(json.dumps(output, indent=2))
 
 ## Validate Inputs in Code
 
-Use explicit guards for expected invalid inputs. Named exception classes such
-as `Exception` and `ZeroDivisionError` are not among Python Executor's injected
-builtins, so do not assume they are available in an `except` clause.
+Handle expected invalid inputs in the code, with a guard or with `try` and
+`except`, so one bad value does not end the whole run.
 
 ```python
 def safe_divide(a, b):
-    if b == 0:
+    try:
+        return {"result": a / b, "success": True}
+    except ZeroDivisionError:
         return {"error": "Division by zero", "success": False}
-    return {"result": a / b, "success": True}
 
 output = [safe_divide(a, b) for a, b in [(10, 2), (7, 0), (100, 4)]]
 print(json.dumps(output))
