@@ -960,7 +960,11 @@ class WorkflowControlWorkflow:
         poll_interval = max(_MIN_POLL_INTERVAL_S, poll_interval)
         activity_timeout_s = min(POLL_ACTIVITY_MAX_S, max(30, poll_interval * _ACTIVITY_TIMEOUT_MULT))
         seen_ids: set[str] = set(listener_data.get("seen_ids") or [])
-        baseline = not seen_ids
+        # The first check only learns what is already there. Until one has
+        # succeeded (its app may not be connected yet) every check is that
+        # one, so a backlog the owner already had never reads as new.
+        baselined = bool(seen_ids)
+        waits = baselined
         runner = PollingTriggerWorkflow()
 
         # A trigger that Apply removed keeps its spec, marked retired, for the
@@ -972,17 +976,14 @@ class WorkflowControlWorkflow:
                 await workflow.wait_condition(lambda: self._closed or self._state == "running")
             if self._closed:
                 return
-            if baseline:
-                baseline = False
-                baseline_only = True
-            else:
+            if waits:
                 await workflow.sleep(timedelta(seconds=poll_interval))
                 if self._state != "running":
                     continue
-                baseline_only = False
+            waits = True
             payload = {
                 "node_id": listener_data["trigger_node_id"], "params": params,
-                "seen_ids": list(seen_ids), "baseline_only": baseline_only,
+                "seen_ids": list(seen_ids), "baseline_only": not baselined,
             }
             if self._execution_control.enabled:
                 try:
@@ -992,6 +993,7 @@ class WorkflowControlWorkflow:
                             start_to_close_timeout=timedelta(seconds=activity_timeout_s),
                             retry_policy=DEFAULT_ACTIVITY_RETRY,
                         )
+                        baselined = True
                         seen_ids = set(result.get("seen_ids") or [])
                         listener_data["seen_ids"] = list(seen_ids)
                         for event in result.get("events") or []:
@@ -1022,6 +1024,7 @@ class WorkflowControlWorkflow:
                 workflow.logger.error(f"Controlled polling trigger failed: {exc}")
                 self._maybe_request_rollover()
                 continue
+            baselined = True
             seen_ids = set(result.get("seen_ids") or [])
             # Write the provider baseline back into the carried spec so a
             # continue-as-new (which cancels this task) restarts the loop

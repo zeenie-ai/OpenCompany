@@ -16,7 +16,7 @@ process-wide invalid-request budget.
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Set
 
 from core.logging import get_logger
 from services._supervisor import register_supervisor
@@ -225,6 +225,8 @@ class DiscordGateway(BaseSupervisor):
 
 _GATEWAYS: Dict[str, DiscordGateway] = {}
 _REGISTRY_LOCK = asyncio.Lock()
+# Strong references, so a scheduled connect is not garbage-collected first.
+_connecting: Set[asyncio.Task] = set()
 
 
 async def get_gateway(account_id: str = DEFAULT_ACCOUNT) -> DiscordGateway:
@@ -236,6 +238,24 @@ async def get_gateway(account_id: str = DEFAULT_ACCOUNT) -> DiscordGateway:
             _GATEWAYS[account_id] = gateway
             register_supervisor(gateway)
         return gateway
+
+
+async def _connect(account_id: str) -> None:
+    try:
+        # restart(), not start(): a gateway already open holds the old token.
+        await (await get_gateway(account_id)).restart()
+    except NodeUserError as exc:
+        logger.warning("[Discord] the bot was saved but its gateway did not start: %s", exc, account_id=account_id)
+    except Exception:
+        logger.warning("[Discord] could not start the gateway for a saved bot", account_id=account_id, exc_info=True)
+
+
+def connect_in_background(account_id: str = DEFAULT_ACCOUNT) -> None:
+    """Open one account's gateway on its saved token, without holding up the
+    caller: becoming ready can take most of a minute."""
+    task = asyncio.create_task(_connect(account_id))
+    _connecting.add(task)
+    task.add_done_callback(_connecting.discard)
 
 
 def running_gateways() -> Dict[str, DiscordGateway]:
@@ -264,6 +284,7 @@ __all__ = [
     "DiscordGateway",
     "READY_TIMEOUT_SECONDS",
     "RestartPolicy",
+    "connect_in_background",
     "get_gateway",
     "known_gateways",
     "running_gateways",

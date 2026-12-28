@@ -1020,3 +1020,49 @@ class TestPrepareDeployment:
     def test_a_failed_start_is_logged_not_raised(self):
         self._drain(SimpleNamespace(start=AsyncMock(side_effect=NodeUserError("Discord rejected the bot token."))), {})
         self._drain(SimpleNamespace(start=AsyncMock(side_effect=RuntimeError("gateway crashed"))), {})
+
+
+class TestConnectingTheBot:
+    """Saving the token is the owner's Connect: a running employee has to
+    hear Discord from then on, with no restart."""
+
+    def _validate(self, gateway, *, valid=True, session_id=None):
+        from nodes.discord import _gateway
+        from nodes.discord._credentials import DiscordBotCredential
+        from services.plugin.credential import ApiKeyCredential
+
+        async def run():
+            checked = AsyncMock(return_value={"success": True, "valid": valid})
+            with (
+                patch.object(ApiKeyCredential.__mro__[1], "validate", new=classmethod(lambda _cls, data: checked(data))),
+                patch("nodes.discord._gateway.get_gateway", new=AsyncMock(return_value=gateway)) as get,
+            ):
+                response = await DiscordBotCredential.validate(
+                    {"api_key": "token", **({"session_id": session_id} if session_id else {})}
+                )
+                await asyncio.gather(*list(_gateway._connecting))
+                return response, get
+
+        return _run(run())
+
+    def test_a_saved_token_opens_the_gateway_on_it(self):
+        gateway = SimpleNamespace(restart=AsyncMock())
+        response, get = self._validate(gateway)
+        assert response["valid"] is True
+        get.assert_awaited_once_with(DEFAULT_ACCOUNT)
+        # Not start(): an open gateway would keep the old token.
+        gateway.restart.assert_awaited_once()
+
+    def test_another_bot_opens_its_own_gateway(self):
+        _, get = self._validate(SimpleNamespace(restart=AsyncMock()), session_id=storage_scope("second-bot"))
+        get.assert_awaited_once_with("second-bot")
+
+    def test_a_refused_token_opens_nothing(self):
+        gateway = SimpleNamespace(restart=AsyncMock())
+        _, get = self._validate(gateway, valid=False)
+        get.assert_not_awaited()
+
+    def test_a_gateway_that_does_not_open_leaves_the_token_saved(self):
+        for failure in (NodeUserError("Message Content is off."), RuntimeError("crashed")):
+            response, _ = self._validate(SimpleNamespace(restart=AsyncMock(side_effect=failure)))
+            assert response["valid"] is True

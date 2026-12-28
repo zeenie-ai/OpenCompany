@@ -22,6 +22,7 @@ months. These tests lock the mechanisms that deliver it:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import json
 import time
@@ -140,6 +141,11 @@ async def test_listener_broadcast_failure_does_not_kill_the_spawn(monkeypatch):
 
 class _CanFired(Exception):
     pass
+
+
+@contextlib.asynccontextmanager
+async def _no_admission():
+    yield
 
 
 def _pressure_info() -> SimpleNamespace:
@@ -449,6 +455,80 @@ async def test_controller_poll_loop_writes_seen_ids_back_into_the_spec(monkeypat
 
     await controller._poll_trigger(spec["listener_id"], spec)
     assert spec["listener_args"]["seen_ids"] == ["provider-1"]
+
+
+def _polls_that_fail_first(payloads: list, stop):
+    """Two checks fail (the app is not connected), then one finds the
+    backlog, then one finds something new."""
+
+    async def poll_activity(_name, payload, **_kwargs):
+        payloads.append(payload)
+        if len(payloads) <= 2:
+            raise ApplicationError("Google Workspace not connected", type="ValueError")
+        if payload["baseline_only"]:
+            return {"seen_ids": ["old-1", "old-2"], "events": []}
+        stop()
+        return {"seen_ids": ["old-1", "old-2"], "events": []}
+
+    return poll_activity
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("controlled", [False, True])
+async def test_mail_from_before_the_app_was_connected_is_never_new(monkeypatch, controlled):
+    """The baseline is what the first check that WORKS finds. An employee can
+    run before its mailbox is connected; taking the failed first check for
+    the baseline made the whole unread backlog new on the first good one."""
+    from services.temporal import workflow_control_workflow as control_module
+
+    temporal_workflow = control_module.workflow
+    monkeypatch.setattr(temporal_workflow, "logger", MagicMock())
+    monkeypatch.setattr(temporal_workflow, "wait_condition", _predicate_wait)
+    sleeps = AsyncMock()
+    monkeypatch.setattr(temporal_workflow, "sleep", sleeps)
+    controller = WorkflowControlWorkflow()
+    controller._can_enabled = False
+    controller._execution_control = SimpleNamespace(enabled=controlled, action=_no_admission)
+    spec = _poll_spec()
+    controller._triggers[spec["listener_id"]] = spec
+    payloads: list = []
+    monkeypatch.setattr(
+        temporal_workflow, "execute_activity", _polls_that_fail_first(payloads, lambda: setattr(controller, "_closed", True))
+    )
+
+    await controller._poll_trigger(spec["listener_id"], spec)
+
+    assert [payload["baseline_only"] for payload in payloads] == [True, True, True, False]
+    assert payloads[-1]["seen_ids"] and set(payloads[-1]["seen_ids"]) == {"old-1", "old-2"}
+    assert controller._events == []
+    # Only the first check runs at once; a failed one still waits its turn.
+    assert sleeps.await_count == 3
+
+
+@pytest.mark.asyncio
+async def test_the_legacy_poll_loop_also_waits_for_a_check_that_works(monkeypatch):
+    from services.temporal import polling_trigger_workflow as polling_module
+
+    temporal_workflow = polling_module.workflow
+    monkeypatch.setattr(temporal_workflow, "logger", MagicMock())
+    monkeypatch.setattr(temporal_workflow, "patched", lambda _pid: True)
+    monkeypatch.setattr(temporal_workflow, "info", lambda: SimpleNamespace(
+        is_continue_as_new_suggested=lambda: len(payloads) >= 4, get_current_history_length=lambda: 0))
+    monkeypatch.setattr(temporal_workflow, "sleep", AsyncMock())
+
+    def rolled_over(_data):
+        raise _CanFired
+
+    monkeypatch.setattr(temporal_workflow, "continue_as_new", rolled_over)
+    payloads: list = []
+    monkeypatch.setattr(temporal_workflow, "execute_activity", _polls_that_fail_first(payloads, lambda: None))
+    listener_data = _listener_data()
+    listener_data["node_type"] = "googleGmailReceive"
+
+    with pytest.raises(_CanFired):
+        await PollingTriggerWorkflow().run(listener_data)
+
+    assert [payload["baseline_only"] for payload in payloads] == [True, True, True, False]
 
 
 @pytest.mark.asyncio

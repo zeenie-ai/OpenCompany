@@ -147,9 +147,12 @@ class PollingTriggerWorkflow:
         activity_timeout_s = min(POLL_ACTIVITY_MAX_S, max(30, poll_interval * _ACTIVITY_TIMEOUT_MULT))
 
         # Carry seen_ids across continueAsNew. First-start payload has
-        # ``seen_ids=[]`` and the first activity call is baseline-only.
+        # ``seen_ids=[]``: every activity call is baseline-only until one has
+        # succeeded (the app may not be connected yet), so a backlog the
+        # owner already had never reads as new.
         seen_ids: Set[str] = set(listener_data.get("seen_ids") or [])
         is_baseline = not seen_ids
+        waits = not is_baseline
 
         workflow.logger.info(
             f"PollingTriggerWorkflow started: workflow_id={listener_data.get('workflow_id')} "
@@ -160,25 +163,16 @@ class PollingTriggerWorkflow:
         while True:
             if self._control_paused:
                 await workflow.wait_condition(lambda: not self._control_paused)
-            if is_baseline:
-                # Establish seen baseline immediately on first run so we
-                # don't re-emit items the user has had since before deploy.
-                is_baseline = False
-                cycle_payload = {
-                    "node_id": listener_data["trigger_node_id"],
-                    "params": params,
-                    "seen_ids": [],
-                    "baseline_only": True,
-                }
-            else:
+            if waits:
                 await workflow.sleep(timedelta(seconds=poll_interval))
                 await self._wait_until_resumed()
-                cycle_payload = {
-                    "node_id": listener_data["trigger_node_id"],
-                    "params": params,
-                    "seen_ids": list(seen_ids),
-                    "baseline_only": False,
-                }
+            waits = True
+            cycle_payload = {
+                "node_id": listener_data["trigger_node_id"],
+                "params": params,
+                "seen_ids": list(seen_ids),
+                "baseline_only": is_baseline,
+            }
 
             try:
                 # Wave 12 D1: explicit RetryPolicy with
@@ -204,6 +198,7 @@ class PollingTriggerWorkflow:
                 workflow.logger.error(f"PollingTriggerWorkflow cycle failed (will retry next interval): {exc}")
                 continue
 
+            is_baseline = False
             seen_ids = set(result.get("seen_ids") or [])
             events = result.get("events") or []
 

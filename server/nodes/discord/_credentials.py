@@ -8,7 +8,7 @@ import httpx
 
 from services.plugin.credential import ApiKeyCredential, OAuth2Credential, ProbeResult
 
-from ._accounts import APPLICATION_ID_KEY, LABEL_KEY, PUBLIC_KEY_KEY
+from ._accounts import APPLICATION_ID_KEY, LABEL_KEY, PUBLIC_KEY_KEY, account_id_from_scope
 
 # Application flags. The message-content intent is privileged: without it the
 # gateway delivers empty `content` on most messages and reports no error at
@@ -38,6 +38,18 @@ class DiscordBotCredential(ApiKeyCredential):
         headers = dict(request.get("headers") or {})
         headers["Authorization"] = f"Bot {secrets.get('api_key', '')}"
         return {**request, "headers": headers}
+
+    @classmethod
+    async def validate(cls, data: Dict[str, Any]) -> Dict[str, Any]:
+        """Connecting the bot also starts its gateway, on the token just
+        saved: a running employee that answers Discord messages hears them
+        from then on, with no restart."""
+        response = await super().validate(data)
+        if response.get("valid"):
+            from ._gateway import connect_in_background
+
+            connect_in_background(account_id_from_scope(str(data.get("session_id") or "default")))
+        return response
 
     @classmethod
     async def _probe(cls, api_key: str) -> ProbeResult:
