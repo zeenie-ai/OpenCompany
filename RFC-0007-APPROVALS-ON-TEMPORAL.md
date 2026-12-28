@@ -462,7 +462,7 @@ Team jobs, Workspace tasks and manual Runs do not carry it, so their calls stay 
 
 **6. Interactions.**
 - **Stop and Resume:** the wait is not an action, so Stop completes. A decision taken while stopped is consumed after Resume.
-- **Reset:** terminates the run and its child. The approvals service ends the workflow's open rows from the Reset path itself (`reconcile.cancel_for_reset`). As first built it cancelled only the generation's turn rows there and left the rest to the gate's reset hook, which ran only when the graph had a gate (`runtime_state.py:38-55`); since 2026-12-28 the Reset ends every open row and that hook is gone.
+- **Reset:** terminates the run and its child. The approvals service cancels the generation's open turn rows from the Reset path itself, because the gate's hook runs only when the graph has a gate (`runtime_state.py:38-55`).
 - **Continue-as-new:** AgentWorkflow continues as new only between iterations (`agent_workflow.py:3000-3055`), never during a tool batch. The wait lives in the child.
 - **Other firings of the same agent** see the waiting call closed as "did not finish" (`services/agent_context/conversation.py:254-286`). D15 keeps waits to chat runs, which the chat lane serialises. A team review during a chat wait can still be overwritten when the waiting turn saves (O7).
 - **Task Manager:** taskManager is `read`, so a preflight never holds. A waiting teammate keeps its subagent permit.
