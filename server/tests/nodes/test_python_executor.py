@@ -66,10 +66,12 @@ class TestImports:
         result = await run(harness, f"import {module}\noutput = 'imported'")
         assert output_of(harness, result) == "imported"
 
-    def test_the_description_and_the_error_name_those_modules(self):
+    def test_the_description_the_error_and_the_skill_name_those_modules(self):
         listed = ", ".join(MODULES)
         assert listed in PythonExecutorNode.tool_description
         assert listed in NO_PACKAGES
+        skill = (SERVER_DIR / "skills" / "coding_agent" / "python-skill" / "SKILL.md").read_text(encoding="utf-8")
+        assert ", ".join(f"`{module}`" for module in MODULES) in skill
 
     async def test_a_pip_package_is_refused_with_the_modules_that_import(self, harness):
         error = error_of(harness, await run(harness, "import requests"))

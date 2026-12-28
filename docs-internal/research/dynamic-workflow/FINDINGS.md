@@ -88,7 +88,7 @@ Document drift on 2026-11-23: the four CLAUDE.md items below are all still there
 
 ### Checked again on 2026-12-28
 
-Item 9 only. Fixed: the server is on Monty 1.x, which runs code in worker processes, and the `montyExecutor` node was merged into the Python Executor (`pythonExecutor`), which runs every script that way. See the [Python Executor card](../../node-logic-flows/code_fs_process/pythonExecutor.md).
+Item 9, and the Python code node listed under "Already known" (it ran on the event loop and never read its timeout). Both are fixed: the server is on Monty 1.x, which runs code in worker processes, and the `montyExecutor` node was merged into the Python Executor (`pythonExecutor`), which runs every script that way. See the [Python Executor card](../../node-logic-flows/code_fs_process/pythonExecutor.md).
 
 ## Document drift
 

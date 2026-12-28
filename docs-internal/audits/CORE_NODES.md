@@ -10,8 +10,8 @@ Status: source-backed audit snapshot, 2026-11-02. Baseline:
 > known, otherwise it remains null. See the [current Codex guide](../codex_agent.md)
 > and [node contract](../node-logic-flows/specialized_agents/codex_agent.md).
 
-Covers **88 supported node types**, **99 node-operation entries** (75 distinct
-source operations) and every fixed selector branch, **31 default skills**, the active Process Manager v1 variant,
+Covers **87 supported node types**, **98 node-operation entries** (75 distinct
+source operations) and every fixed selector branch, **30 default skills**, the active Process Manager v1 variant,
 and the skill-authoring guide. The sibling integration audit covers the other
 families. Counts describe this snapshot and are not fixed CI expectations.
 

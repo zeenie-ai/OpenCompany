@@ -16,9 +16,11 @@ capped, and it reaches nothing on the computer except what the call grants.
 It is meant for calculations, date work, parsing and data processing, and for
 work on the files of the workflow's workspace.
 
-Monty runs a subset of Python. Pip packages do not exist there, a few
-standard modules are missing, and some statements are not supported; the
-error names what is missing.
+Monty runs a subset of Python. Pip packages do not exist there, only part
+of the standard library does (the node's `MODULES` tuple lists the modules
+it has checked, and the tool description and the missing-module error give
+that list), and some statements are not supported; the error names what is
+missing.
 
 The node replaced an in-process `exec()` with a list of allowed built-ins,
 and the separate `montyExecutor` node. A saved graph that holds a
@@ -37,7 +39,7 @@ and the separate `montyExecutor` node. A saved graph that holds a
 | Name | Type | Default | Required | displayOptions.show | Description |
 |------|------|---------|----------|---------------------|-------------|
 | `code` | string (code editor) | (required, `min_length=1`) | yes | - | Python source |
-| `timeout` | number | `30` (1 to 600) | no | - | Seconds the script may run. Enforced by the sandbox |
+| `timeout` | number | `30` (1 to 600) | no | - | Seconds the script may compute, and may sleep, before it is stopped. `http_get` stops fetching at the same limit |
 | `max_memory_mb` | number | `256` (16 to 2048) | no | - | Memory the script may use. Enforced by the sandbox |
 | `capabilities` | list | `[]` | no | - | What the script may do besides computing and reading the workspace: `workspace_write`, `http_get` |
 
@@ -46,10 +48,10 @@ and the separate `montyExecutor` node. A saved graph that holds a
 | Name | What it is |
 |------|------------|
 | `input_data` | The connected outputs of upstream nodes, as a copy |
-| `workspace_dir` | `/workspace`, where the workflow's workspace folder is mounted |
+| `workspace_dir` | `/workspace`, where the workflow's workspace folder is mounted. `""` when the run has no workspace; then no file can be opened |
 | `output` | Set it to return a result |
 | `math`, `json`, `datetime`, `timedelta`, `re`, `random`, `Counter`, `defaultdict` | Usable without an import, as scripts written for the earlier executor expect |
-| `http_get(url)` | Only with the `http_get` capability: the text of a public http(s) page |
+| `http_get(url)` | Only with the `http_get` capability: the text of a public http(s) page. A request waits 15 s at most, and an answer that is not 2xx raises |
 
 The working directory is `/workspace`, so `open('reports/data.json')` reads the
 same file the file tools call `reports/data.json`. A script can also import a
@@ -71,12 +73,17 @@ same file the file tools call `reports/data.json`. A script can also import a
 ```
 
 `output` is plain data. Dates, sets, decimals and tuples come back in their
-JSON forms (ISO text, lists, text). An object of a class is refused.
+JSON forms (ISO text, lists, text). An object of a class, bytes that are not
+text and a value that contains itself are refused.
 
 On failure the operation raises `NodeUserError`. The message is
 `<ExceptionType> at line N: <message>`, followed by `stdout before error:`
-and what the script had printed. A missing module adds one sentence saying
-that only part of the standard library and no pip package can be imported.
+and what the script had printed. The line is left out when Monty reports
+none, as for a time or memory limit. A missing module adds the list of
+modules that do import. A worker that crashed reports its own message, and
+one stopped for running over reports a `TimeoutError`. Any other Monty
+error is the sandbox failing, not the script, and is not turned into a
+`NodeUserError`.
 
 ## Logic Flow
 
@@ -109,8 +116,14 @@ flowchart TD
 - **Workspace.** Mounted whenever the run has a workspace folder: read-only by
   default, read-write with `workspace_write`. The mount is closed with the
   call, because an open mount keeps the folder from being renamed on Windows.
-- **Clock.** The session's time zone is the host's current UTC offset, so a
-  naive `datetime.now()` is the machine's local time. Monty's default is UTC.
+- **Clock.** The session's time zone is the host's UTC offset at the moment
+  of the call, so a naive `datetime.now()` is the machine's local time.
+  Monty's default is UTC. It is a fixed offset, so a naive date on the other
+  side of a daylight-saving change is an hour off.
+- **Time.** Monty counts computing and sleeping apart and does not count
+  the time a script waits for the host. `timeout` is the limit of each of
+  the first two, and `http_get` gets what is left of it from the start of
+  the call, so a script that sleeps can take about twice `timeout`.
 - **`http_get`.** A host function. It fetches with httpx, follows redirects,
   and checks every hop against `services.net.is_public_url`.
 - **Errors.** Read from the exception object (`exception()`, `traceback()`,
@@ -154,8 +167,10 @@ is `send`. Under Ask first only a call that takes a capability can be held.
 - **`workspace_write` writes real files.** Other tools can run what a script
   wrote there, under their own approval rules.
 - **A stopped run.** Cancelling the node does not stop a script already
-  running; it ends at its `timeout`.
-- **Results that are not plain data** are refused, not converted.
+  running; it ends when it reaches its limits.
+- **Printed output** over 10 MiB fails the script (Monty's collector).
+- **`http_get` reads the whole answer** into the backend process, with no
+  size limit.
 - **`input_data` is a copy.** A script cannot change what other nodes read.
 
 ## Related

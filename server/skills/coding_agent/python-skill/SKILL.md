@@ -26,15 +26,15 @@ The code runs in a sandbox, in a process of its own. It covers everyday Python, 
 | Field | Type | Required | Default | Description |
 |-------|------|----------|---------|-------------|
 | code | string | Yes | - | Python code to run |
-| timeout | int | No | 30 | Seconds before the script is stopped (1 to 600) |
+| timeout | int | No | 30 | Seconds the script may compute, and may sleep, before it is stopped (1 to 600) |
 | max_memory_mb | int | No | 256 | Memory the script may use, in MB (16 to 2048) |
 | capabilities | string[] | No | `[]` | Extra access: `workspace_write`, `http_get` |
 
 ### Imports
 
-Standard-library modules import as usual, among them `json`, `re`, `math`, `datetime`, `collections`, `itertools`, `functools`, `statistics`, `csv`, `base64`, `hashlib`, `random`, `time`, `decimal` and `pathlib`.
+Only part of Python's standard library exists in the sandbox. These modules import: `asyncio`, `base64`, `binascii`, `bisect`, `collections`, `copy`, `csv`, `dataclasses`, `datetime`, `decimal`, `fnmatch`, `functools`, `hashlib`, `itertools`, `json`, `math`, `os`, `pathlib`, `random`, `re`, `statistics`, `sys`, `time`, `tomllib`, `typing`, `unicodedata`.
 
-Pip packages such as `requests`, `pandas` and `numpy` do not exist here, and a few standard modules are missing. An import that is not available fails with `ModuleNotFoundError`.
+Other standard modules, and pip packages such as `requests`, `pandas` and `numpy`, do not exist here. An import that is not available fails with `ModuleNotFoundError`, and the error gives this list again.
 
 These names also work without an import: `math`, `json`, `datetime` (the module), `timedelta`, `re`, `random`, `Counter`, `defaultdict`.
 
@@ -171,7 +171,7 @@ There is no other network access.
 2. **Keep each call whole**: nothing is kept between calls, so define what the script needs in the script.
 3. **Read the error**: it gives the exception, the line and what was printed before it.
 4. **Ask only for what the task needs**: no capability for computing and reading files, `workspace_write` to save a file, `http_get` to read a web page.
-5. **Mind the limits**: a script that runs past `timeout` or uses more than `max_memory_mb` is stopped.
+5. **Mind the limits**: a script is stopped when it has computed, or slept, for `timeout` seconds, or when it uses more than `max_memory_mb`. `http_get` stops fetching at the same time limit.
 
 ## What the Sandbox Cannot Reach
 
