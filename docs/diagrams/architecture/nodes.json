@@ -1514,7 +1514,9 @@
       "canvas_run_hint": "renderer-dependent",
       "config_hint": true,
       "task_queue": "messaging",
-      "credentials": [],
+      "credentials": [
+        "email_himalaya"
+      ],
       "operations": [
         "query"
       ],
@@ -1542,7 +1544,9 @@
       "canvas_run_hint": "renderer-dependent",
       "config_hint": false,
       "task_queue": "triggers-poll",
-      "credentials": [],
+      "credentials": [
+        "email_himalaya"
+      ],
       "operations": [
         "wait"
       ],
@@ -1569,7 +1573,9 @@
       "canvas_run_hint": "renderer-dependent",
       "config_hint": true,
       "task_queue": "messaging",
-      "credentials": [],
+      "credentials": [
+        "email_himalaya"
+      ],
       "operations": [
         "send"
       ],
@@ -4620,7 +4626,9 @@
       "canvas_run_hint": "renderer-dependent",
       "config_hint": true,
       "task_queue": "messaging",
-      "credentials": [],
+      "credentials": [
+        "whatsapp"
+      ],
       "operations": [
         "query"
       ],
@@ -4647,7 +4655,9 @@
       "canvas_run_hint": "renderer-dependent",
       "config_hint": false,
       "task_queue": "triggers-event",
-      "credentials": [],
+      "credentials": [
+        "whatsapp"
+      ],
       "operations": [
         "wait"
       ],
@@ -4674,7 +4684,9 @@
       "canvas_run_hint": "renderer-dependent",
       "config_hint": true,
       "task_queue": "messaging",
-      "credentials": [],
+      "credentials": [
+        "whatsapp"
+      ],
       "operations": [
         "send"
       ],
