@@ -326,6 +326,8 @@ class PythonExecutorNode(CodeExecutorBase):
         "as requests or pandas do not. Read upstream node outputs from `input_data`. Return the result "
         "by setting `output` or by ending with an expression; print() is captured. The workflow's "
         "workspace files are readable by relative path, for example open('data/result.json'). "
+        "Text files are UTF-8: open(path, encoding='utf-8') works, and Path.read_text() and "
+        "Path.write_text(text) take no encoding argument. "
         "Optional `capabilities`: 'workspace_write' to write files there, 'http_get' to call "
         "http_get(url) on public web pages. Nothing else on the computer is reachable: no shell, "
         "no environment variables, no other files."

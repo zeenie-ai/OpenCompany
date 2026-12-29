@@ -204,6 +204,16 @@ declares no `approval` spec, which is what today's Ask first acts on.
   could not import still tells a model not to; `normalize_legacy_python_nodes`
   empties it, unless its owner edited it, so the skill as it ships is read
   ([errors.md](../../errors.md), entry 56).
+- **Text is UTF-8, and only `open()` takes an encoding.** Every text read
+  and write in the sandbox is UTF-8. `open(path, encoding='utf-8')` is
+  accepted; any other encoding, and the `errors` argument, fail with
+  `TypeError: ... is not yet supported`. `Path.read_text()` and
+  `Path.write_text(text)` take no encoding argument
+  (`TypeError: read_text() takes no keyword arguments`), and
+  `read_text(encoding='utf-8')` is what a model writes by habit, so the tool
+  description and the skill say which calls work. A file that is not valid
+  UTF-8 is read as bytes and decoded:
+  `open(path, 'rb').read().decode('utf-8', errors='replace')`.
 - **`Path.read_text()` keeps `\r\n`.** `open(path).read()` and a loop over
   the file convert a Windows line ending to `\n` as Python does;
   `Path.read_text()` in Monty does not. A script that reads a file saved on

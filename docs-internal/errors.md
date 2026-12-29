@@ -1217,6 +1217,8 @@ A Master Skill's saved copy of the Python skill from before the fix tells a mode
 
 **Still limited**: `Path.read_text()` in Monty keeps a Windows line ending (`\r\n`), while `open(path).read()` turns it into `\n` as Python does. A script that read a file saved on Windows with `read_text()` and matched `\n` failed its own check that day.
 
+**Also limited (2026-12-29)**: `Path.read_text()` and `Path.write_text(text)` take no encoding argument in Monty, so `Path(p).read_text(encoding='utf-8')`, which a model writes by habit, fails with `TypeError: read_text() takes no keyword arguments`. Text is UTF-8 on every path there, and `open(path, encoding='utf-8')` works for reading and for writing; `open()` takes no other encoding and no `errors` argument. The tool description and the Python skill now say which calls work.
+
 **Recovery**: restart the backend. A workflow reads the current Python skill once it has been opened in the editor, saved or started. A running workflow keeps the copy its Start recorded until its next Start or Apply (entry 57).
 
 ## 57. A model changed in Dev mode is saved, and the started workflow keeps calling the old one

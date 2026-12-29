@@ -59,6 +59,8 @@ The result must be plain data: numbers, text, lists and dicts. Dates come back a
 
 The workflow's workspace files are readable on every call, by the same relative paths the file tools show: `open('reports/data.json')`, `os.listdir('.')`, `pathlib.Path('reports').glob('*.json')`.
 
+Text files are read and written as UTF-8. `open(path, encoding='utf-8')` works, for reading and for writing; `open()` takes no other encoding and no `errors` argument. `Path(path).read_text()` and `Path(path).write_text(text)` take no encoding argument, so call them without one. For a file that is not valid UTF-8, read its bytes and decode them: `open(path, 'rb').read().decode('utf-8', errors='replace')`.
+
 A file saved on Windows ends its lines with `\r\n`. `open(path).read()` and a loop over the file turn that into `\n`, as usual; `Path(path).read_text()` keeps the `\r\n`, so use `splitlines()` or match `\r?\n` after it.
 
 Writing a file needs `"capabilities": ["workspace_write"]`. Write many rows in one call: `csv.writer(f).writerows(rows)`, `json.dump(data, f)` or one `f.write(text)`. Each separate `write` or `writerow` counts against a limit (see Guidelines).
@@ -135,7 +137,7 @@ An answer that is not 2xx raises an error, and so does a very large page. There 
 **Save a file and read it back:**
 ```json
 {
-  "code": "import json\nrows = [{'name': 'a', 'total': 3}, {'name': 'b', 'total': 5}]\nwith open('totals.json', 'w') as handle:\n    handle.write(json.dumps(rows))\noutput = json.loads(open('totals.json').read())",
+  "code": "import json\nrows = [{'name': 'a', 'total': 3}, {'name': 'b', 'total': 5}]\nwith open('totals.json', 'w', encoding='utf-8') as handle:\n    json.dump(rows, handle)\noutput = json.load(open('totals.json', encoding='utf-8'))",
   "capabilities": ["workspace_write"]
 }
 ```

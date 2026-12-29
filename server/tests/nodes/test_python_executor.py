@@ -353,6 +353,32 @@ class TestGrants:
         harness.assert_envelope(result, success=True)
         assert (tmp_path / "note.txt").read_text(encoding="utf-8") == "saved"
 
+    async def test_text_is_utf8_by_the_calls_the_description_names(self, harness, tmp_path):
+        # What the tool description and the skill tell a model about text files:
+        # the open() they name, and the Path calls without an encoding.
+        skill = (SERVER_DIR / "skills" / "coding_agent" / "python-skill" / "SKILL.md").read_text(encoding="utf-8")
+        assert "open(path, encoding='utf-8')" in PythonExecutorNode.tool_description
+        assert "`open(path, encoding='utf-8')`" in skill
+        text = "caf\u00e9 \u65e5\u672c\u8a9e \u20ac"
+        (tmp_path / "in.txt").write_bytes(text.encode("utf-8"))
+        code = (
+            "from pathlib import Path\n"
+            "read = [open('in.txt', encoding='utf-8').read(), Path('in.txt').read_text()]\n"
+            "open('opened.txt', 'w', encoding='utf-8').write(read[0])\n"
+            "Path('pathed.txt').write_text(read[1])\n"
+            "output = read\n"
+        )
+        result = await run(harness, code, workspace=tmp_path, capabilities=["workspace_write"])
+        assert output_of(harness, result) == [text, text]
+        assert (tmp_path / "opened.txt").read_bytes() == text.encode("utf-8")
+        assert (tmp_path / "pathed.txt").read_bytes() == text.encode("utf-8")
+
+    async def test_a_file_that_is_not_utf8_is_read_as_bytes(self, harness, tmp_path):
+        # The way the skill gives for a file in another encoding.
+        (tmp_path / "old.txt").write_bytes(b"caf\xe9")
+        code = "output = open('old.txt', 'rb').read().decode('utf-8', errors='replace')"
+        assert output_of(harness, await run(harness, code, workspace=tmp_path)) == "caf\ufffd"
+
     async def test_workspace_write_needs_a_workspace(self, harness):
         error = error_of(harness, await run(harness, "1", capabilities=["workspace_write"]))
         assert "no workspace folder" in error
