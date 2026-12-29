@@ -2,9 +2,12 @@
 that would change anything.
 
 A controlled generation runs the graph admitted at Start
-(``control.graph_snapshot``): node parameters are read live, but which
-nodes run and how they connect is fixed. ``restart_with_latest_graph`` puts
-a saved change into effect, by the latest control's state:
+(``control.graph_snapshot``): which nodes run, how they connect, and each
+node's settings as they were saved then (``snapshot["parameters"]``, which a
+run reads before the saved row: ``services.plugin.base.saved_settings``).
+Only Start and Safe Apply (services/employees/safe_apply.py) take a new copy.
+``restart_with_latest_graph`` puts a saved change into effect, by the latest
+control's state:
 
 - running: Reset, then Start again from the saved graph; ends running;
 - paused or failed: Reset; ends ready, and the next Start takes the saved
@@ -21,13 +24,18 @@ label key, disabled) and edges (ends, handles, condition). Positions, edge
 ids and list order are not part of that, so moving a node in the editor is
 not a pending change; ``control.graph_hash`` covers them, which is why it
 cannot answer this.
+
+``unapplied_settings`` tells the other half: a node the generation captured
+whose settings have been saved differently since (a model changed in the
+editor). ``saved_changes`` is both, the question Apply and the editor's
+Resume ask.
 """
 
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
+from typing import Any, Dict, Iterable, Mapping, Optional, Set, Tuple
 
 from core.logging import get_logger
 from services.deployment.control import serialize_control
@@ -145,4 +153,51 @@ def pending_changes(workflow: Any, control: Any) -> bool:
     return _signature(saved["nodes"], saved["edges"]) != _signature(snapshot.get("nodes") or [], snapshot.get("edges") or [])
 
 
-__all__ = ["LIVE_STATES", "RestartResult", "pending_changes", "restart_with_latest_graph"]
+async def unapplied_settings(database: Any, controls: Iterable[Any]) -> Set[str]:
+    """The workflows whose live generation runs on settings that have been
+    saved differently since it captured them, for every control in one query.
+
+    A node's captured copy is its saved row without the keys
+    ``sanitize_runtime_payload`` drops (secrets, and what a run writes back,
+    such as a CLI session id), so the saved row is compared the same way and
+    a run's own writes never count. A node the generation captured nothing
+    for reads its saved row on every run and has nothing to apply. A read
+    that fails reports nothing: a summary must not fail on it."""
+    from sqlmodel import select
+
+    from models.database import NodeParameter
+    from services.workflow_sanitizer import sanitize_runtime_payload
+
+    captured: Dict[str, Dict[str, Any]] = {}
+    for control in controls:
+        if control is None or getattr(control, "status", None) not in LIVE_STATES:
+            continue
+        parameters = (getattr(control, "graph_snapshot", None) or {}).get("parameters")
+        if isinstance(parameters, Mapping) and parameters:
+            captured[str(getattr(control, "workflow_id", ""))] = dict(parameters)
+    ids = [node_id for parameters in captured.values() for node_id in parameters]
+    if not ids:
+        return set()
+    try:
+        async with database.get_session() as session:
+            rows = (await session.execute(select(NodeParameter).where(NodeParameter.node_id.in_(ids)))).scalars().all()
+    except Exception:
+        logger.warning("Could not read saved node settings to compare with the running ones", exc_info=True)
+        return set()
+    saved = {row.node_id: sanitize_runtime_payload(dict(row.parameters or {})) for row in rows}
+    return {
+        workflow_id
+        for workflow_id, parameters in captured.items()
+        if any(saved.get(node_id, {}) != (settings or {}) for node_id, settings in parameters.items())
+    }
+
+
+async def saved_changes(database: Any, workflow: Any, control: Any) -> bool:
+    """Whether what is saved would run differently from the live generation:
+    its graph (``pending_changes``) or a captured node's settings."""
+    if control is None or control.status not in LIVE_STATES:
+        return False
+    return pending_changes(workflow, control) or bool(await unapplied_settings(database, [control]))
+
+
+__all__ = ["LIVE_STATES", "RestartResult", "pending_changes", "restart_with_latest_graph", "saved_changes", "unapplied_settings"]

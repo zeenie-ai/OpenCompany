@@ -365,7 +365,8 @@ The WebSocket APIs retain their existing names. Example Stop request data:
 ```
 
 Send this data with `type: "pause_workflow"`; Resume uses
-`type: "resume_workflow"` and the latest returned revision. Status uses
+`type: "resume_workflow"` and the latest returned revision. The editor's
+Resume adds `apply_saved: true` (see [Canvas editability](#canvas-editability-can_edit-capability)). Status uses
 `get_workflow_control_status`. Read the authoritative response and its
 capabilities before the next mutation: a stable-state CAS also advances the
 database revision. Do not infer the next revision from a local counter.
@@ -896,6 +897,29 @@ Flow interaction props AND a shared `guardCanvasEdit` toast-guard covering
 the paths those props cannot reach (palette drop, paste, context-menu
 delete/rename, node disable, parameter saves); `TopToolbar` shows a
 `Locked` badge so a blocked drag never reads as dead UI.
+
+An edit made while paused does not reach the generation by itself: the
+snapshot holds the graph and each node's settings as Start captured them
+(`snapshot["parameters"]`, which a run reads before the saved row), and only
+Start and Safe Apply
+([services/employees/safe_apply.py](../server/services/employees/safe_apply.py))
+replace it. The editor's Resume therefore sends `resume_workflow` with
+`apply_saved: true`. `_resume_applying_saved`
+([services/deployment/handlers.py](../server/services/deployment/handlers.py))
+resumes as usual and then, when the saved graph or a captured node's settings
+differ from the snapshot (`saved_changes` in
+[services/deployment/restart.py](../server/services/deployment/restart.py)),
+applies them through Safe Apply. The order is deliberate: Safe Apply waits for
+work in flight, which a paused run cannot finish, and an apply requested while
+paused is recorded as not reopening admissions afterwards. So work held or
+queued from before the Resume ends on the settings it started with, and later
+work runs on the saved ones. The answer carries `saved_changes` (`applied`,
+`waiting`, or `failed` with the error) and the control as it is after the
+apply; a failed apply leaves the workflow resumed on its previous setup.
+Apply All, the one settings save the editor allows while a workflow runs,
+applies through `apply_employee_changes` with `if_changed`. Home's Resume
+sends no `apply_saved`; its Apply notice decides there
+([normal_mode.md](./normal_mode.md)).
 
 The pause/resume/cancel/re-arm paths also emit the UI-facing
 `workflow_status(executing=…)` + `deployment_status` broadcasts (status

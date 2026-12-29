@@ -386,6 +386,35 @@ describe('WebSocket recovery and ownership', () => {
     expect(clear).not.toHaveBeenCalled();
   });
 
+  it('sends the editor’s Resume with apply_saved and passes on how the apply went', async () => {
+    await mount();
+    await open();
+    const paused = { workflow_id: 'browser', state: 'paused', revision: 3, generation: 1, root_execution_id: 'g1', can_resume: true };
+    act(() => latest().message({ type: 'workflow_control_status', data: paused }));
+    let result!: Promise<unknown>;
+    act(() => { result = actions.resumeWorkflow('browser', 3, undefined, { applySaved: true }); });
+    const request = latest().sent.find(item => item.type === 'resume_workflow')!;
+    expect(request).toMatchObject({ workflow_id: 'browser', expected_revision: 3, apply_saved: true });
+    await act(async () => latest().message({ request_id: request.request_id, success: true,
+      ...paused, state: 'running', revision: 5, can_resume: false, saved_changes: { state: 'waiting' } }));
+    await expect(result).resolves.toMatchObject({ state: 'running', revision: 5, saved_changes: { state: 'waiting' } });
+    expect(context.workflowControlStatuses.browser).toMatchObject({ state: 'running', revision: 5 });
+  });
+
+  it('sends Home’s Resume without apply_saved', async () => {
+    await mount();
+    await open();
+    const paused = { workflow_id: 'browser', state: 'paused', revision: 3, generation: 1, root_execution_id: 'g1', can_resume: true };
+    act(() => latest().message({ type: 'workflow_control_status', data: paused }));
+    let result!: Promise<unknown>;
+    act(() => { result = actions.resumeWorkflow('browser', 3); });
+    const request = latest().sent.find(item => item.type === 'resume_workflow')!;
+    expect(request).not.toHaveProperty('apply_saved');
+    await act(async () => latest().message({ request_id: request.request_id, success: true,
+      ...paused, state: 'running', revision: 5, can_resume: false }));
+    await expect(result).resolves.not.toHaveProperty('saved_changes');
+  });
+
   it('does not retry a Reset conflict or clear runtime state in a newer generation', async () => {
     await mount();
     await open();

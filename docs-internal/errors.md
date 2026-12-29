@@ -1217,4 +1217,18 @@ A Master Skill's saved copy of the Python skill from before the fix tells a mode
 
 **Still limited**: `Path.read_text()` in Monty keeps a Windows line ending (`\r\n`), while `open(path).read()` turns it into `\n` as Python does. A script that read a file saved on Windows with `read_text()` and matched `\n` failed its own check that day.
 
-**Recovery**: restart the backend. A workflow reads the current Python skill once it has been opened in the editor, saved or started. A running workflow keeps the copy its Start recorded until its next Start.
+**Recovery**: restart the backend. A workflow reads the current Python skill once it has been opened in the editor, saved or started. A running workflow keeps the copy its Start recorded until its next Start or Apply (entry 57).
+
+## 57. A model changed in Dev mode is saved, and the started workflow keeps calling the old one
+
+**Status**: fixed (2026-12-29).
+
+**Symptom**: Set Global Model shows the new model, Apply All has written it to every agent, and the provider's log still shows the previous model for the workflow's next messages. On 2026-12-28 the AI Employee example made 102 calls on `deepseek/deepseek-v4.1-flash` after all eight of its agents were saved as `moonshotai/kimi-k3.2-flash`, and the AI Assistant example kept `moonshotai/kimi-k3.1-pro` the same way. A message sent from Home's chat with the model picker did use the new model, for the agent that answers only.
+
+**Root cause**: a started generation runs each node's settings as Start captured them (`graph_snapshot["parameters"]`): `prepare_agent_payload` and `saved_settings` read that copy before the saved row. Only Start and Safe Apply take a new copy, and Dev mode never asked for one. Apply All saved the rows and stopped there, the parameter panel's Save is locked while a workflow runs, and Resume continued on the captured copy, so an edit made while paused was not picked up either. Home did not show its Apply notice, because `pending_changes` compared nodes and edges only. Two comments and one doc line still said node parameters are read live.
+
+**Fix**: `pending_changes` is also true while a captured node's saved settings differ from the captured copy (`unapplied_settings` in `server/services/deployment/restart.py`), so Home shows its notice for a settings change. Dev mode applies on its own through the existing Safe Apply: Apply All on a running workflow sends `apply_employee_changes` with `if_changed`, and the editor's Resume sends `resume_workflow` with `apply_saved`, which resumes and then applies what was saved while paused. A toast says how it went.
+
+**Still limited**: work in flight, and work held or queued from before a Resume, ends on the settings it started with; the new ones apply to what comes after. Set Global Model by itself changes only the default for new nodes, new hires on Auto and Auto in Home's chat; Apply All is what writes it to a workflow's agents. Reading Safe Apply's code points to a case this change avoids and does not fix, and which has not been reproduced: an apply requested while a workflow is paused with work held is recorded as not resuming afterwards (`resume_after`), so if the owner resumes before that work has finished, the apply that follows would leave admissions and cron Schedules paused under a workflow shown as running. Home's Apply notice can still request an apply while paused.
+
+**Recovery**: restart the backend. A workflow that was changed before the fix shows the Apply notice on Home, and in Dev mode pressing Apply All again applies the saved settings.

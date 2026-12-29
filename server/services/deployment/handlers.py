@@ -2465,6 +2465,69 @@ async def handle_pause_workflow(data: Dict[str, Any], websocket: WebSocket) -> D
 
 @ws_handler("workflow_id")
 async def handle_resume_workflow(data: Dict[str, Any], websocket: WebSocket) -> Dict[str, Any]:
+    """Resume a paused generation. With ``apply_saved`` (the editor's
+    Resume) what was saved while it was paused is then applied to it."""
+    if data.get("apply_saved") is True:
+        return await _resume_applying_saved(data, websocket)
+    return await _resume_workflow(data, websocket)
+
+
+def _saved_changes_answer(applied: Dict[str, Any]) -> Dict[str, Any]:
+    """An apply's answer in the three states the editor tells apart."""
+    if not applied.get("success"):
+        answer = {"state": "failed", "error": str(applied.get("error") or "apply_failed")}
+        if applied.get("validation_issues"):
+            answer["validation_issues"] = applied["validation_issues"]
+        return answer
+    return {"state": "waiting" if applied.get("activation_state") in {"waiting", "starting"} else "applied"}
+
+
+async def _resume_applying_saved(data: Dict[str, Any], websocket: WebSocket) -> Dict[str, Any]:
+    """The editor's Resume. Paused is where the editor's canvas and node
+    settings can be edited, and a generation runs the copy it captured, so
+    what was saved meanwhile is applied through Safe Apply
+    (services/employees/safe_apply.py), which keeps the chat, the agents'
+    conversations and the drafts waiting for approval.
+
+    Resume comes first. Safe Apply waits for work in flight, and work held
+    by the pause cannot finish until it resumes; an apply asked for while
+    paused would also remember not to reopen admissions afterwards. So work
+    held or queued from before the Resume ends on the settings it started
+    with, and what comes after runs on the saved ones. A change that cannot
+    be applied never undoes the Resume: ``saved_changes`` says how it went."""
+    from core.container import container
+    from services.authz.ws_surface import execution_principal
+    from services.deployment.restart import saved_changes
+
+    workflow_id = data["workflow_id"]
+    database = container.database()
+    before = await database.get_latest_workflow_control(workflow_id)
+    resumed = await _resume_workflow(data, websocket)
+    if before is None or before.status != "paused" or not resumed.get("success"):
+        return resumed
+    control = await database.get_latest_workflow_control(workflow_id)
+    workflow = await database.get_workflow(workflow_id)
+    if control is None or control.id != before.id or control.status != "running" or workflow is None:
+        return resumed
+    try:
+        if not await saved_changes(database, workflow, control):
+            return resumed
+        from services.employees.safe_apply import apply_saved_changes
+
+        applied = await apply_saved_changes(
+            database, workflow_id, owner_id=execution_principal(data, websocket),
+            key=f"resume-{data.get('idempotency_key') or uuid.uuid4().hex}",
+        )
+    except Exception:
+        logger.warning("Could not apply the saved changes after Resume", workflow_id=workflow_id, exc_info=True)
+        applied = {"success": False, "error": "apply_failed"}
+    # The apply moved the revision on: the answer carries the control as it is now.
+    latest = await database.get_latest_workflow_control(workflow_id)
+    payload = await _control_payload(latest) if latest is not None and latest.id == before.id else {}
+    return {**resumed, **payload, "saved_changes": _saved_changes_answer(applied)}
+
+
+async def _resume_workflow(data: Dict[str, Any], websocket: WebSocket) -> Dict[str, Any]:
     from core.container import container
 
     workflow_id = data["workflow_id"]

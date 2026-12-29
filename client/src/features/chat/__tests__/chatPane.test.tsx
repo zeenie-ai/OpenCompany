@@ -457,6 +457,19 @@ describe('ChatPane', () => {
     expect(sendRequest.mock.calls.filter(([kind]) => kind === 'stop_chat_run')).toHaveLength(0);
   });
 
+  it('in the editor, Resume also applies what was saved while paused and says how it went', async () => {
+    const paused = normalizeWorkflowControlStatus({ state: 'paused', revision: 5, execution_control_version: 1, root_execution_id: 'g1' }, 'w1');
+    server.activeRuns = [{ run_id: 'r1', workflow_id: 'w1', session_id: 'w1', state: 'running', seq: 2,
+      workflow_control: paused, segments: [{ message_id: 'a_r1', text: 'Saved partial output', final: false }] }];
+    getWorkflowControlStatus.mockResolvedValue(paused);
+    resumeWorkflow.mockResolvedValue({ ...paused, state: 'running', revision: 8, saved_changes: { state: 'waiting' } });
+    const notify = vi.fn();
+    renderPane(host({ kind: 'dev', compact: true, notify }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(resumeWorkflow).toHaveBeenCalledWith('w1', 5, undefined, { applySaved: true }));
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('Saved. The changes apply when the current work finishes.', 'info'));
+  });
+
   it('offers the next questions the employee suggested, under its latest answer only', async () => {
     const followups = ['What about Sunday?', 'Move it to 3pm', 'What about Sunday?', '  '];
     server.messages = [

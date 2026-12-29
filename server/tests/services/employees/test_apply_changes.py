@@ -132,3 +132,37 @@ async def test_an_employee_an_older_builder_made_is_upgraded_first(harness):
     nodes_before = len(graph["nodes"])
     await apply(key="k2")
     assert len((await database.get_workflow("7")).data["nodes"]) == nodes_before
+
+
+async def test_the_editor_applies_only_when_something_changed(harness):
+    from models.database import WorkflowControlExecution
+    from services.workflow_migrations import normalize_workflow_graph
+    from services.workflow_sanitizer import sanitize_workflow_graph
+
+    database = harness.database
+    await saved(database)
+    agent = "7:aiAgent:1"
+    assert await database.save_node_parameters(agent, {"provider": "openrouter", "model": "vendor/one"})
+    graph = (await database.get_workflow("7")).data
+    snapshot = sanitize_workflow_graph(normalize_workflow_graph("7", graph["nodes"], graph["edges"]).graph_data())
+    snapshot["parameters"] = {agent: {"provider": "openrouter", "model": "vendor/one"}}
+    async with database.get_session() as session:
+        session.add(WorkflowControlExecution(
+            id="7-1", workflow_id="7", generation=1, execution_id="e71", root_execution_id="e71",
+            graph_hash="0" * 64, status="running", idempotency_key="i71", graph_snapshot=snapshot,
+        ))
+        await session.commit()
+
+    async def apply_if_changed(key):
+        return await handlers.handle_apply_employee_changes({"workflow_id": "7", "idempotency_key": key, "if_changed": True}, SOCKET)
+
+    # What runs is what is saved: the running employee is left alone.
+    result = await apply_if_changed("k1")
+    assert (result["success"], result["activation_state"]) == (True, "unchanged")
+    assert result["employee"]["workflow_id"] == "7" and harness.calls == []
+
+    # A model saved since the generation captured its settings is applied.
+    assert await database.save_node_parameters(agent, {"provider": "openrouter", "model": "vendor/two"})
+    result = await apply_if_changed("k2")
+    assert (result["success"], result["activation_state"]) == (True, "running")
+    assert harness.calls == [("7", "owner", "k2")]

@@ -203,6 +203,20 @@ export interface WorkflowPauseResult extends WorkflowControlStatus {
   pause_started_revision?: number;
 }
 
+/** How applying what was saved went: at once, after work in flight
+ *  finishes, or not at all (the workflow keeps its previous setup). */
+export interface SavedChangesResult {
+  state: 'applied' | 'waiting' | 'failed';
+  error?: string;
+  validation_issues?: unknown;
+}
+
+/** The editor's Resume also applies what was saved while the workflow was
+ *  paused (`applySaved`); the reply then says how that went. */
+export interface WorkflowResumeResult extends WorkflowControlStatus {
+  saved_changes?: SavedChangesResult;
+}
+
 /**
  * Successful Start responses carry the backend-admitted graph in addition to
  * the lifecycle snapshot. The graph is optional because timeout recovery can
@@ -538,7 +552,7 @@ interface WebSocketContextValue {
   startWorkflow: (workflowId: string, nodes: any[], edges: any[], sessionId?: string, expectedRevision?: number) => Promise<WorkflowStartResult>;
   pauseWorkflow: (workflowId: string, expectedRevision: number, expectedRootExecutionId?: string | null) => Promise<WorkflowPauseResult>;
   stopChatRun: (workflowId: string, expectedRevision: number, runId: string) => Promise<WorkflowControlStatus>;
-  resumeWorkflow: (workflowId: string, expectedRevision: number, expectedRootExecutionId?: string | null) => Promise<WorkflowControlStatus>;
+  resumeWorkflow: (workflowId: string, expectedRevision: number, expectedRootExecutionId?: string | null, options?: { applySaved?: boolean }) => Promise<WorkflowResumeResult>;
   resetWorkflow: (workflowId: string, expectedRevision: number) => Promise<WorkflowControlStatus>;
   getWorkflowControlStatus: (workflowId: string) => Promise<WorkflowControlStatus>;
   getTeamTaskTrace: (scope: Record<string, any>) => Promise<TeamTaskTraceResponse>;
@@ -2819,7 +2833,7 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     type: WorkflowControlMutationRequest,
     workflowId: string,
     data: Record<string, any>,
-  ): Promise<WorkflowStartResult & WorkflowPauseResult> => {
+  ): Promise<WorkflowStartResult & WorkflowPauseResult & WorkflowResumeResult> => {
     const existingOwner = workflowControlPendingRef.current.get(workflowId);
     if (existingOwner && (type !== 'reset_workflow' || isWorkflowResetBlocked(existingOwner.pending))) {
       throw new Error('A workflow lifecycle change is already in progress');
@@ -2884,7 +2898,7 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     const sendMutationAttempt = async (
       attemptData: Record<string, any>,
-    ): Promise<WorkflowStartResult & WorkflowPauseResult> => {
+    ): Promise<WorkflowStartResult & WorkflowPauseResult & WorkflowResumeResult> => {
       const idempotencyKey = crypto.randomUUID();
       if (type === 'reset_workflow') {
         resetRequestIds.add(idempotencyKey);
@@ -2933,6 +2947,10 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         || acceptedStatus.workspace_resetting === true
         || acceptedStatus.workspace_available === false)) {
         throw new Error('workflow_control_transition_pending');
+      }
+      if (type === 'resume_workflow' && response?.saved_changes) {
+        // The editor's Resume also applied what was saved while paused.
+        return { ...acceptedStatus, saved_changes: response.saved_changes };
       }
       if (type !== 'start_workflow') return acceptedStatus;
 
@@ -3059,9 +3077,15 @@ export const WebSocketProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const stopChatRunAsync = useCallback((workflowId: string, expectedRevision: number, runId: string) =>
     controlMutation('stop_chat_run', workflowId, { expected_revision: expectedRevision, run_id: runId }), [controlMutation]);
 
-  const resumeWorkflowAsync = useCallback((workflowId: string, expectedRevision: number, expectedRootExecutionId?: string | null) =>
+  const resumeWorkflowAsync = useCallback((
+    workflowId: string,
+    expectedRevision: number,
+    expectedRootExecutionId?: string | null,
+    options?: { applySaved?: boolean },
+  ): Promise<WorkflowResumeResult> =>
     controlMutation('resume_workflow', workflowId, {
       expected_revision: expectedRevision, expected_root_execution_id: expectedRootExecutionId,
+      ...(options?.applySaved ? { apply_saved: true } : {}),
     }), [controlMutation]);
 
   const resetWorkflowAsync = useCallback(async (workflowId: string, expectedRevision: number) => {

@@ -236,13 +236,21 @@ async def _enable_talk(database: Any, auth_service: Any, workflow_id: str, *, ke
     return await _answer(database, auth_service, workflow_id)
 
 
-async def _apply_changes(database: Any, auth_service: Any, workflow_id: str, *, key: str, owner: str, stop_work: bool) -> Dict[str, Any]:
+async def _apply_changes(
+    database: Any, auth_service: Any, workflow_id: str, *, key: str, owner: str, stop_work: bool, if_changed: bool = False
+) -> Dict[str, Any]:
     if await database.get_workflow(workflow_id) is None:
         return {"success": False, "error": "not_found", "workflow_id": workflow_id}
     try:
         await upgrade_employee(database, auth_service, workflow_id)
     except EmployeeTeamValidationError as exc:
         return {"success": False, "error": "invalid_changes", "validation_issues": exc.issues}
+    if if_changed:
+        # The editor asks after every settings change (Apply All): with
+        # nothing to apply, the running employee is left as it is.
+        answer = await _answer(database, auth_service, workflow_id)
+        if not (answer.get("employee") or {}).get("pending_changes"):
+            return {**answer, "activation_state": "unchanged"}
     from services.employees.safe_apply import apply_saved_changes
     if stop_work:
         return await apply_saved_changes(database, workflow_id, owner_id=owner, key=key, stop_work=True)
@@ -290,7 +298,7 @@ async def handle_apply_employee_changes(data: Dict[str, Any], websocket: WebSock
             return {"success": False, "error": "not_found"}
         return await _apply_changes(
             container.database(), container.auth_service(), workflow_id, key=key, owner=execution_principal(data, websocket),
-            stop_work=data.get("stop_work") is True,
+            stop_work=data.get("stop_work") is True, if_changed=data.get("if_changed") is True,
         )
 
 

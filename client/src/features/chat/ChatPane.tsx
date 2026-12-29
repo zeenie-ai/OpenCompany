@@ -52,6 +52,7 @@ import {
   type ReactElement,
   type Ref,
 } from 'react';
+import { savedChangesNotice } from '@/lib/savedChanges';
 import { cn } from '@/lib/utils';
 import { ApprovalsContext, type ApprovalsValue } from './approval/context';
 import { StandaloneApprovals } from './approval/StandaloneApprovals';
@@ -119,7 +120,14 @@ export function ChatPane({ host, ref }: { host: ChatHost; ref?: Ref<ChatPaneHand
   const byMode = control?.approval_wait_version === 1;
   const suspended = controlled && control.state === 'paused';
   const resuming = controlled && control.state === 'resuming';
-  const resume = useResumeChatGeneration(control, () => notify('Couldn’t resume. Try again.', 'error'));
+  // In the editor, Resume also applies what was edited while paused.
+  const resume = useResumeChatGeneration(control, () => notify('Couldn’t resume. Try again.', 'error'), {
+    applySaved: host.kind === 'dev',
+    onSavedChanges: (result) => {
+      const notice = savedChangesNotice(result);
+      notify(notice.text, notice.tone);
+    },
+  });
   const boxRef = useRef<HTMLTextAreaElement>(null);
   useImperativeHandle(ref, () => ({ focusComposer: () => boxRef.current?.focus() }), []);
   const focusBox = useCallback(() => boxRef.current?.focus(), []);

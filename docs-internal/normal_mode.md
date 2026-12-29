@@ -1185,7 +1185,7 @@ sending and drafts belong to the chat (wire and client rules in
   while they are not running, beside a line that says only their state
   ("{Name} isn't running.", "{Name} is paused."; `stateNoticeText`).
 - **Pending changes**: while `pending_changes` is true, a notice above the box
-  reads "{Name} has new abilities saved. Apply them after current work
+  reads "{Name} has changes saved. Apply them after current work
   finishes. Their conversations and pending approvals stay in place."
   Its Apply, a neutral outline, calls `apply_employee_changes`. The separate
   **Stop work and apply** action, neutral too, explicitly interrupts active
@@ -1348,11 +1348,33 @@ pausing, paused, resuming) and the saved graph, put through Start's own
 normalization, differs from its snapshot in anything a run takes from it:
 nodes (id, type, label key, disabled) and edges (ends, handles, condition).
 Positions, edge ids and list order don't count, so moving a node in Dev mode
-is not a change; that is why `control.graph_hash` can't answer it. The
-summary refreshes after every save: `save_workflow` and
+is not a change; that is why `control.graph_hash` can't answer it. It is also
+true while a node the generation captured has settings saved differently
+since (`unapplied_settings` in
+[services/deployment/restart.py](../server/services/deployment/restart.py)):
+a generation runs each node's settings as Start or the last Apply captured
+them (`snapshot["parameters"]`, read before the saved row by `saved_settings`),
+so a model changed in the editor waits for Apply like a new node does. The
+saved row is compared without the keys the capture drops (secrets, and what a
+run writes back such as a CLI session id), so a run's own writes never count.
+The summary refreshes after every save: `save_workflow` and
 `apply_graph_additions` notify the graph-changed listeners
 ([services/workflow_storage/listeners.py](../server/services/workflow_storage/listeners.py)),
-where Normal mode registers its coalesced summary refresh.
+where Normal mode registers its coalesced summary refresh. A settings save on
+its own notifies nobody, so the notice shows at the next refresh.
+
+Dev mode applies on its own, with the same Safe Apply. Apply All on a running
+workflow saves the model on every agent and then sends
+`apply_employee_changes` with `if_changed` (`lib/savedChanges.ts`). Resume in
+the editor sends `resume_workflow` with `apply_saved`: the canvas and the
+parameter panel can be edited only while paused, so what was saved meanwhile
+is applied once the generation runs again. Resume comes first because Safe
+Apply waits for work in flight, and work held by the pause cannot finish
+until it resumes; work held or queued from before the Resume therefore ends
+on the settings it started with. A toast says how the apply went (applied,
+waiting for current work, or not applied and why), and a change that cannot be
+applied never undoes the Resume. Home's Resume sends no `apply_saved`: there
+the notice and its Apply decide.
 
 ### Adding tools and skills from Talk
 
@@ -1401,8 +1423,10 @@ What goes live when:
   `auto_rebind_tools_after_canvas_change` is enabled (the default). Builder
   reports when the tool is ready. A tool added to a specialist belongs to
   that specialist.
-- A skill added to an existing Skills node applies from the next message:
-  node parameters are read live.
+- A skill added to an existing Skills node is a change to that node's
+  settings. A live generation runs the settings it captured, so the skill
+  reaches later runs after Apply, and `pending_changes` shows the notice
+  meanwhile.
 - New nodes and edges are available to future runs after Apply because a live
   generation takes them from its snapshot. Meanwhile `pending_changes`
   shows the notice. On a later message the talk agent can ask for the tool
@@ -1626,9 +1650,9 @@ WebSocket requests (snake_case; failures come back as `success: false` with an
 | `get_hire_models` | `{}` | `{auto, models, efforts}`: the hire composer's model picker, rows as `get_chat_models` sends them; Auto's `description` says which model a hire gets without a pick. The owner's choice is `hire_model` / `hire_effort` in `get_user_settings`, saved with `save_user_settings` (refused with `chat_choice_refused` and `detail`) |
 | `hire_employee` | `HireEmployeeRequest` (the pick in `source.provider` / `source.model`, its level in `effort`) | `{employee, started, missing_apps, needs_ai, unsupported_apps, node_count, warnings, idempotent, request_id, activation_state, readiness_issue}`: `node_count` is the saved graph's size; `activation_state` is `starting` or `blocked` (a replay of the same key: the stored one), `readiness_issue` why a team cannot start yet; errors include `busy` while the same key's first attempt is still building, and `model_unavailable` (with `detail`) for a pick the pickers no longer offer |
 | `start_employee` | `{workflow_id, expected_revision, idempotency_key}` | as `start_workflow` |
-| `pause_workflow` / `resume_workflow` | `{workflow_id, expected_revision, idempotency_key}` | Generation control snapshot: `state`, `revision`, root and execution identities, capabilities and `execution_control_version`; acknowledged `paused` means admitted work drained for version 1. Transitional status is reconciled after a timeout |
+| `pause_workflow` / `resume_workflow` | `{workflow_id, expected_revision, idempotency_key}`; the editor's Resume adds `apply_saved: true` | Generation control snapshot: `state`, `revision`, root and execution identities, capabilities and `execution_control_version`; acknowledged `paused` means admitted work drained for version 1. Transitional status is reconciled after a timeout. With `apply_saved`, a Resume that found saved changes also answers `saved_changes: {state: "applied" \| "waiting" \| "failed", error?, validation_issues?}` and the control as it is after the apply |
 | `enable_employee_talk` | `{workflow_id, idempotency_key}` | Fresh `{employee}` plus Safe Apply result when activation is needed: `activation_state` can be `saved`, `waiting`, `starting`, `running` or `paused`. Errors include `invalid_request`, `not_found`, `unsupported`, `conflict`, `invalid_changes`, `safe_apply_disabled`, `safe_apply_runtime_required` and `apply_failed` |
-| `apply_employee_changes` | `{workflow_id, idempotency_key, stop_work?: boolean}` | Safe Apply result with `activation_state` (`saved`, `waiting`, `starting`, `running`, `paused` or failure state). Ordinary Apply also returns fresh `employee`; explicit `stop_work` returns the apply result directly. Paused employees stay paused; queued work and conversation state survive. Errors include `invalid_request`, `not_found`, `conflict`, `invalid_changes`, `safe_apply_disabled`, `safe_apply_runtime_required` and `apply_failed` |
+| `apply_employee_changes` | `{workflow_id, idempotency_key, stop_work?: boolean, if_changed?: boolean}` | Safe Apply result with `activation_state` (`saved`, `waiting`, `starting`, `running`, `paused` or failure state). With `if_changed` (the editor, after Apply All) nothing is applied while `pending_changes` is false, and the answer is `activation_state: "unchanged"`. Ordinary Apply also returns fresh `employee`; explicit `stop_work` returns the apply result directly. Paused employees stay paused; queued work and conversation state survive. Errors include `invalid_request`, `not_found`, `conflict`, `invalid_changes`, `safe_apply_disabled`, `safe_apply_runtime_required` and `apply_failed` |
 | `rename_employee` | `{workflow_id, name}` (spaces collapsed, at most 40 characters) | `{employee}`: renames the workflow (a new slug, the workspace folder moved, `workflow.renamed` sent), and each agent's instructions a hire wrote take the new name in their opening ("You are <name>, ..."); instructions the owner rewrote keep their words. Agents read them on every run, so nothing restarts. Errors: `invalid_request`, `not_found`, `save_failed` |
 | `set_employee_photo` | `{workflow_id, path \| null}` | `{employee}`: `path` is a PNG, JPEG, WebP or GIF the owner uploaded under `uploads/` (`POST /api/workspace/{workflow_id}/uploads`), at most 5 MB (`EMPLOYEE_PHOTO_MAX_BYTES`); `null` takes the photo away. Errors: `invalid_request`, `not_found`, `invalid_photo` (with `detail`), `unsupported` (a workflow built in the editor has no employee row to keep it on) |
 | `set_employee_wake_rule` | `{workflow_id, wake_rule}` (spaces collapsed, at most 200 characters; `""` clears it) | `{employee}`: for a hire built as the editor builds a team, keeps the rule with its trigger (`Employee.trigger["wake_rule"]`), read at its next event; otherwise writes the team plan's `wake_rule`, which a running employee takes on Apply (`pending_changes`). Errors: `invalid_request`, `not_found`, `unsupported` (no app event starts the employee), `save_failed` |

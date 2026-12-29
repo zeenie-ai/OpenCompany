@@ -483,3 +483,18 @@ async def test_a_stopped_employee_points_at_dev_mode(real_database):
     await control(real_database, "31", "failed")
     summary = await get_employee_summary(real_database, "31", auth_service=FakeAuth(keys={"openai"}))
     assert summary["task"] == {"label": "Paused", "text": "Stopped after a problem. Open it in Dev mode to see what happened."}
+
+
+async def test_settings_saved_since_the_start_are_a_pending_change(real_database):
+    # The generation runs the model it captured; the one saved since waits for Apply.
+    auth = FakeAuth(keys={"openai"})
+    await save(real_database, "30", "Sam", talking("30"))
+    assert await real_database.save_node_parameters("30:aiAgent:1", {"provider": "openrouter", "model": "vendor/one"})
+    captured = {**snapshot("30", talking("30")), "parameters": {"30:aiAgent:1": {"provider": "openrouter", "model": "vendor/one"}}}
+    await control(real_database, "30", "running", graph_snapshot=captured)
+    assert (await get_employee_summary(real_database, "30", auth_service=auth))["pending_changes"] is False
+
+    assert await real_database.save_node_parameters("30:aiAgent:1", {"provider": "openrouter", "model": "vendor/two"})
+    assert (await get_employee_summary(real_database, "30", auth_service=auth))["pending_changes"] is True
+    listed = {summary["workflow_id"]: summary for summary in await list_employee_summaries(real_database, auth_service=auth)}
+    assert listed["30"]["pending_changes"] is True

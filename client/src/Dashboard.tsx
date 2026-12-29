@@ -53,9 +53,12 @@ import { useAutoSkillEdges } from './hooks/useAutoSkillEdges';
 import { useWorkflowOpsListener } from './hooks/useWorkflowOpsListener';
 import { useCopyPaste } from './hooks/useCopyPaste';
 import {
+  WORKFLOW_CONTROL_REQUEST_TIMEOUT,
   useWebSocket,
+  type SavedChangesResult,
   type WorkflowStartResult,
 } from './contexts/WebSocketContext';
+import { applySavedChanges, savedChangesNotice } from './lib/savedChanges';
 import { useWorkflowCanvas } from './hooks/useWorkflowCanvas';
 import { importWorkflowFromFile } from './utils/workflowExport';
 import type { ValidationIssue } from './hooks/useWorkflowValidation';
@@ -65,6 +68,12 @@ import { buildCanvasStyles } from './styles/canvasAnimations';
 // tokens), so it is built once at module scope — theme switches restyle
 // it via CSS variable resolution, never a rebuild.
 const canvasCss = buildCanvasStyles();
+
+/** Says how applying saved changes to the started workflow went (Apply All, Resume). */
+function notifySavedChanges(result: SavedChangesResult): void {
+  const notice = savedChangesNotice(result);
+  toast[notice.tone](notice.text);
+}
 
 /** Wire shape returned by the backend ``import_workflow`` WS handler.
  *  Mirrors ``services.workflow_import.import_workflow`` — flat optional
@@ -223,7 +232,7 @@ const DashboardContent: React.FC = () => {
   } = useWorkflowManagement();
 
   const { collapsedSections, searchQuery, setSearchQuery, toggleSection } = useComponentPalette();
-  const { saveNodeParameters, getNodeParameters, getAllNodeParameters, executeWorkflow, nodeStatuses, deploymentStatus, workflowControlStatuses, workflowControlPending, startWorkflow, pauseWorkflow, resumeWorkflow, resetWorkflow, workflowLock, isReady, sendRequest, clearNodeStatus } = useWebSocket();
+  const { saveNodeParameters, getNodeParameters, getAllNodeParameters, executeWorkflow, nodeStatuses, deploymentStatus, workflowControlStatuses, workflowControlPending, startWorkflow, pauseWorkflow, resumeWorkflow, resetWorkflow, getWorkflowControlStatus, workflowLock, isReady, sendRequest, clearNodeStatus } = useWebSocket();
 
   // Workflows list: server-owned data, cached by TanStack Query.
   const queryClient = useQueryClient();
@@ -315,7 +324,19 @@ const DashboardContent: React.FC = () => {
       const existing = allParams[n.id]?.parameters || {};
       return saveNodeParameters(n.id, { ...existing, provider, model });
     }));
-  }, [nodes, getAllNodeParameters, saveNodeParameters]);
+    // A started workflow runs the settings it captured, so the saved model
+    // is applied to it here; one edited while paused takes it on Resume.
+    const workflowId = currentWorkflow?.id;
+    if (!workflowId) return;
+    if (workflowControl.state === 'running') {
+      const result = await applySavedChanges(sendRequest, workflowId, WORKFLOW_CONTROL_REQUEST_TIMEOUT);
+      if (result) notifySavedChanges(result);
+      // The apply moved the control's revision on.
+      void getWorkflowControlStatus(workflowId).catch(() => undefined);
+    } else if (workflowControl.state === 'paused') {
+      toast.info('Saved. The changes apply when you resume.');
+    }
+  }, [nodes, getAllNodeParameters, saveNodeParameters, currentWorkflow?.id, workflowControl.state, sendRequest, getWorkflowControlStatus]);
 
   const applyAuthoritativeStartGraph = React.useCallback((
     workflowId: string,
@@ -755,7 +776,12 @@ const DashboardContent: React.FC = () => {
 
   const handleResumeWorkflow = async () => {
     if (!currentWorkflow?.id) return;
-    try { await resumeWorkflow(currentWorkflow.id, workflowControl.revision); }
+    try {
+      // The canvas and node settings are editable while paused: Resume also
+      // applies what was saved meanwhile.
+      const result = await resumeWorkflow(currentWorkflow.id, workflowControl.revision, undefined, { applySaved: true });
+      if (result.saved_changes) notifySavedChanges(result.saved_changes);
+    }
     catch (error: any) {
       if (error?.message === 'workflow_control_superseded') return;
       toast.error(error?.message || 'Unable to resume workflow');

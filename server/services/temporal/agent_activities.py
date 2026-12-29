@@ -1393,9 +1393,11 @@ async def prepare_agent_payload(context: Dict[str, Any]) -> Dict[str, Any]:
     ai_service = container.ai_service()
 
     # ---- Node parameters ------------------------------------------------
-    # The orchestrator passes context["node_data"] but DB has the
-    # authoritative version (UI saves edit -> DB; node_data is a
-    # snapshot at scheduling time). Prefer DB for liveness.
+    # A started generation runs on the settings it captured (Start, or Safe
+    # Apply since): the copy in ``parameter_snapshot`` comes before the saved
+    # row, so an edit reaches a running employee only through Apply. A node
+    # the generation captured nothing for, and a manual canvas Run, read the
+    # saved row.
     from services.employees.permissions import assert_runtime_access
     await assert_runtime_access(database, str(workflow_id or ""), node_id, node_type, context)
     from services.employees.team_runtime import attach_employee_job, employee_job_parameters, employee_review_input

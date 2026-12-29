@@ -212,3 +212,64 @@ def _edit(change):
 )
 def test_a_change_to_what_runs_is_pending(change):
     assert restart.pending_changes(_workflow(_edit(change)), _started_on(_saved())) is True
+
+
+# ----- settings saved since the generation captured them -----
+
+AGENT = "7:aiAgent:1"
+SETTINGS = {"provider": "openrouter", "model": "vendor/one", "api_key": "sk-first", "last_session_id": "s1"}
+
+
+def _capturing(parameters: dict, status: str = "running", workflow_id: str = "7"):
+    """A control whose generation captured ``parameters`` the way Start and
+    Safe Apply do (begin_generation's sanitize_runtime_payload)."""
+    snapshot = {"nodes": [], "edges": [], "parameters": sanitize_runtime_payload(parameters)}
+    return _control(status, workflow_id=workflow_id, graph_snapshot=snapshot)
+
+
+async def test_settings_as_captured_have_nothing_to_apply(real_database):
+    assert await real_database.save_node_parameters(AGENT, SETTINGS)
+    control = _capturing({AGENT: SETTINGS})
+    assert await restart.unapplied_settings(real_database, [control]) == set()
+    # A secret, and what a run writes back, are no part of the captured copy.
+    assert await real_database.save_node_parameters(AGENT, {**SETTINGS, "api_key": "sk-second", "last_session_id": "s2"})
+    assert await restart.unapplied_settings(real_database, [control]) == set()
+
+
+async def test_a_model_saved_since_is_unapplied(real_database):
+    assert await real_database.save_node_parameters(AGENT, SETTINGS)
+    control = _capturing({AGENT: SETTINGS})
+    assert await real_database.save_node_parameters(AGENT, {**SETTINGS, "model": "vendor/two"})
+    assert await restart.unapplied_settings(real_database, [control]) == {"7"}
+
+
+@pytest.mark.parametrize("status", ["reset", "failed", "ready"])
+async def test_a_generation_that_is_not_live_has_nothing_unapplied(real_database, status):
+    assert await real_database.save_node_parameters(AGENT, {**SETTINGS, "model": "vendor/two"})
+    assert await restart.unapplied_settings(real_database, [_capturing({AGENT: SETTINGS}, status), None]) == set()
+
+
+async def test_a_node_the_generation_captured_nothing_for_reads_its_saved_row(real_database):
+    # It runs on the saved row every time, so a change to it is already live.
+    assert await real_database.save_node_parameters(AGENT, SETTINGS)
+    assert await real_database.save_node_parameters("7:console:1", {"mode": "new"})
+    assert await restart.unapplied_settings(real_database, [_capturing({AGENT: SETTINGS})]) == set()
+
+
+async def test_every_control_is_answered_in_one_call(real_database):
+    assert await real_database.save_node_parameters(AGENT, SETTINGS)
+    assert await real_database.save_node_parameters("8:aiAgent:1", {**SETTINGS, "model": "vendor/two"})
+    controls = [_capturing({AGENT: SETTINGS}), _capturing({"8:aiAgent:1": SETTINGS}, workflow_id="8")]
+    assert await restart.unapplied_settings(real_database, controls) == {"8"}
+
+
+async def test_saved_changes_is_the_graph_or_the_settings(real_database):
+    assert await real_database.save_node_parameters(AGENT, SETTINGS)
+    control = _started_on(_saved())
+    control.graph_snapshot["parameters"] = sanitize_runtime_payload({AGENT: SETTINGS})
+    assert await restart.saved_changes(real_database, _workflow(_saved()), control) is False
+    renamed = _edit(lambda g: g["nodes"][1]["data"].update(label="Nora"))
+    assert await restart.saved_changes(real_database, _workflow(renamed), control) is True
+    assert await real_database.save_node_parameters(AGENT, {**SETTINGS, "model": "vendor/two"})
+    assert await restart.saved_changes(real_database, _workflow(_saved()), control) is True
+    assert await restart.saved_changes(real_database, _workflow(_saved()), None) is False

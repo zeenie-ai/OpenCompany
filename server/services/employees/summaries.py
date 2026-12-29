@@ -25,9 +25,10 @@ which ``needed_connections`` counts. An app whose ``starts`` is true has a
 trigger in the graph, so until it is connected nothing that happens there
 reaches the employee; the page says so.
 
-``pending_changes`` says the saved graph would run differently from the
-live generation (a tool added in Talk, an edit in Dev mode), so a restart
-("Apply") is waiting.
+``pending_changes`` says what is saved would run differently from the live
+generation (a tool added in Talk, an edit in Dev mode, a node's settings
+such as its model saved since the generation captured them), so Apply is
+waiting.
 
 ``activation_state`` says how a hire's own start went (``saved`` until it
 is tried, then ``blocked``, ``running`` or ``failed``; activation.py), so a
@@ -43,7 +44,7 @@ from zoneinfo import ZoneInfo
 
 from core.logging import get_logger
 from services.deployment.control import serialize_control
-from services.deployment.restart import LIVE_STATES, pending_changes
+from services.deployment.restart import LIVE_STATES, pending_changes, unapplied_settings
 from services.employees import runs, store
 from services.employees.context import SETTINGS_USER_ID
 from services.employees.apps import AppSpec, get_app
@@ -335,6 +336,7 @@ async def _summary(
     needed: int,
     done_today: int,
     activation_state: Optional[str] = None,
+    settings_pending: bool = False,
 ) -> Dict[str, Any]:
     from services.workspace_capabilities import workspace_nodes
 
@@ -402,7 +404,7 @@ async def _summary(
         #: "Wake me when": which app events are worth a job; null when no
         #: app event starts them.
         "wake_rule": _wake_rule(employee, workflow),
-        "pending_changes": pending_changes(workflow, control_row) or _team_setup_pending(employee, control_row),
+        "pending_changes": pending_changes(workflow, control_row) or _team_setup_pending(employee, control_row) or settings_pending,
         "revision": _millis(
             getattr(workflow, "updated_at", None),
             getattr(employee, "updated_at", None),
@@ -534,6 +536,7 @@ async def list_employee_summaries(database: Any, *, auth_service: Any, owner_id:
     activations = await _activation_states(database, ids)
     graphs = {workflow.id: index_graph(getattr(workflow, "data", None)) for workflow in workflows}
     parameters = await _node_parameters(database, graphs.values())
+    unapplied = await unapplied_settings(database, controls.values())
     connections_by_owner = {}
     summaries = []
     for workflow in workflows:
@@ -554,6 +557,7 @@ async def list_employee_summaries(database: Any, *, auth_service: Any, owner_id:
             needed=needed.get(workflow.id, 0),
             done_today=done.get(workflow.id, 0),
             activation_state=activations.get(workflow.id),
+            settings_pending=workflow.id in unapplied,
         ))
     return summaries
 
@@ -582,6 +586,7 @@ async def _load_one(database: Any, workflow_id: str, *, auth_service: Any) -> Op
         needed=needed.get(workflow_id, 0),
         done_today=done.get(workflow_id, 0),
         activation_state=activations.get(workflow_id),
+        settings_pending=workflow_id in await unapplied_settings(database, [control]),
     )
     if employee and employee.team_plan:
         from services.employees.jobs import job_progress

@@ -366,14 +366,14 @@ describe('Apply', () => {
     });
   }
 
-  it('applies the saved abilities after current work finishes', async () => {
+  it('applies the saved changes after current work finishes', async () => {
     const summary = employee({ pending_changes: true });
     const fromDatabase = employee({ pending_changes: false, revision: 14 });
     applyServer((resolve) => resolve({ success: true, employee: { ...summary, control: undefined, pending_changes: false, revision: 12 } }), () => [fromDatabase]);
     renderChat(summary);
-    expect(await screen.findByText(/Maya has new abilities saved\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Maya has changes saved\./)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-    await waitFor(() => expect(pillToast).toHaveBeenCalledWith('Maya will use the new abilities after current work finishes.'));
+    await waitFor(() => expect(pillToast).toHaveBeenCalledWith('Maya will use the saved changes after current work finishes.'));
     expect(sendRequest).toHaveBeenCalledWith(
       'apply_employee_changes',
       { workflow_id: 'w1', idempotency_key: expect.any(String) },
@@ -392,7 +392,7 @@ describe('Apply', () => {
     );
     renderChat(summary);
     fireEvent.click(await screen.findByRole('button', { name: 'Apply' }));
-    await waitFor(() => expect(pillToast).toHaveBeenCalledWith('Maya couldn’t apply the new abilities yet. Their current setup is still in place.', { tone: 'error' }));
+    await waitFor(() => expect(pillToast).toHaveBeenCalledWith('Maya couldn’t apply the saved changes yet. Their current setup is still in place.', { tone: 'error' }));
     await waitFor(() => expect(client.getQueryData<EmployeeSummary[]>(EMPLOYEES_QUERY_KEY)?.[0]).toMatchObject({ revision: 15, control: { state: 'ready' } }));
     expect(sendRequest).toHaveBeenCalledWith('list_employees', {});
   });
