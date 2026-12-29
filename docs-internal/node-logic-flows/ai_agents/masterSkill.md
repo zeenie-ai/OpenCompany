@@ -126,6 +126,7 @@ flowchart TD
 - With `skill_folder = "assistant"` the `skill` entry cannot be disabled at runtime even if the editor shows it off — the walker re-enables it.
 - `noop.skills_active` counts any dict entry with a truthy `enabled`, independent of whether the key exists in the registry.
 - `-personality` keys with custom `instructions` in the config skip the SKILL.md load entirely — the customised text is what gets injected.
+- A saved copy of a skill's text is not refreshed. Turning a skill on in the editor for the first time saves the skill's text into `instructions` with `isCustomized: false`, and the agent reads a non-empty `instructions` whether or not it was customized (`skill_runtime._load_authoritative`); only an empty one is read from the skill's folder. A skill rewritten after that keeps its earlier text in every Master Skill that had it on, and the editor offers Reset only for a customized entry. One case is repaired when a graph is loaded: `normalize_legacy_python_nodes` empties a `python-skill` copy that still says imports fail, unless `isCustomized` is true ([errors.md](../../errors.md), entry 56).
 - The wire types `hideInputSection` / `hideOutputSection` mean the panel shows only the editor; there is no way to inspect the expanded entries from the node itself (use the agent's Connected Skills view).
 
 ## Related

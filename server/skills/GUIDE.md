@@ -206,3 +206,4 @@ Discover.
 3. **DB is Source of Truth**: Subsequent loads read from the database
 4. **Customization**: Users can edit instructions in the UI. Edits are saved to DB only
 5. **Reset**: "Reset to Default" reloads from the original `SKILL.md` file on disk
+6. **A skill rewritten later**: a copy already seeded keeps its earlier text, and Reset is offered only for a customized one. The new `SKILL.md` is read where the copy is empty. One case is repaired when a workflow is loaded: a seeded Python skill copy that still says imports fail is emptied, unless it was customized (`normalize_legacy_python_nodes` in `server/services/workflow_migrations.py`).
