@@ -3381,11 +3381,13 @@ async def compact_context(payload: Dict[str, Any]) -> Dict[str, Any]:
         # Compaction is the run's pressure-relief valve. A failure that is no
         # LLM error (an empty summary, a summarizer bug) gets two more tries
         # under the step's unlimited policy, then the workflow fails the run
-        # loudly rather than letting the transcript grow unbounded.
+        # loudly rather than letting the transcript grow unbounded. One the
+        # summarizer marks as not worth repeating (a summary cut at the
+        # model's output limit) stops at once: each try is a paid call.
         raise ApplicationError(
             f"Compaction failed: {result.get('error') or 'empty summary'}",
             type="CompactionFailed",
-            non_retryable=_llm_activity_attempt() >= 3,
+            non_retryable=_llm_activity_attempt() >= 3 or result.get("retryable") is False,
         )
     return result
 

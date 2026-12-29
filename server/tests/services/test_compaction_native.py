@@ -217,3 +217,48 @@ async def test_an_llm_error_is_raised_only_when_asked(monkeypatch):
     with pytest.raises(LLMError) as raised:
         await service.compact_context(**_REQUEST, explicit_max_retries=0, raise_llm_errors=True)
     assert raised.value.category == LLMErrorCategory.RATE_LIMIT
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("provider", "limit"), [("openai", 2048), ("openrouter", None)])
+async def test_the_summarizer_gets_the_output_limit_an_agent_step_gets(monkeypatch, llm_usage, provider, limit):
+    # A limit sized for the summary alone (4,096 tokens) left a model that
+    # thinks first nothing to write it with. An agent step gets the model's
+    # own limit, and none at all on OpenRouter, so the summarizer does too.
+    chat = AsyncMock(return_value=_summary_reply())
+    service = _service(monkeypatch, chat)
+
+    result = await service.compact_context(**{**_REQUEST, "provider": provider})
+
+    assert result["success"] is True
+    assert chat.await_args.kwargs["max_tokens"] == limit
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("finish_reason", ["length", "max_tokens", "MAX_TOKENS", "incomplete"])
+@pytest.mark.parametrize("content", ["", "## Task Overview\nThe owner wants"])
+async def test_a_summary_cut_at_the_output_limit_fails_and_replaces_nothing(monkeypatch, llm_usage, finish_reason, content):
+    # Empty because thinking took the whole output, or missing its last
+    # sections: neither may stand in for the conversation.
+    usage = Usage(input_tokens=19738, output_tokens=4096, total_tokens=23834, reasoning_tokens=4093)
+    reply = LLMResponse(content=content, usage=usage, finish_reason=finish_reason)
+    service = _service(monkeypatch, AsyncMock(return_value=reply))
+
+    result = await service.compact_context(**_REQUEST)
+
+    assert result["success"] is False
+    assert result["error"] == "the summary was cut off at the model's output limit"
+    assert result["retryable"] is False  # the same request would be cut again
+    assert result["usage"]["reasoning_tokens"] == 4093  # the call was billed
+    llm_usage.assert_awaited_once()
+    _Database.save_compaction_event.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_finished_summary_is_kept_whatever_its_length(monkeypatch, llm_usage):
+    reply = LLMResponse(content="compact summary", usage=Usage(input_tokens=40, output_tokens=5), finish_reason="stop")
+    service = _service(monkeypatch, AsyncMock(return_value=reply))
+
+    result = await service.compact_context(**_REQUEST)
+
+    assert result["success"] is True and "retryable" not in result

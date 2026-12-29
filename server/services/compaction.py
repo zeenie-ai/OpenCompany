@@ -34,6 +34,12 @@ logger = get_logger(__name__)
 # when Settings cannot load. A per-user override in ``user_settings`` wins
 # over both via :meth:`CompactionService._get_compaction_ratio`.
 
+#: How a provider says it stopped a reply before its end, at the output
+#: limit: OpenAI-compatible ``length``, Anthropic and Gemini ``max_tokens``,
+#: OpenAI's Responses API ``incomplete`` (compared in lower case).
+_CUT_OFF_REASONS = frozenset({"length", "max_tokens", "incomplete"})
+CUT_OFF_ERROR = "the summary was cut off at the model's output limit"
+
 
 def _extract_text_from_response(content) -> str:
     """Extract text content from various LLM response formats.
@@ -290,9 +296,11 @@ class CompactionService:
         ``workflow_id`` and ``chat_run_id`` go on the summarizer's usage row,
         so its cost counts for the employee and the chat run it worked for.
 
-        A failed summarizer call, or an empty summary, returns ``success:
-        False`` and records nothing, so an empty reply never replaces the
-        conversation. With ``raise_llm_errors`` a summarizer
+        A failed summarizer call, an empty summary, or one the provider cut
+        at its output limit (``retryable: False``: the same request would be
+        cut again) returns ``success: False`` and records nothing, so an
+        empty or half-written reply never replaces the conversation. With
+        ``raise_llm_errors`` a summarizer
         :class:`LLMError` raises instead, for a caller that retries or stops
         on it the way it does for an LLM step (the Temporal activity).
         """
@@ -332,11 +340,12 @@ CONVERSATION:
 
 Provide a concise but complete summary."""
 
-            # Use a reasonable summary size: min(4096, model's max output)
-            from services.model_registry import get_model_registry
+            # The output limit an agent step gets. A model that thinks spends
+            # output tokens on thinking first, so a limit sized for the
+            # summary alone left it none for the summary.
+            from services.llm.config import resolve_max_tokens
 
-            model_max = get_model_registry().get_max_output_tokens(model, provider)
-            summary_tokens = min(4096, model_max)
+            summary_tokens = resolve_max_tokens({}, model, provider)
 
             if self._ai_service.chat_unifier is None:
                 raise RuntimeError("ChatUnifier is required for compaction")
@@ -373,6 +382,17 @@ Provide a concise but complete summary."""
                 database=self._db,
             )
             summary = _extract_text_from_response(response.content)
+            if str(response.finish_reason or "").strip().lower() in _CUT_OFF_REASONS:
+                # Cut at the output limit, the summary lacks its last
+                # sections (what to do next, what to keep), or is empty
+                # because the model spent its output on thinking. The same
+                # request would be cut again, so it is not worth repeating.
+                logger.error(
+                    f"[Compaction] Failed: {CUT_OFF_ERROR} "
+                    f"(output tokens: {compaction_usage.get('output_tokens', 0)}, "
+                    f"of them thinking: {compaction_usage.get('reasoning_tokens', 0)})"
+                )
+                return {"success": False, "error": CUT_OFF_ERROR, "retryable": False, "usage": compaction_usage}
             if not summary.strip():
                 # Saved behind the header below, an empty reply would replace
                 # the whole conversation.

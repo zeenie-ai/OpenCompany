@@ -86,3 +86,14 @@ async def test_a_missing_service_stays_retryable(monkeypatch):
     with pytest.raises(ApplicationError) as raised:
         await _attempt(5)
     assert raised.value.type == "CompactionFailed" and not raised.value.non_retryable
+
+
+@pytest.mark.asyncio
+async def test_a_summary_cut_at_the_output_limit_stops_the_run_at_once(summarizer):
+    # The same request would be cut again, and each try is a paid call.
+    summarizer.return_value = {"success": False, "error": "the summary was cut off at the model's output limit",
+                               "retryable": False, "usage": {}}
+    with pytest.raises(ApplicationError) as raised:
+        await _attempt(1)
+    assert raised.value.type == "CompactionFailed" and raised.value.non_retryable
+    assert "cut off" in str(raised.value)
