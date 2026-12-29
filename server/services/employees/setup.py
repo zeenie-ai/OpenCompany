@@ -82,8 +82,6 @@ MAX_REPLY_CHARS = 65536
 #: Below this many seconds left, a retry would only time out.
 MIN_RETRY_SECONDS = 15.0
 
-TRUNCATED_FINISH_REASONS = frozenset({"length", "max_tokens", "max_output_tokens"})
-
 ERROR_CODES = frozenset(
     {"no_ai_provider", "timeout", "provider_error", "unparseable", "cancelled", "busy", "invalid_request", "model_unavailable"}
 )
@@ -253,12 +251,11 @@ async def _generate(request: SetupRequest, owner: str) -> Dict[str, Any]:
             database=database,
         )
         usage = usage + billed
-        truncated = str(response.finish_reason or "").lower() in TRUNCATED_FINISH_REASONS
         drawn = response.content if context.generated_ui else fill_form(response.content, request.job)
         usable = is_salvageable(drawn)
         if usable:
             kept, reply = response, drawn
-        if usable and not truncated:
+        if usable and not response.truncated:
             break
         if attempt == 0:
             messages = _with_nudge(messages, nudge)

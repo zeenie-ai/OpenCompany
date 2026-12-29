@@ -235,7 +235,7 @@ async def test_the_summarizer_gets_the_output_limit_an_agent_step_gets(monkeypat
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("finish_reason", ["length", "max_tokens", "MAX_TOKENS", "incomplete"])
+@pytest.mark.parametrize("finish_reason", ["length", "max_tokens", "MAX_TOKENS", "max_output_tokens"])
 @pytest.mark.parametrize("content", ["", "## Task Overview\nThe owner wants"])
 async def test_a_summary_cut_at_the_output_limit_fails_and_replaces_nothing(monkeypatch, llm_usage, finish_reason, content):
     # Empty because thinking took the whole output, or missing its last

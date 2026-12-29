@@ -302,6 +302,12 @@ class LLMResponse:
 `thinking`, and `tool_calls` fields remain convenience views; `raw` is never
 written to memory or Temporal history.
 
+`response.truncated` says the provider stopped the reply at its output limit:
+its `finish_reason`, in lower case, is one of `TRUNCATED_FINISH_REASONS`
+(`services/llm/protocol.py`). It is the one rule for that question. The setup
+writer asks it before keeping a setup, and the compaction summarizer before
+keeping a summary; neither keeps its own list of finish reasons.
+
 `reported_cost` is the provider's own charge for the call, for a provider
 that reports one. Only OpenRouter does: every response carries `usage.cost`,
 the cost of the call

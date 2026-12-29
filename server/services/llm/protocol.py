@@ -276,6 +276,11 @@ class Usage:
         )
 
 
+#: The finish reasons with which a provider says it stopped a reply at its
+#: output limit.
+TRUNCATED_FINISH_REASONS = frozenset({"length", "max_tokens", "max_output_tokens"})
+
+
 @dataclass
 class LLMResponse:
     """Normalized response from any LLM provider."""
@@ -294,6 +299,11 @@ class LLMResponse:
     # What the provider says it charged for the call, in USD, when it says
     # (OpenRouter). The usage recorder books it in place of a priced estimate.
     reported_cost: Optional[float] = None
+
+    @property
+    def truncated(self) -> bool:
+        """Whether the provider stopped the reply at its output limit."""
+        return str(self.finish_reason or "").lower() in TRUNCATED_FINISH_REASONS
 
     def __post_init__(self) -> None:
         """Keep the flat response API while exposing a replayable message."""

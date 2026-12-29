@@ -34,10 +34,6 @@ logger = get_logger(__name__)
 # when Settings cannot load. A per-user override in ``user_settings`` wins
 # over both via :meth:`CompactionService._get_compaction_ratio`.
 
-#: How a provider says it stopped a reply before its end, at the output
-#: limit: OpenAI-compatible ``length``, Anthropic and Gemini ``max_tokens``,
-#: OpenAI's Responses API ``incomplete`` (compared in lower case).
-_CUT_OFF_REASONS = frozenset({"length", "max_tokens", "incomplete"})
 CUT_OFF_ERROR = "the summary was cut off at the model's output limit"
 
 
@@ -382,7 +378,7 @@ Provide a concise but complete summary."""
                 database=self._db,
             )
             summary = _extract_text_from_response(response.content)
-            if str(response.finish_reason or "").strip().lower() in _CUT_OFF_REASONS:
+            if response.truncated:
                 # Cut at the output limit, the summary lacks its last
                 # sections (what to do next, what to keep), or is empty
                 # because the model spent its output on thinking. The same

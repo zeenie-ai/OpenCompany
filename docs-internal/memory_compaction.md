@@ -28,9 +28,9 @@ history with a structured five-section summary. The current agent runtime does
 not enable Anthropic or OpenAI provider-managed compaction. Compaction reduces
 active context pressure and never stops an agent early. An empty summary is a
 failure that records and replaces nothing, and so is a summary the provider
-cut at its output limit (finish reason `length`, `max_tokens` or
-`incomplete`): it lacks its last sections, or is empty because the model spent
-its output on thinking. On the Temporal path the summarizer runs like an LLM
+cut at its output limit (`LLMResponse.truncated`,
+[native_llm_sdk.md](./native_llm_sdk.md)): it lacks its last sections, or is
+empty because the model spent its output on thinking. On the Temporal path the summarizer runs like an LLM
 step (the step's retry policy, attempt timeout and heartbeat): a transient
 provider error waits out the outage, a cut-off summary ends the run at once
 (the same request would be cut again, and each try is a paid call), and any
