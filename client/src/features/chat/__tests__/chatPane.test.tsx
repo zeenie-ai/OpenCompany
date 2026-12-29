@@ -17,6 +17,9 @@ const sendRequest = vi.fn();
 const getWorkflowControlStatus = vi.fn();
 const resumeWorkflow = vi.fn();
 const stopChatRun = vi.fn();
+const saveBeforeApply = vi.fn();
+
+vi.mock('@/app/unsavedWork', () => ({ saveBeforeApply: () => saveBeforeApply() }));
 
 vi.mock('@/contexts/WebSocketContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/contexts/WebSocketContext')>()),
@@ -117,6 +120,7 @@ beforeEach(() => {
   getWorkflowControlStatus.mockReset();
   resumeWorkflow.mockReset();
   stopChatRun.mockReset();
+  saveBeforeApply.mockReset().mockResolvedValue(true);
   useComposerStore.setState({ drafts: {} });
   server = { messages: [], send: { success: true, message_id: 'm1', run_id: 'r1', delivery: 'now' }, activeRuns: [] };
   sendRequest.mockReset().mockImplementation(async (kind: string, data: Wire) => {
@@ -468,6 +472,20 @@ describe('ChatPane', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
     await waitFor(() => expect(resumeWorkflow).toHaveBeenCalledWith('w1', 5, undefined, { applySaved: true }));
     await waitFor(() => expect(notify).toHaveBeenCalledWith('Saved. The changes apply when the current work finishes.', 'info'));
+    expect(saveBeforeApply).toHaveBeenCalledOnce();
+  });
+
+  it('in the editor, Resume applies nothing when the unsaved canvas could not be saved', async () => {
+    const paused = normalizeWorkflowControlStatus({ state: 'paused', revision: 5, execution_control_version: 1, root_execution_id: 'g1' }, 'w1');
+    server.activeRuns = [{ run_id: 'r1', workflow_id: 'w1', session_id: 'w1', state: 'running', seq: 2,
+      workflow_control: paused, segments: [{ message_id: 'a_r1', text: 'Saved partial output', final: false }] }];
+    getWorkflowControlStatus.mockResolvedValue(paused);
+    resumeWorkflow.mockResolvedValue({ ...paused, state: 'running', revision: 6 });
+    saveBeforeApply.mockResolvedValue(false);
+    renderPane(host({ kind: 'dev', compact: true }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Resume' }));
+    // The saved workflow is older than the canvas: applying it would undo edits.
+    await waitFor(() => expect(resumeWorkflow).toHaveBeenCalledWith('w1', 5, undefined, { applySaved: false }));
   });
 
   it('offers the next questions the employee suggested, under its latest answer only', async () => {

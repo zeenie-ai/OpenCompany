@@ -19,7 +19,7 @@ import { featureFlags } from './lib/featureFlags';
 import { deriveCanvasLock } from './lib/canvasLock';
 import { AGENT_PHASE } from './lib/agentPhases';
 import { CanvasEditGuardContext } from './contexts/canvasEditGuard';
-import { settleUnsavedWork } from './app/unsavedWork';
+import { saveBeforeApply, settleUnsavedWork } from './app/unsavedWork';
 import { prefetchAllNodeSpecs, listCachedNodeSpecs, cachedNodeSpecTypesKey } from './lib/nodeSpec';
 import AIAgentNode from './components/AIAgentNode';
 import SquareNode from './components/SquareNode';
@@ -329,6 +329,9 @@ const DashboardContent: React.FC = () => {
     const workflowId = currentWorkflow?.id;
     if (!workflowId) return;
     if (workflowControl.state === 'running') {
+      // The apply takes the saved workflow, so an unsaved canvas is saved first.
+      flushCanvas();
+      if (!(await saveBeforeApply())) return;
       const result = await applySavedChanges(sendRequest, workflowId, WORKFLOW_CONTROL_REQUEST_TIMEOUT);
       if (result) notifySavedChanges(result);
       // The apply moved the control's revision on.
@@ -336,7 +339,7 @@ const DashboardContent: React.FC = () => {
     } else if (workflowControl.state === 'paused') {
       toast.info('Saved. The changes apply when you resume.');
     }
-  }, [nodes, getAllNodeParameters, saveNodeParameters, currentWorkflow?.id, workflowControl.state, sendRequest, getWorkflowControlStatus]);
+  }, [nodes, getAllNodeParameters, saveNodeParameters, currentWorkflow?.id, workflowControl.state, sendRequest, getWorkflowControlStatus, flushCanvas]);
 
   const applyAuthoritativeStartGraph = React.useCallback((
     workflowId: string,
@@ -778,8 +781,10 @@ const DashboardContent: React.FC = () => {
     if (!currentWorkflow?.id) return;
     try {
       // The canvas and node settings are editable while paused: Resume also
-      // applies what was saved meanwhile.
-      const result = await resumeWorkflow(currentWorkflow.id, workflowControl.revision, undefined, { applySaved: true });
+      // applies what was saved meanwhile, an unsaved canvas saved first.
+      flushCanvas();
+      const applySaved = await saveBeforeApply();
+      const result = await resumeWorkflow(currentWorkflow.id, workflowControl.revision, undefined, { applySaved });
       if (result.saved_changes) notifySavedChanges(result.saved_changes);
     }
     catch (error: any) {

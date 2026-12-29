@@ -1374,7 +1374,10 @@ until it resumes; work held or queued from before the Resume therefore ends
 on the settings it started with. A toast says how the apply went (applied,
 waiting for current work, or not applied and why), and a change that cannot be
 applied never undoes the Resume. Home's Resume sends no `apply_saved`: there
-the notice and its Apply decide.
+the notice and its Apply decide. Before either apply the editor saves an
+unsaved canvas (`saveBeforeApply`, `app/unsavedWork.ts`): the apply takes the
+saved workflow, and Start runs the canvas without saving it, so the older
+saved graph would otherwise replace the running one.
 
 ### Adding tools and skills from Talk
 

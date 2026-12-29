@@ -1,4 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
+import { saveBeforeApply } from '@/app/unsavedWork';
 import {
   mergeWorkflowControlStatus,
   useWebSocketActions,
@@ -30,9 +31,9 @@ export function useResumeChatGeneration(
       if (!control?.workflow_id) throw new Error('missing_control');
       const current = await getWorkflowControlStatus(control.workflow_id);
       if (current.root_execution_id !== control.root_execution_id) throw new Error('control_generation_conflict');
-      return editor?.applySaved
-        ? resumeWorkflow(control.workflow_id, current.revision, undefined, { applySaved: true })
-        : resumeWorkflow(control.workflow_id, current.revision);
+      if (!editor?.applySaved) return resumeWorkflow(control.workflow_id, current.revision);
+      // The apply takes the saved workflow, so the editor's unsaved canvas is saved first.
+      return resumeWorkflow(control.workflow_id, current.revision, undefined, { applySaved: await saveBeforeApply() });
     },
     onSuccess: (result) => {
       if (result?.saved_changes) editor?.onSavedChanges(result.saved_changes);
